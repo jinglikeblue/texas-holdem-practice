@@ -11,6 +11,9 @@
 /[Oo]bj/
 /[Bb]uild/
 /[Bb]uilds/
+# Room service and integration test build products
+/Server/**/bin/
+/Server/**/obj/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 *.log
@@ -41,6 +44,8 @@
 ExportedObj/
 .consulo/
 *.csproj
+# This project is written by hand and shares the game's rules.
+!/Server/Holdem.RoomServer.csproj
 *.unityproj
 *.sln
 *.slnx

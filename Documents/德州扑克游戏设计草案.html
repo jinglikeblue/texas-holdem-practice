@@ -1,0 +1,1268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Unity 德州扑克游戏设计草案，包含 2D UI 设计图、Windows 和 WebGL 发布、手机横竖屏牌桌、单机练习、独立房间服务与云端联机、结算规则与开发验收计划。">
+  <title>德州扑克练习室 · 游戏设计草案 v0.11</title>
+  <style>
+    /* 版面随窗口伸缩，正文用分栏控制行长。 */
+    :root {
+      --paper:#f8f9f5; --ink:#162d28; --muted:#526761; --line:#d6ded7;
+      --green:#07664d; --mint:#e8f2eb; --gold:#946323; --pale:#f5efdf;
+      --edge:clamp(16px,3.6vw,86px); --gap:clamp(24px,3.2vw,78px);
+      --mono:"Cascadia Mono",Consolas,monospace;
+      --serif:Georgia,"Times New Roman",serif;
+      font-family:"Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+      color:var(--ink); background:var(--paper); font-size:clamp(15px,1.09vw,19px);
+      font-variant-numeric:tabular-nums; scroll-behavior:smooth; scroll-padding-top:82px;
+    }
+    * { box-sizing:border-box }
+    body,h1,h2,h3,h4,p,dl,dd,ol,ul,figure { margin:0 }
+    body { line-height:1.75 }
+    button,a { -webkit-tap-highlight-color:transparent; color:inherit }
+    button { font:inherit; line-height:1.35; cursor:pointer; background:none; border:none; padding:0 }
+    button:focus-visible,a:focus-visible { outline:3px solid #dc8b26; outline-offset:4px }
+    a { text-underline-offset:4px; text-decoration-thickness:1px }
+    p,li,td,dd { color:var(--muted); overflow-wrap:anywhere }
+    strong,b { color:var(--ink); font-weight:650 }
+    code,.num { font-family:var(--mono); font-size:.94em; overflow-wrap:anywhere }
+    small,.small { font-size:.86rem; color:var(--muted) }
+    svg { display:block; flex:none }
+    .ico { width:1.35em; height:1.35em; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+    [hidden] { display:none!important }
+    .wrap { padding-inline:var(--edge) }
+    .mast { position:sticky; top:0; z-index:9; background:var(--paper); border-bottom:1px solid var(--line) }
+    .bar,.brand,.nav,.print,.eyebrow,.mode,.caption,.tools,.heading,.inline { display:flex; align-items:center }
+    .bar { min-height:68px; gap:3vw; justify-content:space-between }
+    .brand,.nav a,.print { white-space:nowrap; text-decoration:none }
+    .brand { gap:10px; font:700 1.48rem var(--serif); letter-spacing:-.04em; color:var(--ink) }
+    .brand svg { width:36px; height:36px }
+    .brand span { border-left:1px solid var(--line); padding-left:14px; margin-left:4px; font:600 .9rem "Microsoft YaHei",sans-serif; letter-spacing:.04em }
+    .nav { gap:clamp(14px,1.85vw,54px); align-self:stretch }
+    .nav a { position:relative; display:flex; align-items:center; align-self:stretch; font-size:.93rem; color:var(--muted) }
+    .nav a[href="#web"] span,.nav a[href="#ui"] span { margin-left:.26em }
+    .nav a[aria-current],.nav a:hover { color:var(--green); font-weight:650 }
+    .nav a[aria-current]::after { content:""; position:absolute; inset:auto 0 -1px; height:3px; background:var(--green) }
+    .print { gap:8px; font-size:.88rem; font-weight:600; padding:9px 14px; border:1px solid #bbc9c2; border-radius:8px }
+    .print:hover { background:white; border-color:var(--green) }
+    .cover { padding-block:clamp(26px,2.8vw,64px); display:grid; grid-template-columns:36fr 60fr; gap:var(--gap); align-items:center }
+    .cover>* { min-width:0 }
+    .eyebrow { gap:12px; color:var(--green); font-size:.86rem; font-weight:650; letter-spacing:.06em }
+    .eyebrow::before { content:""; width:28px; height:2px; background:currentColor }
+    .eyebrow time { font:400 .88rem var(--mono); color:var(--muted); letter-spacing:0; padding-left:12px; border-left:1px solid #c2ccc4 }
+    h1 { font-size:clamp(2.3rem,4.05vw,5.8rem); line-height:1.25; margin:1.1rem 0 .9rem; letter-spacing:-.045em }
+    h1 span { color:var(--green) }
+    .lead { font-size:clamp(1.04rem,1.25vw,1.38rem); line-height:1.8; max-width:35em }
+    .mode-group { display:grid; gap:12px; margin:1.7rem 0 1rem }
+    .mode { text-align:left; border-radius:13px; border:1px solid var(--line); background:#fff; gap:1rem; padding:1.08rem 1.22rem; color:var(--muted); transition:background .18s,border-color .18s }
+    .mode:hover { border-color:#7fae98 }
+    .mode[aria-pressed=true] { border-color:var(--green); background:var(--mint); box-shadow:inset 0 0 0 .5px var(--green); color:var(--green) }
+    .mode-mark { width:2.86rem; height:2.86rem; display:grid; place-items:center; border-radius:50%; background:#f1f4f0; flex:none; font-size:1.24rem }
+    .mode[aria-pressed=true] .mode-mark { background:var(--green); color:white }
+    .mode strong,.mode small { display:block }
+    .mode strong { font-size:1.13rem; margin-bottom:.35rem }
+    .mode small { line-height:1.6; font-size:.9rem }
+    .mode>.ico { margin-left:auto; width:1.16rem }
+    .hint { gap:7px; font-size:.85rem }
+    /* 牌桌只演示固定决策。用容器宽度定位各座位，让牌面、筹码和筹码数成比例。 */
+    .demo { container-type:inline-size; border-radius:20px; background:#102e29; color:#fff; overflow:hidden;
+      box-shadow:0 18px 36px -22px #15352f72,0 2px 4px #08241a10 }
+    .surface { background:#102e29; padding:0 0 2.6cqw }
+    .caption { justify-content:space-between; padding:2.6cqw 3.6cqw 1.5cqw; font-size:clamp(12px,1.82cqw,19px); color:#c3d6cd; gap:10px }
+    .caption b { display:flex; align-items:center; gap:9px; color:#f3f8f5; font-weight:600 }
+    .caption b::before { content:""; display:block; width:.55em; height:.55em; border-radius:50%; background:#8ee2ae; box-shadow:0 0 0 4px #81e8a01c }
+    .tabletop { position:relative; height:47cqw; isolation:isolate }
+    .felt { position:absolute; inset:7% 6%; z-index:-1; border-radius:25cqw; background:#13634f; border:1px solid #54947e }
+    .felt::after { position:absolute; content:""; inset:1.5cqw; border-radius:inherit; border:1px solid #88c3a86b }
+    .seat,.middle,.pocket,.backs { position:absolute; left:50%; transform:translateX(-50%) }
+    /* 圆形座位同时用动作文字、图标和色环区分状态。 */
+    .seat { --rim:#749a8e; --disc:#0e2b29; width:11.7cqw; height:11.7cqw; display:flex; align-items:center; justify-content:center;
+      text-align:center; border:.35cqw solid var(--rim); border-radius:50%; background:var(--disc);
+      font-size:clamp(10px,1.98cqw,23px); white-space:nowrap; line-height:1.2 }
+    .seat b { color:white; letter-spacing:.02em; font-weight:600 }
+    .stack { display:block; color:#f2d292; font:600 .94em var(--mono); margin:.12em 0 }
+    .north { top:0 }
+    .west,.east { top:50%; transform:translateY(-50%) }
+    .west { left:4% }
+    .east { left:auto; right:4% }
+    .seat-tag { display:block; color:var(--rim); font-size:.87em; font-weight:600 }
+    .seat::before { content:attr(data-icon); position:absolute; right:0; top:0; display:grid; place-items:center; background:var(--rim); color:#102d27; border-radius:50%; width:1.46em; height:1.46em; font-weight:800; font-size:.88em }
+    .seat[data-status=fold] { --rim:#da958d; --disc:#273533 }
+    .seat[data-status=fold] b,.seat[data-status=fold] .stack { color:#b5beba }
+    .seat[data-status=bet] { --rim:#d4b1ff; --disc:#403159 }
+    .seat[data-status=active],.seat[data-status=win] { --rim:#ffda88; --disc:#514421; outline:1px solid var(--rim); outline-offset:.3cqw }
+    .seat[data-status=show] { --rim:#b9d7cd; --disc:#163630 }
+    /* 牌例 12 的最佳五张为两张手牌以及公共牌 Q、8 和 9。 */
+    .demo:is([data-outcome=call],[data-outcome=raise]) :is(.pocket .card,.board .card:nth-child(1),.board .card:nth-child(2),.board .card:nth-child(5)) {
+      background:#fffae7; box-shadow:inset 0 0 0 .36cqw #ffcc4a }
+    .demo:is([data-outcome=call],[data-outcome=raise]) :is(.board .card:nth-child(3),.board .card:nth-child(4),.backs.shown i) {
+      background:#a5acac; color:#50595a }
+    /* 固定牌例中，南席摊牌后净赢，北席只有在南席弃牌时获胜。 */
+    .seat:is([data-status=win],[data-status=show])::after { content:attr(data-hand) "\A" attr(data-net); position:absolute; right:calc(100% + 1.5cqw);
+      background:#0b3926; color:#76f29f; border:1px solid #67d38b; border-radius:1cqw; padding:.6cqw 1.2cqw;
+      white-space:pre; font-weight:600; line-height:1.4; font-size:.88em }
+    .seat[data-status=show]::after { background:#401d23; color:#ff8b8b; border-color:#ab5659 }
+    .south { left:31%; bottom:.4cqw }
+    .me-dot { position:absolute; display:grid; place-items:center; font:600 .8em "Microsoft YaHei",sans-serif; bottom:.05em; left:0; width:1.75em; height:1.75em; color:#102d27; background:#fffdf5; border-radius:50% }
+    .dealer { width:3.5cqw; height:3.5cqw; display:grid; place-items:center; border-radius:50%; position:absolute; top:0; left:-.3cqw;
+      color:#102d27; background:#fff8e3; font:700 2.1cqw var(--serif); border:2px solid #c39f54; box-shadow:0 2px 4px #0d291d55 }
+    .backs { left:calc(100% + 6cqw); display:flex; gap:.25cqw; transform:translate(-50%,0) }
+    .backs i { width:3.8cqw; height:5.45cqw; border:.22cqw solid #fff9ec; border-radius:.51cqw; background:#385f79; transform:rotate(-9deg) }
+    .backs i+i { transform:rotate(9deg) }
+    .backs.shown i { transform:none; border:0; background:#fffcf2; display:grid; place-items:center; font:bold 2.15cqw/1 var(--serif); color:#1b2824 }
+    .backs.shown i+i { color:#c63e37 }
+    .middle { top:48%; transform:translate(-50%,-50%); display:grid; justify-items:center; gap:1.15cqw }
+    .pot { font-size:clamp(12px,1.9cqw,22px); letter-spacing:.04em; display:flex; gap:.8cqw; align-items:center; text-shadow:0 1px 3px #092d23 }
+    .pot b { color:#fff5d9; font:700 1.26em var(--mono) }
+    .chips { width:5.5cqw; height:3.7cqw }
+    .board,.pocket { display:flex; gap:.83cqw }
+    .card { display:flex; flex-direction:column; width:7.8cqw; height:10.46cqw; background:#fffdf5;
+      border-radius:.78cqw;  color:#15232a; padding:.48cqw .8cqw;
+      font:700 3.65cqw/1.06 var(--serif); text-align:left }
+    .card.red { color:#be293f }
+    .card.club { color:#087044 }
+    .card.diamond { color:#165bc0 }
+    .card svg { align-self:center; width:4.4cqw; height:4.64cqw; margin-top:.15cqw; fill:currentColor }
+    .pocket { bottom:1.5cqw; gap:.42cqw; z-index:-1 }
+    .pocket .card { transform:rotate(-6deg); width:6.78cqw; height:9.4cqw; font-size:3.08cqw }
+    .pocket .card+ .card { transform:rotate(6deg) }
+    .pocket .card svg { width:3.45cqw; height:3.65cqw }
+    .demo[data-outcome=fold] .pocket { opacity:.55 }
+    .tools { justify-content:space-between; gap:1.5cqw; background:#0d2421; border-top:1px solid #ffffff17; padding:2.2cqw 3.3cqw; min-height:10.8cqw }
+    .readout { line-height:1.5; color:#fff; font-size:clamp(13px,2cqw,22px); font-weight:600 }
+    .readout span { display:block; color:#bad1c7; font-size:.88em; margin-top:.16em; font-weight:400 }
+    .actions { display:flex; gap:1.15cqw }
+    .tools button { color:#f1f7f4; border:1px solid #729084; padding:1.42cqw 2.6cqw; border-radius:8px; font-weight:600; white-space:nowrap; font-size:clamp(13px,1.95cqw,22px) }
+    .tools .call { background:#eed095; border-color:#eed095; color:#182b26 }
+    .tools .raise { background:#23674f; border-color:#38876b }
+    .tools button:hover { filter:brightness(1.15); box-shadow:0 1px 8px #0002; border-color:#f7d79d }
+    .tools .reset { display:flex; align-items:center; gap:.5em }
+    .stats { display:grid; grid-template-columns:repeat(6,1fr); padding-block:1.4rem; border-block:1px solid #cbd6ce }
+    .stats div { padding-left:clamp(17px,2.65vw,76px); border-left:1px solid var(--line) }
+    .stats div:first-child { border:0; padding-left:0 }
+    .stats dt { font-size:.88rem; color:var(--muted); margin-bottom:.27rem }
+    .stats dd { font-size:clamp(1.05rem,1.32vw,1.5rem); color:var(--ink); font-weight:650 }
+    .stats span { font-size:.8em; color:var(--muted); font-weight:400 }
+    /* 各章节保持相同的阅读起点。流程跨栏，细则和算例并排对照。 */
+    h2,h3,h4 { line-height:1.45; font-weight:650 }
+    h2 { font-size:clamp(1.6rem,2.12vw,2.5rem); letter-spacing:-.025em }
+    h3 { font-size:1.22rem; margin-bottom:.72rem }
+    h4 { font-size:1.07rem; margin-bottom:.25rem }
+    p+p { margin-top:.75rem }
+    .overview-note { display:grid; grid-template-columns:1.15fr 2.3fr 2.3fr; gap:var(--gap); margin-block:1.85rem 1.45rem }
+    .overview-note h3 { margin-bottom:0; line-height:1.7 }
+    .overview-note p { margin:0 }
+    .scope { padding:.94rem 1.3rem; background:#edf1ea; border-left:3px solid #789e88; font-size:.95rem }
+    .chapter { padding:clamp(34px,3.25vw,72px) 0; border-bottom:1px solid var(--line) }
+    .heading { gap:1.1rem; margin-bottom:1.65rem }
+    .heading>span { color:var(--green); font:italic 1.7rem var(--serif); display:flex; align-items:center; gap:1.1rem }
+    .heading>span::after { width:1px; height:1.45rem; content:""; background:#b7c8bd; transform:skew(-15deg) }
+    .split,.next { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap) }
+    .steps,.bullets { padding:0; list-style:none }
+    .steps { counter-reset:step }
+    .steps li { position:relative; counter-increment:step; padding:0 0 1.08rem 2.65rem }
+    .steps li::before { content:counter(step); position:absolute; top:.03rem; left:0; width:1.75rem; height:1.75rem; display:grid; place-items:center; border-radius:50%; background:#e1eee5; color:var(--green); font:bold .97rem var(--mono) }
+    .steps li:not(:last-child)::after { content:""; position:absolute; left:.86rem; top:2.1rem; bottom:.3rem; width:1px; background:#c8dacf }
+    .steps h4 { color:var(--ink) }
+    .seat-picker { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem .85rem; margin-top:.7rem; font-size:.92rem }
+    .seat-picker select { padding:.42rem .65rem; color:var(--ink); background:white; font:inherit; border:1px solid #8bb79e; border-radius:7px }
+    .seat-picker output { color:var(--green); font-weight:600 }
+    .aside-note { border-top:1px solid var(--line); padding-top:1.25rem; margin-top:.2rem }
+    .aside-note p,.worked p { margin-top:.3rem }
+    .example { padding:clamp(18px,1.8vw,42px); background:#fff; border:1px solid var(--line); border-radius:16px; align-self:start }
+    .article-top { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:.6rem; margin-bottom:.55rem }
+    .article-top h3 { margin:0 }
+    .article-top a { gap:5px; color:var(--green); text-decoration:none; font-size:.88rem }
+    .article-top a:hover { text-decoration:underline }
+    .article-top .ico { width:1.1em }
+    table { width:100%; border-collapse:collapse; line-height:1.65; text-align:left }
+    th,td { border-bottom:1px solid var(--line); padding:.9rem 1rem; vertical-align:top; font-weight:400 }
+    th { color:var(--ink); font-weight:600 }
+    thead th { color:var(--muted); font-size:.88em }
+    .ledger { margin-top:.72rem; font-size:.94rem }
+    .ledger th,.ledger td { padding:.52rem .6rem }
+    .ledger th:first-child { white-space:nowrap; padding-left:0; width:17% }
+    .ledger tr>:last-child { text-align:right; padding-right:0; width:14%; white-space:nowrap }
+    .ledger td:last-child { color:var(--green); font-weight:650; font-family:var(--mono) }
+    .math { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; color:#d7efe5; background:#154c40; border-radius:8px; margin:1.2rem 0 .9rem; font-size:.9rem; padding:.9rem 1.12rem }
+    .math strong { font:600 1.19rem var(--mono); color:#ffe2a3 }
+    .flow { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:0 0 2rem; gap:var(--gap); counter-reset:phase }
+    .flow div { position:relative; counter-increment:phase; border-top:2px solid #8bb79e; padding-top:1rem }
+    .flow div::before { content:"0" counter(phase); float:left; color:var(--green); font:600 1rem/1.7 var(--mono); margin-right:.85em }
+    .flow div:not(:last-child)::after { content:"→"; color:#64957b; position:absolute; top:.49rem; right:calc(var(--gap) * -.72); font-size:1.48rem }
+    .flow h3 { font-size:1.1rem; margin-bottom:.5rem }
+    .pairs>div { padding:.75rem 0; display:grid; grid-template-columns:5.35em 1fr; gap:.8rem; border-top:1px solid var(--line) }
+    .pairs>div:last-child { padding-bottom:0 }
+    .pairs dt { color:var(--ink); font-weight:600 }
+    .streets { display:grid; grid-template-columns:repeat(5,1fr); background:var(--mint); border-radius:12px; padding:1.4rem 0; margin-bottom:1.85rem }
+    .streets div { padding-inline:1.5vw; border-left:1px solid #c4d8cb }
+    .streets div:first-child { border:0 }
+    .streets em { color:#537960; font:400 .88rem var(--mono); margin-right:.6em }
+    .streets strong { color:#124e3d; font-size:1.09rem }
+    .streets span { display:block; color:var(--muted); margin-top:.24rem; font-size:.93rem }
+    .bullets li { padding-left:1.3rem; position:relative }
+    .bullets li::before { content:""; width:.38rem; height:.38rem; background:#57917a; border-radius:50%; position:absolute; top:.69em; left:.18rem }
+    .bullets li+li { margin-top:.65rem }
+    .bullets+h3 { margin-top:1.1rem }
+    .worked { margin-top:1rem; background:var(--pale); padding:.9rem 1.2rem; border-radius:9px; font-size:.94rem }
+    .worked strong { color:#7d5116 }
+    .payout { margin:1.8rem 0 1.5rem; padding-top:1.8rem; border-top:1px solid var(--line) }
+    .ranking { color:#215f4d }
+    .pot-bar { display:grid; grid-template-columns:12fr 12fr 5fr; gap:2px; margin:1rem 0; font-size:.94rem; text-align:center }
+    .pot-bar span { background:#135f4e; color:white; padding:.62rem 0; font-weight:600 }
+    .pot-bar span:first-child { border-radius:7px 0 0 7px }
+    .pot-bar span:nth-child(2) { background:#b1d6c2; color:#103c31 }
+    .pot-bar span:last-child { border-radius:0 7px 7px 0; background:#efd49f; color:#593d0c }
+    .pots .pairs>div { padding:.45rem 0; font-size:.96rem }
+    .pots .small { margin-top:.6rem }
+    .sources { font-size:.84rem }
+    .sources a { color:var(--green) }
+    .architecture { display:grid; grid-template-columns:1fr auto 1fr auto 1fr; gap:1.65vw; align-items:center; padding:1.55rem 2vw; border-radius:13px; margin:1.5rem 0 2rem; background:#132f2b; color:white }
+    .architecture .ico { color:#e3c682; width:1.7rem; height:1.7rem }
+    .architecture div { align-self:start }
+    .architecture span { color:#efd099; font-size:.88rem }
+    .architecture h3 { font-size:1.13rem; margin:.25rem 0 .5rem }
+    .architecture p { color:#cedfd6; font-size:.95rem }
+    .plan { table-layout:fixed }
+    .plan thead { background:#e8efe8 }
+    .plan th:first-child { width:18% }
+    .plan thead th:nth-child(2) { width:30% }
+    .plan th span { font:600 .9em var(--mono); color:var(--green); margin-right:1em }
+    .next { margin-top:2rem }
+    .next h3 { font-size:1.12rem; margin-bottom:.5rem }
+    footer { display:flex; justify-content:space-between; gap:20px; padding-block:1.7rem; font-size:.86rem; color:var(--muted) }
+    footer a { white-space:nowrap; color:var(--green); text-decoration:none }
+    /* 同一房间协议的两种入口并列展示，示例链接使用纯文本。 */
+    #lan .scope { margin-bottom:1.55rem }
+    .endpoints { gap:1.25rem }
+    .endpoints>div { border:1px solid var(--line); border-radius:12px; padding:1.2rem 1.35rem; background:white }
+    .endpoints h4 { color:var(--green); margin-bottom:.55rem }
+    .endpoints .pairs { margin:.9rem 0 }
+    .endpoints .pairs>div { padding:.55rem 0 }
+    .endpoints code { color:var(--green) }
+    .example-address { margin:.75rem 0 1.85rem }
+    #lan .sources { margin-top:1.4rem }
+    @media screen and (max-width:620px) {
+      .endpoints>div { padding:.95rem }
+      .endpoints .pairs>div { grid-template-columns:1fr; gap:.1rem }
+    }
+    @media print {
+      #practice .split { grid-template-columns:1fr; gap:4mm }
+      #practice .steps li { padding-bottom:2mm }
+      #lan .scope { margin-bottom:3mm }
+      .endpoints { gap:3mm }
+      .endpoints>div { padding:3mm }
+      .endpoints .pairs { margin:1mm 0 }
+      .endpoints .pairs>div { grid-template-columns:1fr; gap:0; padding:1mm 0 }
+      .example-address { margin:2mm 0 4mm }
+      #lan .sources { margin-top:3mm }
+    }
+    /* 设计稿在宽屏并排，窄屏逐张阅读。放大层允许在手机上横向查看细节。 */
+    #ui .heading { margin-bottom:.6rem }
+    .ui-lead { margin-bottom:1.5rem }
+    .ui-lead span { color:var(--green); white-space:nowrap }
+    .ui-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.65rem 2vw; margin-bottom:1.65rem }
+    .ui-gallery figure { min-width:0; break-inside:avoid }
+    .open-design { display:block; width:100%; overflow:hidden; border-radius:13px; cursor:zoom-in }
+    .open-design svg { display:block; width:100%; height:auto }
+    .open-design:hover { outline:2px solid var(--green); outline-offset:3px }
+    .ui-gallery figcaption { display:flex; flex-wrap:wrap; align-items:baseline; gap:.22rem 1rem; padding-top:.75rem }
+    .ui-gallery figcaption span { color:var(--muted); font-size:.91rem; flex:1 1 17em }
+    #art-viewer { color:var(--ink); width:min(96vw,132svh,1500px); max-width:96vw; max-height:96svh; border:0; border-radius:15px; padding:0; background:var(--paper) }
+    #art-viewer::backdrop { background:#071815ca }
+    .art-bar { display:flex; gap:.4rem; align-items:center; padding:.5rem .8rem }
+    .art-bar h3 { margin:0 auto 0 .3rem; font-size:1.05rem }
+    .art-bar button { width:44px; height:44px; border-radius:8px; font-size:1.5rem }
+    .art-bar button:hover { background:var(--mint) }
+    .art-body { overflow:auto }
+    #art-large { width:100% }
+    #art-zoom { display:none }
+    @media screen and (max-width:680px) and (orientation:portrait) {
+      #art-zoom { display:block; font-size:.85rem; color:var(--green) }
+      .art-bar { gap:0; padding:.45rem }
+      .art-bar h3 { font-size:.98rem }
+      #art-viewer[data-detail=true] #art-large { min-width:680px }
+      #art-viewer[data-detail=true] #art-caption::before { content:"左右滑动查看细节。"; color:var(--green) }
+    }
+    #art-caption { padding:.85rem 1.2rem; font-size:.93rem }
+    @media screen and (max-width:920px) {
+      .ui-gallery { grid-template-columns:1fr }
+      .ui-gallery figcaption span { flex-basis:100% }
+    }
+    @media screen and (max-height:500px) {
+      #art-caption { display:none }
+      #art-viewer { width:min(96vw,125svh) }
+      .art-bar { padding-block:0 }
+    }
+    @media print {
+      #art-viewer,.ui-lead span,#ui .scope { display:none }
+      .ui-gallery { grid-template-columns:1fr; gap:4mm }
+      .ui-gallery figure { display:grid; grid-template-columns:51% 1fr; align-items:center; gap:5mm }
+      .ui-gallery figcaption { display:block; padding:0 }
+      .ui-gallery figcaption strong { display:block; margin-bottom:.65rem }
+      .ui-lead { margin-bottom:4mm }
+    }
+    /* 同一组座位在竖屏和横屏中共用相对坐标。横屏将操作移至右侧。 */
+    .web-layout { margin-bottom:1.65rem; grid-template-columns:1.1fr 1fr }
+    .web-layout a { color:var(--green) }
+    .web-layout .pairs { margin:1rem 0 1.5rem }
+    .device-preview { background:#e8eee8; padding:1.1rem 1.35rem; border-radius:16px; display:grid; grid-template-rows:auto 1fr; align-content:start; min-width:0 }
+    .device-preview figcaption { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap }
+    .orientation { display:flex; background:#f8faf6; border-radius:9px; padding:3px }
+    .orientation button { font-size:.9rem; min-width:44px; min-height:44px; padding:.4rem .85rem; border-radius:7px }
+    .orientation [aria-pressed=true] { color:white; background:var(--green) }
+    .device-space { display:grid; align-items:center; justify-items:center; padding-block:1.2rem .6rem; min-width:0 }
+    #phone { width:min(100%,21rem); container-type:inline-size }
+    #phone[data-view=landscape] { width:min(100%,47rem) }
+    .phone-display { --unit:1cqw; display:grid; grid-template-rows:8% 1fr 18%; aspect-ratio:9/16; background:#102e29; color:#f9fffb; overflow:hidden;
+      border:calc(1.75 * var(--unit)) solid #10221e; border-radius:calc(7 * var(--unit)); box-shadow:0 13px 24px -16px #173f34a8; font-size:calc(3.9 * var(--unit)); line-height:1.3 }
+    .phone-display b,.phone-display strong { color:inherit }
+    .phone-title { display:flex; align-items:center; justify-content:space-between; padding-inline:5%; font-size:.94em; color:#dbefe3 }
+    .phone-table { position:relative; isolation:isolate; background:#102e29 }
+    .phone-table::before { content:""; position:absolute; inset:7% 11% 9%; border-radius:45%; background:#13634f; border:1px solid #54947e }
+    .mini-seat,.mini-pot,.mini-board,.mini-cards { position:absolute; left:var(--x,50%); top:var(--y); transform:translate(-50%,-50%); text-align:center }
+    .mini-seat { display:grid; gap:.06em; place-content:center; width:21%; aspect-ratio:1; font-size:.93em; border-radius:50%; background:#0e2b29; border:1px solid #749a8e; white-space:nowrap }
+    .mini-seat b { font:600 1em var(--mono); color:#f3d392 }
+    .mini-seat small { color:#bdcece; font-size:.85em; line-height:1.12 }
+    .mini-seat.me { border-color:#ffd37c; background:#514421; box-shadow:0 0 0 .2em #ffe4ad30 }
+    .mini-seat.me small { color:#ffd37c }
+    .mini-pot { --y:36%; font-weight:600; font-size:1.08em; color:#fff2cd }
+    .mini-board { --y:49%; width:47%; display:flex; gap:4% }
+    .mini-board i { width:17%; aspect-ratio:.7; border:1px dashed #b0ddbe9e; border-radius:.27em; background:#0b483426 }
+    .mini-cards { --y:70%; display:flex; gap:.13em; font:700 1.52em var(--serif); color:#152621 }
+    .mini-cards span { padding:.48em .27em; background:#fffdf3; border-radius:.22em; box-shadow:0 .15em .18em #022f236b }
+    .phone-actions { display:grid; grid-template-columns:repeat(3,1fr); align-items:center; gap:.4em; background:#0d2421; padding:.65em .85em 1em }
+    .phone-actions strong { grid-column:1/-1; font-weight:500; text-align:center }
+    .phone-actions span { text-align:center; border:1px solid #729084; line-height:3.15; border-radius:.55em; font-weight:600 }
+    .phone-actions span:nth-child(3) { color:#182b26; background:#eed095; border-color:#eed095 }
+    .phone-actions span:last-child { background:#23674f; border-color:#38876b }
+    [data-view=landscape] .phone-display { --unit:.52cqw; aspect-ratio:16/9; grid-template-columns:76% 1fr; grid-template-rows:12% 1fr }
+    [data-view=landscape] .phone-title { grid-column:1/-1 }
+    [data-view=landscape] .mini-seat { width:11.3%; font-size:.89em }
+    [data-view=landscape] .mini-board { width:30% }
+    [data-view=landscape] .mini-cards { font-size:1.32em }
+    [data-view=landscape] .phone-actions { grid-template-columns:1fr; align-content:center; gap:1.1em }
+    @media screen {
+      .tools button,.seat-picker select,.print { min-height:44px; min-width:44px }
+    }
+    @media screen and (max-width:1150px) {
+      .nav a span { display:none }
+    }
+    /* 文档在窄屏上重排，保留足够大的点按区域。 */
+    @media screen and (max-width:1150px) {
+      :root { --edge:2.75vw; --gap:2.4vw }
+      .cover { grid-template-columns:38fr 60fr }
+      .mode { gap:.8rem; padding:.85rem }
+      .mode-mark { width:2.5rem; height:2.5rem; font-size:1rem }
+      .mode small { font-size:.84rem }
+      .mode-group { margin:1.2rem 0 .8rem }
+      .lead { font-size:1rem }
+      h1 { margin:.65rem 0 }
+      .nav { gap:1.8vw }
+      .math strong { font-size:1.08rem }
+      .overview-note { grid-template-columns:1fr 1fr; row-gap:.8rem }
+      .overview-note h3 { grid-column:1/-1 }
+    }
+    @media screen and (max-width:920px) {
+      :root { --edge:3.7vw; --gap:26px; scroll-padding-top:110px }
+      .bar { flex-wrap:wrap; gap:0; padding-top:10px }
+      .brand svg { height:32px; width:32px }
+      .nav { order:3; width:100%; height:46px; justify-content:space-between }
+      .device-preview { padding:1rem }
+      .cover { grid-template-columns:1fr; gap:14px }
+      .lead { max-width:none; font-size:1.05rem }
+      h1 { font-size:clamp(2.15rem,6vw,3.1rem) }
+      .mode-group { grid-template-columns:1fr 1fr; margin:1rem 0 .65rem }
+      .mode { gap:.7rem; padding:.86rem .95rem }
+      .mode>.ico { display:none }
+      .stats { grid-template-columns:repeat(6,auto); gap:0 }
+      .stats div { padding-left:1.7vw }
+      .stats dd { font-size:1.01rem }
+      .stats span { display:block }
+      .flow { grid-template-columns:1fr 1fr }
+      .flow div:nth-child(even)::after { display:none }
+      .streets div { padding-inline:1.5vw }
+      .split,.next { grid-template-columns:1fr }
+      .architecture { grid-template-columns:1fr; gap:.36rem; padding:1.5rem }
+      .architecture svg { transform:rotate(90deg); justify-self:center }
+      .plan th span { display:block; margin:0 0 .4rem }
+      .plan thead th:nth-child(2) { width:32% }
+      .plan td,.plan th { padding:.75rem }
+    }
+    @media screen and (max-width:620px) {
+      :root { --edge:4.2vw; --gap:22px; scroll-padding-top:98px }
+      .bar { padding-top:9px }
+      .brand { font-size:1.26rem; gap:.45rem }
+      .brand span { font-size:.82rem; padding-left:10px; margin-left:2px }
+      .brand svg { width:30px; height:30px }
+      .print { padding:.52rem }
+      .print span { display:none }
+      .nav { font-size:.8rem; height:44px; gap:2px }
+      .nav a { font-size:clamp(12px,3.4vw,14px) }
+      .device-preview { padding:.8rem; font-size:.92rem }
+      .orientation button { padding:.35em .5em }
+      .device-space { padding-block:.8rem .2rem }
+      .cover { padding-block:22px; gap:12px }
+      .eyebrow { font-size:.8rem }
+      .lead { font-size:1rem }
+      .mode-group { gap:8px }
+      .mode { padding:.74rem .3rem; justify-content:center; gap:7px; border-radius:9px }
+      .mode strong { font-size:.98rem; margin:0 }
+      .mode-mark { width:1.8rem; height:1.8rem; font-size:.88rem }
+      .mode small { display:none }
+      .hint { font-size:.8rem }
+      .demo { border-radius:13px }
+      .stats { grid-template-columns:1fr 1fr; gap:1rem; padding-block:1.2rem }
+      .stats div { padding-left:0; border:0 }
+      .stats dt { margin:0; font-size:.84rem }
+      .stats span { display:inline }
+      .overview-note,.flow { grid-template-columns:1fr }
+      .overview-note { margin-block:1.2rem }
+      .scope { padding:.78rem .95rem }
+      .heading { margin-bottom:1.2rem }
+      .heading>span,.heading { gap:.86rem }
+      h2 { font-size:1.47rem }
+      h3 { font-size:1.14rem }
+      .flow div::after { display:none }
+      .flow { gap:14px; margin-bottom:1.4rem }
+      .flow div { padding-top:.72rem }
+      .article-top h3 { font-size:1.01rem }
+      .article-top a { font-size:.8rem }
+      .ledger th,.ledger td { padding:.48rem .35rem }
+      .ledger { font-size:.882rem }
+      .math { flex-direction:column; align-items:flex-start; padding:.87rem; gap:.25rem }
+      .math strong { font-size:1.06rem }
+      .pairs>div { grid-template-columns:4.5em 1fr; gap:.5rem }
+      .streets { grid-template-columns:1fr; padding:.5rem 1rem; margin-bottom:1.3rem }
+      .streets div { display:grid; grid-template-columns:2em 4.5em 1fr; align-items:center; border:0; padding:.42rem 0 }
+      .streets div+div { border-top:1px solid #ceded4 }
+      .streets strong { font-size:1rem }
+      .streets span { margin:0; font-size:.88rem }
+      .example { padding:1rem; border-radius:11px }
+      .pot-bar { font-size:.85rem }
+      .plan,.plan tbody,.plan th,.plan tr,.plan td { display:block; border:0; width:100%!important; padding:0 }
+      .plan thead { display:none }
+      .plan th span { display:inline; margin-right:1em }
+      .plan tr { padding:1.15rem 0; border-block-end:1px solid var(--line) }
+      .plan tr:first-child { padding-top:0 }
+      .plan td { margin-top:.5rem }
+      .plan td:last-child::before { content:"验收　"; color:var(--green); font-weight:600 }
+      footer { font-size:.78rem }
+    }
+    /* 矮屏释放顶部导航占用的空间，横向预览与方向开关并排。 */
+    @media screen and (max-height:685px) {
+      :root { scroll-padding-top:10px }
+      .mast { position:static }
+      #phone[data-view=portrait] { width:min(100%,21rem,49svh) }
+    }
+    @media screen and (max-height:500px) and (orientation:landscape) {
+      .device-preview { grid-template-columns:7rem 1fr; grid-template-rows:auto; padding:.6rem; gap:.6rem }
+      .device-preview figcaption { align-content:center; justify-content:center; text-align:center }
+      .device-preview figcaption strong { text-wrap:balance }
+      .orientation button { padding-inline:.5rem }
+      .device-space { padding:0 }
+      #phone[data-view=landscape] { width:min(100%,47rem,163svh) }
+      .demo { width:min(100%,135svh); margin:auto }
+    }
+    @container (max-width:535px) {
+      .caption { font-size:clamp(10px,3.1cqw,13px); padding:3.4cqw 3.4cqw 2cqw; gap:4px }
+      .caption b { gap:5px }
+      .tabletop { height:57cqw }
+      .felt { inset:9% 5% }
+      .seat { font-size:clamp(9px,3.03cqw,15px); width:16.5cqw; height:16.5cqw }
+      .south { left:29% }
+      .middle { top:48.5% }
+      .pot { font-size:3.1cqw; gap:1.3cqw }
+      .chips { width:6.8cqw; height:4.5cqw }
+      .pocket { bottom:2.7cqw }
+      .pocket .card { width:7.8cqw; height:10.9cqw; font-size:3.75cqw }
+      .pocket .card svg { width:4.2cqw; height:4.4cqw }
+      .card { width:8.85cqw; height:12.3cqw; font-size:4.42cqw; padding:.7cqw .9cqw }
+      .card svg { width:5.25cqw; height:5.46cqw }
+      .dealer { width:5cqw; height:5cqw; left:-.35cqw; font-size:3cqw; border-width:1px }
+      .backs { left:calc(100% + 8.2cqw) }
+      .backs i { width:5.75cqw; height:8.2cqw }
+      .backs.shown i { font-size:3.1cqw }
+      .surface { padding-bottom:3.6cqw }
+      .tools { flex-wrap:wrap; gap:2.4cqw; padding:3cqw 3.6cqw }
+      .readout { width:100%; font-size:clamp(11px,3.61cqw,15px) }
+      .readout span { margin:0; font-size:.89em }
+      .demo[data-outcome=""] .readout { display:flex; flex-wrap:wrap; gap:1cqw; align-items:center; justify-content:space-between }
+      .actions { width:100%; gap:2cqw }
+      .tools button { flex:auto; padding:2.55cqw 1.25cqw; font-size:clamp(12px,3.5cqw,16px) }
+      .tools .reset { flex:0 0 auto; padding-inline:4cqw }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      :root { scroll-behavior:auto }
+      * { transition:none!important }
+    }
+    /* 按概览、UI 设计图、两种模式、规则、WebGL 与手机、工程计划分页。 */
+    @page { size:A4; margin:12mm 13mm }
+    @media print {
+      :root { font-size:9.3pt; --edge:0px; --gap:5mm; --paper:white; --muted:#30413b; print-color-adjust:exact; -webkit-print-color-adjust:exact }
+      body { line-height:1.55 }
+      .mast { position:static }
+      .nav,.print,.hint,.article-top a,footer,.mode>.ico,.seat-picker { display:none }
+      .bar { min-height:12mm }
+      .brand { font-size:14pt }
+      .brand svg { width:8mm; height:8mm }
+      .cover { display:block; padding-block:4mm }
+      h1 { font-size:24pt; margin:1.5mm 0 }
+      .lead { font-size:10pt; max-width:none }
+      .mode-group { grid-template-columns:1fr 1fr; gap:3mm; margin:3.5mm 0 }
+      .mode { padding:2.5mm; gap:2.7mm }
+      .mode strong { margin-bottom:1mm }
+      .demo { width:91%; margin:auto; box-shadow:none }
+      .stats { padding-block:3mm }
+      .stats div { padding-left:3mm }
+      .stats dt { margin:0 }
+      .stats dd { font-size:10pt }
+      .overview-note { grid-template-columns:1fr 1fr; gap:2mm 5mm; margin:4mm 0 }
+      .overview-note h3 { grid-column:1/-1 }
+      .scope { padding:2.5mm 3mm }
+      #ui,#practice,#lan,#rules,#web,#unity { break-before:page }
+      .web-layout { grid-template-columns:1.25fr 1fr; gap:5mm; margin-bottom:5mm }
+      .web-layout .pairs { margin-block:3mm }
+      .orientation { display:none }
+      .device-preview { align-self:start; padding:4mm }
+      .device-space { padding-bottom:0 }
+      .chapter { padding:0; border:0 }
+      #plan { margin-top:4mm; padding-top:3mm; border-top:1px solid var(--line) }
+      #unity .pairs>div { padding-block:1.4mm }
+      #unity,#plan { line-height:1.48 }
+      .heading { margin-bottom:4mm }
+      h2 { font-size:16pt }
+      h3 { font-size:11.5pt; margin-bottom:1.8mm }
+      h4 { font-size:10pt }
+      .example { padding:3.3mm }
+      .steps li { padding:0 0 2.5mm 2.25rem }
+      .math { margin:2mm 0; padding:2.5mm; gap:1mm }
+      .math strong { font-size:10pt }
+      .flow { gap:4mm; margin-bottom:4mm }
+      .flow div::after { display:none }
+      .flow h3 { font-size:10pt }
+      .pairs>div { padding:2mm 0; gap:2mm; grid-template-columns:4.6em 1fr }
+      .streets { padding:3mm 0; margin-bottom:4mm }
+      .streets div { padding-inline:3mm }
+      .streets strong { font-size:10pt }
+      .payout { margin:5mm 0; padding-top:4mm }
+      .architecture { margin:3mm 0 4mm; padding:3mm; gap:2mm }
+      .architecture h3 { font-size:10.5pt }
+      .plan { font-size:9pt; line-height:1.48 }
+      .plan th,.plan td { padding:1.8mm 2mm }
+      .plan th:first-child { width:19% }
+      .plan th span { margin-right:.5em }
+      .next { margin-top:4mm }
+      .example,.demo,.architecture,tr,.flow,.pairs>div,.heading { break-inside:avoid }
+    }
+  </style>
+</head>
+<body>
+  <!-- 内嵌图形可直接从磁盘打开，牌面不依赖系统的花色字体。 -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <symbol id="spade" viewBox="0 0 32 32"><path d="M16 1C12 7 2 10 2 18a7.2 7.2 0 0 0 12.7 4.5Q14 28 10 31h12q-4-3-4.7-8.5A7.2 7.2 0 0 0 30 18C30 10 20 7 16 1Z"/></symbol>
+      <symbol id="heart" viewBox="0 0 32 32"><path d="M16 30C13 24 1 18 1 10 1 1 12-1 16 7c4-8 15-6 15 3 0 8-12 14-15 20Z"/></symbol>
+      <symbol id="club" viewBox="0 0 32 32"><path d="M10 13a7.6 7.6 0 1 1 12 0 7.2 7.2 0 1 1-4.8 9.1Q18 28 22 31H10q4-3 4.8-8.9A7.2 7.2 0 1 1 10 13Z"/></symbol>
+      <symbol id="diamond" viewBox="0 0 32 32"><path d="M16 0Q22 10 29 16 22 22 16 32 10 22 3 16 10 10 16 0Z"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="token" viewBox="0 0 27 13"><rect x="0" y="4" width="27" height="8" rx="4" fill="currentColor"/><path d="M5 6v5m8-5v6m8-6v5" stroke="#ffefc9" stroke-width="2.8"/><ellipse cx="13.5" cy="5" rx="13" ry="4.5" fill="currentColor" stroke="#ffecca"/><ellipse cx="13.5" cy="5" rx="8" ry="2.5" fill="#ffedc8"/></symbol>
+    </defs>
+  </svg>
+  <header class="mast">
+    <div class="bar wrap">
+      <a class="brand" href="#overview" aria-label="德州扑克设计草案首页">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <circle cx="21" cy="21" r="20" fill="#07664d"/>
+          <circle cx="21" cy="21" r="17.5" fill="none" stroke="#f8f9f5" stroke-width="3.8" stroke-dasharray="6 7.745"/>
+          <circle cx="21" cy="21" r="13.8" fill="none" stroke="#cfe4d4"/>
+          <use href="#spade" x="11.5" y="10.6" width="19" height="19" fill="#fff9e9"/>
+        </svg>Hold’em<span>游戏设计草案</span>
+      </a>
+      <nav class="nav" aria-label="文档目录">
+        <a href="#overview" aria-current="location">概览</a>
+        <a href="#ui">UI<span> 设计图</span></a>
+        <a href="#practice">单机<span>练习</span></a>
+        <a href="#lan">联机<span>房间</span></a>
+        <a href="#rules"><span>牌局</span>规则</a>
+        <a href="#web">WebGL<span>与手机</span></a>
+        <a href="#unity">技术<span>设计</span></a>
+        <a href="#plan"><span>开发</span>计划</a>
+      </nav>
+      <button class="print" id="print" type="button" aria-label="打印或另存为 PDF">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"/></svg>
+        <span>打印</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="overview" aria-labelledby="title">
+      <div class="cover">
+        <div class="intro">
+          <div class="eyebrow">试玩版 0.8.0 · 设计 v0.11 <time datetime="2026-12-18">2026.12.18</time></div>
+          <h1 id="title">德州扑克<span>练习室</span></h1>
+          <p class="lead">在简洁的 2D 牌桌上单机练习，或和好友开一桌。电脑和手机可通过同一房间服务联机。</p>
+          <div class="mode-group" role="group" aria-label="切换牌桌示意的游戏模式">
+            <button class="mode" type="button" data-mode="solo" aria-pressed="true" aria-controls="demo">
+              <span class="mode-mark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M3 21v-2a7 7 0 0 1 11.1-5.7M15 20l5.6-5.6 1.6 1.6-5.6 5.6-2.2.4z"/></svg></span>
+              <span><strong>单机练习</strong><small>开局可选 3～9 人，可暂停、标记和复盘</small></span>
+              <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
+            </button>
+            <button class="mode" type="button" data-mode="lan" aria-pressed="false" aria-controls="demo">
+              <span class="mode-mark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="6" rx="1.2"/><rect x="2" y="16" width="7" height="6" rx="1.2"/><rect x="15" y="16" width="7" height="6" rx="1.2"/><path d="M12 8v4m-6.5 4v-4h13v4"/></svg></span>
+              <span><strong>好友联机</strong><small>2～6 人真人桌，输入地址和房间号，或扫码入桌</small></span>
+              <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
+            </button>
+          </div>
+          <p class="inline hint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 4 16 7-7 2-3 7zM14 13l6 7"/></svg>试选河牌行动查看结算。示例预设加注到 150。</p>
+        </div>
+
+        <figure class="demo" id="demo" data-outcome="" aria-label="可交互的牌桌设计示意，固定牌例，不会连接网络">
+          <div class="surface">
+            <div class="caption">
+              <b id="mode-title">单机练习 · 牌桌示意</b>
+              <span id="round">第 12 手　/　河牌　·　盲注 5 / 10</span>
+            </div>
+            <div class="tabletop">
+              <div class="felt"></div>
+              <div class="seat north" data-status="bet" data-icon="+">
+                <div><b>Jack</b><span class="stack" id="op-stack">910</span><span class="seat-tag" id="op-status">下注 50</span></div>
+                <div class="backs" id="backs" role="img" aria-label="对手底牌未公开"><i></i><i></i></div>
+              </div>
+              <div class="seat folded west" data-status="fold" data-icon="×">
+                <div><b>Rose</b><span class="stack">990</span><span class="seat-tag">弃牌</span></div>
+              </div>
+              <div class="seat folded east" data-status="fold" data-icon="×">
+                <div><b>Saint</b><span class="stack">990</span><span class="seat-tag">弃牌</span></div>
+              </div>
+              <div class="middle">
+                <div class="pot">
+                  <svg class="chips" viewBox="0 0 46 31" aria-hidden="true">
+                    <g color="#deaa46"><use href="#token" x="1" y="17" width="27" height="13"/><use href="#token" x="1" y="12" width="27" height="13"/><use href="#token" x="1" y="7" width="27" height="13"/><use href="#token" x="1" y="2" width="27" height="13"/></g>
+                    <g color="#bb4939"><use href="#token" x="18" y="18" width="27" height="13"/><use href="#token" x="18" y="13" width="27" height="13"/></g>
+                  </svg>
+                  <span id="pot-label">底池</span><b id="pot">150</b>
+                </div>
+                <div class="board" role="img" aria-label="公共牌，红桃 Q、梅花 8、黑桃 5、方块 2、红桃 9">
+                  <span class="card red">Q<svg><use href="#heart"/></svg></span>
+                  <span class="card club">8<svg><use href="#club"/></svg></span>
+                  <span class="card">5<svg><use href="#spade"/></svg></span>
+                  <span class="card diamond">2<svg><use href="#diamond"/></svg></span>
+                  <span class="card red">9<svg><use href="#heart"/></svg></span>
+                </div>
+              </div>
+              <div class="pocket" role="img" aria-label="你的底牌，黑桃 A、黑桃 Q">
+                <span class="card">A<svg><use href="#spade"/></svg></span>
+                <span class="card">Q<svg><use href="#spade"/></svg></span>
+              </div>
+              <div class="seat south" data-status="active" data-icon="▶">
+                <div><b>Alex</b><span class="stack" id="my-stack">960</span><span class="seat-tag" id="my-status">行动中</span></div>
+                <span class="me-dot">你</span>
+                <span class="dealer" title="庄家位置">D</span>
+              </div>
+            </div>
+          </div>
+          <div class="tools">
+            <div class="readout" role="status" aria-live="polite" aria-atomic="true">
+              <div id="summary">Jack 下注 50，轮到你</div>
+              <span id="subtext">单机不限时 · 当前一对 Q</span>
+            </div>
+            <div class="actions" id="choices">
+              <button type="button" data-move="fold">弃牌</button>
+              <button type="button" class="call" data-move="call">跟注 50</button>
+              <button type="button" class="raise" data-move="raise">加注到 150</button>
+            </div>
+            <button class="reset" id="reset" type="button" hidden>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>重试示例
+            </button>
+          </div>
+        </figure>
+      </div>
+
+      <dl class="stats" aria-label="默认牌桌参数">
+        <div><dt>发布平台</dt><dd>WebGL <span>+ Windows</span></dd></div>
+        <div><dt>单机初始人数</dt><dd>3～9 人 <span>含自己</span></dd></div>
+        <div><dt>联机人数</dt><dd>2～6 人</dd></div>
+        <div><dt>游戏形式</dt><dd>无限注 <span>· 常规桌</span></dd></div>
+        <div><dt>小盲 / 大盲</dt><dd>5 / 10 <span>固定</span></dd></div>
+        <div><dt>初始虚拟筹码</dt><dd>1,000 <span>· 100 大盲</span></dd></div>
+      </dl>
+      <div class="overview-note">
+        <h3>简洁的 2D 牌桌</h3>
+        <p><strong>布局</strong>　固定俯视，中央显示公共牌与底池，自己始终在下方。圆形座位显示英文昵称和筹码。开桌随机分配，桌内不重名，连续对局和复盘沿用。D 表示庄家，“你”标识自己的座位。</p>
+        <p><strong>操作区</strong>　按局面显示过牌或跟注、下注或加注、弃牌。金额可用滑杆或数字框调整，同时显示“加注到”和“本次支付”。全下需再次确认，提交后锁定按钮直到收到结果。</p>
+      </div>
+      <p class="scope"><strong>试玩范围</strong>　Windows 与 WebGL 均可单机或联机。用<a href="#lan">独立房间服务</a>开桌，手机浏览器支持<a href="#web">横竖屏与触控</a>。<a href="联机使用说明.html">查看开房和部署步骤</a>。仅用虚拟筹码，无抽水、充值或兑换。暂缓原生手机 App、锦标赛、互联网匹配和账号系统。</p>
+    </section>
+
+    <!-- 直接嵌入矢量界面图，打印、离线阅读和放大查看时使用同一份图稿。 -->
+    <section class="chapter" id="ui" aria-labelledby="ui-title">
+      <div class="heading"><span>01</span><h2 id="ui-title">2D 界面设计图</h2></div>
+      <p class="ui-lead">座位用文字、图标和色环标明状态。蓝色对勾表示过牌，红灰色叉号表示弃牌，绿色弯箭头表示跟注，紫色加号表示下注，橙色双箭头表示加注，红色闪电表示全下。金色双圈突出当前行动者和赢家。<span>点击图片放大。</span></p>
+      <div class="ui-gallery">
+        <figure>
+          <button type="button" class="open-design" data-art="home" aria-label="放大查看单机开桌设计图" aria-haspopup="dialog">
+            <svg viewBox="0 0 720 432" role="img" aria-label="Windows 单机练习设置，四人开局，盲注 5 和 10，每人 1,000 筹码。">
+              <g id="art-home">
+              <rect x="0" y="0" width="720" height="432" fill="#102e29"/>
+              <rect x="0" y="0" width="244" height="432" fill="#194139"/>
+              <circle cx="39" cy="42" r="16" fill="#f2d392"/><use href="#spade" x="29" y="31" width="20" height="20" fill="#102e29"/><text x="68" y="50" font-size="22" fill="#fffdf5" font-weight="650">德州扑克练习室</text>
+              <g transform="translate(38 124) rotate(-12) scale(1.800)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">Q</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g><g transform="translate(117 96) rotate(10) scale(1.900)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">A</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g>
+              <rect x="20" y="276" width="204" height="54" rx="9" fill="#13634f"/><circle cx="44" cy="303" r="5" fill="#f2d392"/><text x="65" y="310" font-size="21" fill="#fffdf5" font-weight="600">单机练习</text><path d="M196 297l6 6-6 6" fill="none" stroke="#f2d392" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="44" cy="369" r="5" fill="#b8d3c7"/><text x="65" y="376" font-size="20" fill="#b8d3c7">好友联机</text>
+              <text x="284" y="61" font-size="29" fill="#fffdf5" font-weight="700">开一桌练习</text><text x="680" y="57" font-size="18" fill="#b8d3c7" text-anchor="end">历史牌局</text>
+              <path d="M284 86H680" fill="none" stroke="#52756a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+              <text x="284" y="131" font-size="20" fill="#fffdf5" font-weight="600">初始人数</text><text x="680" y="131" font-size="18" fill="#b8d3c7" text-anchor="end">你 + 3 名电脑</text>
+              <rect x="284" y="152" width="48" height="48" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="308" y="183.56" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="middle">3</text><rect x="342" y="152" width="48" height="48" rx="9" fill="#f2d392"/><text x="366" y="183.56" font-size="21" fill="#102e29" font-weight="600" text-anchor="middle">4</text><rect x="400" y="152" width="48" height="48" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="424" y="183.56" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="middle">5</text><rect x="458" y="152" width="48" height="48" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="482" y="183.56" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="middle">6</text><rect x="516" y="152" width="48" height="48" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="540" y="183.56" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="middle">7</text><rect x="574" y="152" width="48" height="48" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="598" y="183.56" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="middle">8</text><rect x="632" y="152" width="48" height="48" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="656" y="183.56" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="middle">9</text>
+              <text x="284" y="243" font-size="18" fill="#b8d3c7">盲注</text><text x="680" y="243" font-size="20" fill="#fffdf5" font-weight="600" text-anchor="end">5 / 10</text>
+              <text x="284" y="283" font-size="18" fill="#b8d3c7">每人筹码</text><text x="680" y="283" font-size="20" fill="#fffdf5" font-weight="600" text-anchor="end">1,000</text>
+              <rect x="284" y="312" width="396" height="56" rx="9" fill="#f2d392"/><text x="482" y="347.56" font-size="21" fill="#152d27" font-weight="600" text-anchor="middle">开始练习</text>
+              <text x="482" y="405" font-size="17" fill="#b8d3c7" text-anchor="middle">速度与提示设置</text>
+              </g>
+            </svg>
+          </button>
+          <figcaption><strong>A　单机开桌</strong><span>默认四人开局，点击人数即可改为 3～9 人。速度和提示收进设置。</span></figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="open-design" data-art="lobby" aria-label="放大查看手机入桌设计图" aria-haspopup="dialog">
+            <svg viewBox="0 0 720 432" role="img" aria-label="手机连接局域网服务，输入房间号 482631 和昵称，进入 Jack 的牌桌准备。">
+              <g id="art-lobby">
+              <rect x="0" y="0" width="720" height="432" fill="#dfebe3"/>
+              <rect x="76" y="14" width="236" height="404" rx="24" fill="#102e29"/><rect x="164" y="23" width="60" height="5" rx="3" fill="#52756a"/><path d="M102 50l-7 7 7 7" fill="none" stroke="#b8d3c7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><text x="194" y="64" font-size="19" fill="#fffdf5" font-weight="600" text-anchor="middle">加入牌桌</text><path d="M90 81h208" fill="none" stroke="#52756a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><rect x="156" y="404" width="76" height="4" rx="2" fill="#52756a"/>
+              <text x="96" y="111" font-size="16" fill="#b8d3c7">房间服务</text><circle cx="230" cy="105" r="4" fill="#91e6b7"/><text x="292" y="111" font-size="15" fill="#91e6b7" text-anchor="end">已连接</text>
+              <text x="96" y="142" font-size="19" fill="#fffdf5" font-weight="600">192.168.1.20:8080</text>
+              <text x="96" y="184" font-size="16" fill="#b8d3c7">房间号</text><rect x="96" y="194" width="196" height="43" rx="7" fill="#194139" stroke="#52756a" stroke-width="1"/><text x="110" y="222" font-size="19" fill="#fffdf5" font-weight="600">482631</text>
+              <text x="96" y="267" font-size="16" fill="#b8d3c7">你的昵称</text><rect x="96" y="277" width="196" height="43" rx="7" fill="#194139" stroke="#52756a" stroke-width="1"/><text x="110" y="305" font-size="18" fill="#fffdf5" font-weight="600">Lily</text><path d="M152 289v20" fill="none" stroke="#f2d392" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="96" y="337" width="196" height="48" rx="9" fill="#f2d392"/><text x="194" y="367.84" font-size="19" fill="#102e29" font-weight="600" text-anchor="middle">加入房间</text>
+              <path d="M337 216h46m-13-13 13 13-13 13" fill="none" stroke="#09674f" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="408" y="14" width="236" height="404" rx="24" fill="#102e29"/><rect x="496" y="23" width="60" height="5" rx="3" fill="#52756a"/><path d="M434 50l-7 7 7 7" fill="none" stroke="#b8d3c7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><text x="526" y="64" font-size="19" fill="#fffdf5" font-weight="600" text-anchor="middle">房间 482631</text><path d="M422 81h208" fill="none" stroke="#52756a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/><rect x="488" y="404" width="76" height="4" rx="2" fill="#52756a"/>
+              <text x="428" y="116" font-size="17" fill="#b8d3c7">已入座  3 / 6</text><text x="624" y="116" font-size="17" fill="#b8d3c7" text-anchor="end">5 / 10</text>
+              <text x="433" y="162" font-size="18" fill="#fffdf5" font-weight="600">Jack</text><text x="618" y="162" font-size="16" fill="#b8d3c7" text-anchor="end">房主</text><text x="433" y="214" font-size="18" fill="#fffdf5" font-weight="600">Saint</text><text x="618" y="214" font-size="16" fill="#91e6b7" text-anchor="end">已准备</text><rect x="420" y="235" width="212" height="47" rx="7" fill="#194139"/><text x="433" y="266" font-size="18" fill="#fffdf5" font-weight="600">Lily · 你</text><text x="618" y="266" font-size="16" fill="#f2d392" text-anchor="end">未准备</text>
+              <text x="526" y="313" font-size="15" fill="#b8d3c7" text-anchor="middle">全员准备后由房主开局</text>
+              <rect x="428" y="337" width="196" height="48" rx="9" fill="#f2d392"/><text x="526" y="367.84" font-size="19" fill="#102e29" font-weight="600" text-anchor="middle">准备</text>
+              </g>
+            </svg>
+          </button>
+          <figcaption><strong>B　手机入桌</strong><span>浏览器打开服务地址，填房间号和昵称。扫码可自动带入地址和房间号。</span></figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="open-design" data-art="raise" aria-label="放大查看河牌加注设计图" aria-haspopup="dialog">
+            <svg viewBox="0 0 720 432" role="img" aria-label="第 12 手河牌，底池 150，选择加注到 150，本次需支付 150。">
+              <g id="art-raise">
+              <rect x="0" y="0" width="720" height="432" fill="#102e29"/>
+              <rect x="0" y="0" width="720" height="56" fill="#0c241f"/>
+              <circle cx="35" cy="28" r="16" fill="#f2d392"/><use href="#spade" x="25" y="17" width="20" height="20" fill="#102e29"/>
+              <text x="63" y="35" font-size="19" fill="#fffdf5" font-weight="600">单机练习</text><text x="247" y="35" font-size="18" fill="#b8d3c7" text-anchor="middle">第 12 手 · 河牌</text><text x="446" y="35" font-size="17" fill="#b8d3c7" text-anchor="end">盲注 5 / 10</text>
+              <rect x="40" y="108" width="390" height="250" rx="122" fill="#13634f" stroke="#52957f" stroke-width="1.5"/>
+              <g transform="translate(235 104)" text-anchor="middle" font-size="16" font-weight="600"><circle r="41" fill="#403159" stroke="#d4b1ff" stroke-width="2"/><text y="-13" fill="#fffdf5">Jack</text><text y="6" fill="#f2d292">910</text><text y="25" fill="#d4b1ff" font-size="14">下注 50</text><circle cx="29" cy="-28" r="10" fill="#d4b1ff"/><text x="29" y="-23" fill="#102e29" font-size="14">+</text></g>
+              <g transform="translate(56 226)" text-anchor="middle" font-size="16" font-weight="600"><circle r="41" fill="#273533" stroke="#da958d" stroke-width="2"/><text y="-13" fill="#fffdf5">Rose</text><text y="6" fill="#f2d292">990</text><text y="25" fill="#da958d" font-size="14">弃牌</text><circle cx="29" cy="-28" r="10" fill="#da958d"/><text x="29" y="-23" fill="#102e29" font-size="14">×</text></g>
+              <g transform="translate(414 226)" text-anchor="middle" font-size="16" font-weight="600"><circle r="41" fill="#273533" stroke="#da958d" stroke-width="2"/><text y="-13" fill="#fffdf5">Saint</text><text y="6" fill="#f2d292">990</text><text y="25" fill="#da958d" font-size="14">弃牌</text><circle cx="29" cy="-28" r="10" fill="#da958d"/><text x="29" y="-23" fill="#102e29" font-size="14">×</text></g>
+              <text x="235" y="168" font-size="21" fill="#fffdf5" font-weight="650" text-anchor="middle">底池  150</text>
+              <g transform="translate(113 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">Q</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g><g transform="translate(163 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#087044">8</text><use href="#club" x="10" y="31" width="30" height="30" fill="#087044"/></g><g transform="translate(213 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">5</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g><g transform="translate(263 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#165bc0">2</text><use href="#diamond" x="10" y="31" width="30" height="30" fill="#165bc0"/></g><g transform="translate(313 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">9</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g>
+              <g transform="translate(190 269) rotate(0) scale(0.820)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">A</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g><g transform="translate(238 269) rotate(0) scale(0.820)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">Q</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g>
+              <g transform="translate(235 373)" text-anchor="middle" font-size="16" font-weight="600"><circle r="41" fill="#514421" stroke="#ffd37c" stroke-width="2"/><text y="-13" fill="#fffdf5">Alex</text><text y="6" fill="#f2d292">960</text><text y="25" fill="#ffd37c" font-size="14">行动中</text><circle cx="29" cy="-28" r="10" fill="#ffd37c"/><text x="29" y="-23" fill="#102e29" font-size="14">▶</text></g>
+              <g text-anchor="middle" font-size="15" fill="#152d27" font-weight="700"><circle cx="204" cy="345" r="11" fill="#f2d292"/><text x="204" y="350">D</text><circle cx="204" cy="401" r="11" fill="#fffdf5"/><text x="204" y="406">你</text></g>
+              <text x="300" y="379" font-size="17" fill="#b8d3c7">跟注需付 50</text>
+              <rect x="470" y="56" width="250" height="376" fill="#194139"/>
+              <text x="491" y="101" font-size="20" fill="#fffdf5" font-weight="600">加注到</text>
+              <rect x="490" y="119" width="210" height="52" rx="8" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="595" y="154" font-size="27" fill="#fffdf5" font-weight="650" text-anchor="middle">150</text>
+              <path d="M499 205H691" fill="none" stroke="#52756a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M499 205H510" fill="none" stroke="#f2d392" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="510" cy="205" r="8" fill="#f2d392"/><text x="493" y="236" font-size="16" fill="#b8d3c7">100</text><text x="696" y="236" font-size="16" fill="#b8d3c7" text-anchor="end">960</text>
+              <rect x="490" y="251" width="65" height="38" rx="9" fill="#194139" stroke="#52756a" stroke-width="1"/><text x="522.5" y="276.12" font-size="17" fill="#fffdf5" font-weight="600" text-anchor="middle">100</text><rect x="562" y="251" width="65" height="38" rx="9" fill="#f2d392"/><text x="594.5" y="276.12" font-size="17" fill="#152d27" font-weight="600" text-anchor="middle">150</text><rect x="634" y="251" width="65" height="38" rx="9" fill="#194139" stroke="#52756a" stroke-width="1"/><text x="666.5" y="276.12" font-size="17" fill="#fffdf5" font-weight="600" text-anchor="middle">200</text>
+              <text x="491" y="329" font-size="18" fill="#b8d3c7">本次支付</text><text x="698" y="329" font-size="21" fill="#fffdf5" font-weight="600" text-anchor="end">150</text>
+              <rect x="490" y="354" width="75" height="50" rx="9" fill="#194139" stroke="#52756a" stroke-width="1"/><text x="527.5" y="385.12" font-size="17" fill="#fffdf5" font-weight="600" text-anchor="middle">取消</text><rect x="575" y="354" width="125" height="50" rx="9" fill="#f2d392"/><text x="637.5" y="385.48" font-size="18" fill="#152d27" font-weight="600" text-anchor="middle">确认加注</text>
+              </g>
+            </svg>
+          </button>
+          <figcaption><strong>C　河牌加注</strong><span>第 12 手选择加注。右侧调整金额，确认前可取消。</span></figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="open-design" data-art="settle" aria-label="放大查看结算与复盘设计图" aria-haspopup="dialog">
+            <svg viewBox="0 0 720 432" role="img" aria-label="选择跟注 50 后，一对 Q 以 A 踢脚获胜。本手投入 90，获派 200，净赢 110。">
+              <g id="art-settle">
+              <rect x="0" y="0" width="720" height="432" fill="#102e29"/>
+              <circle cx="39" cy="36" r="16" fill="#f2d392"/><use href="#spade" x="29" y="25" width="20" height="20" fill="#102e29"/><text x="68" y="43" font-size="20" fill="#fffdf5" font-weight="600">第 12 手 · 结算</text><text x="684" y="42" font-size="18" fill="#b8d3c7" text-anchor="end">河牌跟注 50</text>
+              <rect x="33" y="74" width="654" height="265" rx="14" fill="#f7f9f5"/>
+              <text x="62" y="117" font-size="24" fill="#152d27" font-weight="650">你赢得底池</text><text x="657" y="118" font-size="25" fill="#09674f" font-weight="700" text-anchor="end">净赢  +110</text>
+              <path d="M62 137H657" fill="none" stroke="#d9e6df" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <text x="62" y="173" font-size="18" fill="#152d27" font-weight="600">最佳五张  ·  一对 Q</text>
+              <rect x="61" y="192" width="53" height="72" rx="6" fill="#fffdf5" stroke="#cadaD1" stroke-width="1.5"/><g transform="translate(62 193) rotate(0) scale(1.020)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">Q</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g><rect x="121" y="192" width="53" height="72" rx="6" fill="#fffdf5" stroke="#cadaD1" stroke-width="1.5"/><g transform="translate(122 193) rotate(0) scale(1.020)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">Q</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g><rect x="181" y="192" width="53" height="72" rx="6" fill="#fffdf5" stroke="#cadaD1" stroke-width="1.5"/><g transform="translate(182 193) rotate(0) scale(1.020)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">A</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g><rect x="241" y="192" width="53" height="72" rx="6" fill="#fffdf5" stroke="#cadaD1" stroke-width="1.5"/><g transform="translate(242 193) rotate(0) scale(1.020)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">9</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g><rect x="301" y="192" width="53" height="72" rx="6" fill="#fffdf5" stroke="#cadaD1" stroke-width="1.5"/><g transform="translate(302 193) rotate(0) scale(1.020)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#087044">8</text><use href="#club" x="10" y="31" width="30" height="30" fill="#087044"/></g>
+              <text x="62" y="305" font-size="18" fill="#415f54">你的 A 踢脚胜过 Jack 的 K</text>
+              <path d="M394 161V311" fill="none" stroke="#d9e6df" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <text x="426" y="178" font-size="18" fill="#455c53">本手投入</text><text x="656" y="178" font-size="20" fill="#152d27" font-weight="650" text-anchor="end">90</text><text x="426" y="220" font-size="18" fill="#455c53">派彩</text><text x="656" y="220" font-size="20" fill="#152d27" font-weight="650" text-anchor="end">200</text><text x="426" y="262" font-size="18" fill="#455c53">退回</text><text x="656" y="262" font-size="20" fill="#152d27" font-weight="650" text-anchor="end">0</text><text x="426" y="304" font-size="18" fill="#455c53">剩余筹码</text><text x="656" y="304" font-size="20" fill="#152d27" font-weight="650" text-anchor="end">1,110</text>
+              <rect x="33" y="360" width="305" height="50" rx="9" fill="#102e29" stroke="#52756a" stroke-width="1"/><text x="185.5" y="391.84" font-size="19" fill="#fffdf5" font-weight="600" text-anchor="middle">回看标记</text><rect x="352" y="360" width="335" height="50" rx="9" fill="#f2d392"/><text x="519.5" y="391.84" font-size="19" fill="#102e29" font-weight="600" text-anchor="middle">退出复盘</text>
+              </g>
+            </svg>
+          </button>
+          <figcaption><strong>D　复盘详情</strong><span>从暂停菜单选择历史牌局。图中跟注 50 后净赢 110，实战结算时不弹窗。</span></figcaption>
+        </figure>
+      </div>
+      <p class="scope">查看<a href="#overview">可操作的四人牌桌</a>，或切换<a href="#web">手机九人桌的横竖屏布局</a>。</p>
+    </section>
+    <dialog id="art-viewer" aria-labelledby="art-title">
+      <div class="art-bar">
+        <h3 id="art-title"></h3>
+        <button type="button" id="art-zoom" aria-pressed="false" aria-controls="art-large">放大</button>
+        <button type="button" id="art-prev" aria-label="上一张">←</button>
+        <button type="button" id="art-next" aria-label="下一张">→</button>
+        <button type="button" id="art-close" aria-label="关闭设计图" autofocus>×</button>
+      </div>
+      <div class="art-body">
+        <svg viewBox="0 0 720 432" role="img" id="art-large"><use id="art-use" href="#art-home"/></svg>
+      </div>
+      <p id="art-caption"></p>
+    </dialog>
+
+    <!-- 单机与联机共享规则，分别说明玩家能看到什么、何时可以操作。 -->
+    <section class="chapter" id="practice" aria-labelledby="practice-title">
+      <div class="heading"><span>02</span><h2 id="practice-title">单机练习</h2></div>
+      <div class="split">
+        <div>
+          <h3>从快速开桌到复盘</h3>
+          <ol class="steps">
+            <li>
+              <h4>选择初始人数</h4>
+              <p>单机开局可选 <strong>3～9 人</strong>，包括你和 2～8 名电脑对手。快速练习默认 4 人，可调整出牌速度和辅助提示。Windows 可离线启动，网页版先加载资源，练习时在本机运行。</p>
+              <div class="seat-picker" role="group" aria-label="单机开局设置示意">
+                <label for="solo-count">初始人数</label>
+                <select id="solo-count">
+                  <option value="3">3 人</option>
+                  <option value="4" selected>4 人</option>
+                  <option value="5">5 人</option>
+                  <option value="6">6 人</option>
+                  <option value="7">7 人</option>
+                  <option value="8">8 人</option>
+                  <option value="9">9 人</option>
+                </select>
+                <output for="solo-count" id="solo-seats">你 + 3 名电脑</output>
+              </div>
+            </li>
+            <li><h4>独立做决定</h4><p>发牌和上一家的动作完成后，才开放本次操作。顶栏以小号灰字显示当前行动者已用的整秒数，不限时。编辑加注金额时牌桌保持原位。点 2×、3× 或按数字键 2、3，按本轮最高下注额预填总额，无人下注时按大盲计算。例如已投 10、对手加到 30，选择 3× 将加到 90，本次支付 80。超出筹码范围的倍数不可选，确认后才提交。窗口失焦继续运行，轮到你时仍等待操作。手动暂停和复盘不计时。轮到你时用柔和的木质轻敲提示。行动语音和牌桌音效可分别调整音量。</p></li>
+            <li><h4>看清每次下注与发牌</h4><p>第一圈发底牌时同时推出大小盲。下注先从座位向前推出，落定后显示金额。公共牌上方显示含本轮下注的底池总额。每轮结束先将筹码收至公共牌下方，再发牌。翻牌先叠放翻开，随后横向摊成三张。转牌和河牌只翻新牌。全桌过牌时直接发牌。</p></li>
+            <li><h4>找到获胜的五张牌</h4><p>结算倒数时，赢家使用的公共牌和底牌带金边，其余亮牌置灰。多位赢家的不同组合在 5 秒内轮流高亮。全桌用同一组公共牌时只高亮这五张。未摊牌获胜时保留暗牌，标注“未摊牌”。</p></li>
+            <li><h4>听声辨别动作</h4><p>全下和全下跟注播放英文“All in”，其他行动使用中文。发底牌、翻面、摊牌和收牌使用不同的短音。筹码先有滑动声，再按投入大小播放碰撞声。整桌同时归池时只播放一次收筹声，派彩到达座位时再响一次。</p></li>
+            <li><h4>连续练习，按需复盘</h4><p>需摊牌时先亮牌，再标出赢家。每位摊牌者旁都显示牌型和本手净额。净额等于各池派彩加退回筹码，再减本手总投入。绿色为净赢、红色为净亏、白色为持平。即使拿到边池，若本手合计亏损，标签仍为红色。如果可以续局，最后一枚筹码到账后保留桌面，倒数 5 秒再收牌、发下一手。期间禁用所有操作，包括暂停和返回。快进或调速不能缩短倒数。翻牌、转牌、河牌前不额外等待。复盘派彩后保留牌面。从“暂停 → 历史牌局”选择任一手回看，查看每步用时和结算明细，再返回原来的决策点。</p></li>
+          </ol>
+          <div class="aside-note"><strong>电脑如何决策</strong><p>首版采用规则策略。翻牌前按起手牌、位置和跟注代价选择动作，翻牌后考虑成牌、听牌与下注尺度。用入池频率和加注倾向区分紧、松两种风格。电脑只能读取自己的底牌和公开状态。</p></div>
+        </div>
+        <article class="example">
+          <div class="article-top"><h3>牌例 12　河牌该跟吗？</h3><a class="inline" href="#overview">回到牌桌 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a></div>
+          <p>本页牌例固定为四人桌，每人带入 1,000 筹码。你在庄位，手持 A♠ Q♠。</p>
+          <table class="ledger" aria-label="示例牌局按轮次列出的底池变化">
+            <thead><tr><th scope="col">阶段</th><th scope="col">行动记录</th><th scope="col">总池</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">翻牌前</th><td>四人各投入 10，大盲过牌。</td><td>40</td></tr>
+              <tr><th scope="row">翻牌</th><td>Jack 下注 30，你跟注，另两人弃牌。</td><td>100</td></tr>
+              <tr><th scope="row">转牌</th><td>Jack和你都过牌。</td><td>100</td></tr>
+              <tr><th scope="row">河牌</th><td>Jack 下注 50，轮到你行动。</td><td>150</td></tr>
+            </tbody>
+          </table>
+          <div class="math">
+            <span>跟注所需的最低平均底池份额</span>
+            <strong>50 ÷ (150 + 50) = 25%</strong>
+          </div>
+          <p>你再投入 50 就能争夺 200。若只分输赢，长期每四次赢一次即可持平。复盘时先想想 Jack会用哪些更弱的牌下注，再看摊牌结果。一次输赢无法证明决策对错。</p>
+          <p class="small">示例固定了对手的回应，方便核对数字。重试仅用于本页演示，不会改写游戏记录。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="chapter" id="lan" aria-labelledby="lan-title">
+      <div class="heading"><span>03</span><h2 id="lan-title">好友联机与独立房间服务</h2></div>
+      <p class="scope"><strong>服务器地址决定连接哪台机器，房间号决定进入哪张桌。</strong>　你和朋友都连接同一个服务。局域网直接连接房主电脑。部署到云端后，换成服务的公网地址即可沿用同一套客户端和协议。</p>
+      <div class="flow">
+        <div><h3>启动服务</h3><p>局域网内任选一台电脑运行房间服务。Windows 版提供一键启动入口，服务独立运行。已有服务器时直接连接。</p></div>
+        <div><h3>创建房间</h3><p>电脑或手机连接后，选择 2～6 个座位。昵称可留空随机，也可填 1～5 个英文字母。服务端生成房间号、邀请链接和二维码，创建者成为房主并占一席。</p></div>
+        <div><h3>好友入桌</h3><p>输入同一服务器地址和房间号，或扫码打开邀请链接。私密房间另填口令。提示地址不可达、版本不符、房间不存在或满桌。</p></div>
+        <div><h3>准备开局</h3><p>至少两人入座且全员准备后，房主点开局。只限真人，新人等下一手。联机关闭暂停、悔牌和练习提示。</p></div>
+      </div>
+
+      <!-- 地址均为文档示例，不发起网络请求。房间号仅负责在该服务内定位牌桌。 -->
+      <h3>同一套服务，两种部署方式</h3>
+      <div class="split endpoints">
+        <div>
+          <h4>局域网 · Windows 一键启动</h4>
+          <p>电脑与手机在同一可互访的局域网。Windows 版点击“好友联机 → 启动局域网服务”，保持服务窗口打开。请仅向受信任的本地网段放行所需端口。</p>
+          <dl class="pairs">
+            <div><dt>客户端</dt><dd><code>192.168.1.20:8080</code>　房间号 <b>482631</b></dd></div>
+            <div><dt>邀请链接</dt><dd><code>http://192.168.1.20:8080/#/room/482631</code></dd></div>
+          </dl>
+          <p class="small">此例用 HTTP 与 WS，仅供可信内网测试，传输未加密。浏览器限制明文连接时改用受信任的 HTTPS 与 WSS。</p>
+        </div>
+        <div>
+          <h4>云服务器 · 独立部署</h4>
+          <p>选择带公网 IP 的云主机，放行游戏入口 TCP 443。由反向代理提供网页，并将 <code>/ws</code> 的 WebSocket 连接转发到本机房间服务。</p>
+          <dl class="pairs">
+            <div><dt>客户端</dt><dd><code>https://203.0.113.10</code>　房间号 <b>482631</b></dd></div>
+            <div><dt>邀请链接</dt><dd><code>https://203.0.113.10/#/room/482631</code></dd></div>
+          </dl>
+          <p class="small">公网用 HTTPS 与 WSS。直接用 IP 时须配置受信任且匹配该 IP 的证书并自动续期，也可改用域名和对应证书。</p>
+        </div>
+      </div>
+      <p class="small example-address">以上均为示例地址。两种环境各自建房，房间号只在当前服务内有效。Windows 客户端可填地址，手机浏览器打开邀请链接即可。</p>
+      <div class="split lan-detail">
+        <div>
+          <h3>房主离桌，牌局仍能继续</h3>
+          <dl class="pairs">
+            <div><dt>玩家掉线</dt><dd>正常行动只记录用时，无倒计时。服务检测到掉线后保留座位 30 秒，期间不扣下一手盲注。逾期能过则过，否则弃牌。已全下者保留争池资格。重连时恢复本人视图。</dd></div>
+            <div><dt>房主离桌</dt><dd>房主主动退出或掉线超过 30 秒，管理权优先转给最早入座的在线玩家。少于两人时回到房间等候。所有人离开后释放空房。</dd></div>
+            <div><dt>服务中断</dt><dd>关闭客户端不停止服务。若服务所在电脑关机或进程退出，所有房间中断。服务在内存中维护房间，未结算手牌作废，已确认的本地牌谱保留。重启后需重新建房。</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>每位玩家能看到什么</h3>
+          <dl class="pairs">
+            <div><dt>权限</dt><dd>房主只负责房间设置和发起开局。服务端负责洗牌、发牌、行动校验、计时与结算。房主与其他玩家拥有相同的看牌权限。</dd></div>
+            <div><dt>牌面</dt><dd>全桌同步座位、顺序、公共牌、下注和结算。底牌只发本人，摊牌时公开仍在争池者的牌。弃牌或无需摊牌时保密，回放遵守相同规则。</dd></div>
+            <div><dt>公网保护</dt><dd>局域网可选 4～8 位数字口令。云部署示例用 <code>--require-pin</code> 强制设置口令，口令须单独分享。服务端限制建房和试错频率，校验浏览器来源与每条指令的权限。邀请链接不含口令或私人重连令牌。</dd></div>
+          </dl>
+        </div>
+      </div>
+      <p class="sources">实现参考　<a href="https://learn.microsoft.com/en-us/aspnet/core/fundamentals/websockets?view=aspnetcore-10.0" target="_blank" rel="noopener noreferrer">ASP.NET Core WebSocket 服务</a>　·　<a href="https://www.rfc-editor.org/rfc/rfc9525.html#section-6.4" target="_blank" rel="noopener noreferrer">TLS 的 IP 地址匹配</a>　·　<a href="https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/" target="_blank" rel="noopener noreferrer">Let’s Encrypt 的 IP 证书</a>　·　<a href="https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html" target="_blank" rel="noopener noreferrer">WebSocket 安全建议</a></p>
+    </section>
+
+    <section class="chapter" id="rules" aria-labelledby="rules-title">
+      <div class="heading"><span>04</span><h2 id="rules-title">牌局规则与结算</h2></div>
+      <div class="streets" aria-label="一手牌的阶段">
+        <div><em>01</em><strong>翻牌前</strong><span>下盲注，每人 2 张底牌</span></div>
+        <div><em>02</em><strong>翻牌</strong><span>发 3 张公共牌</span></div>
+        <div><em>03</em><strong>转牌</strong><span>追加第 4 张</span></div>
+        <div><em>04</em><strong>河牌</strong><span>追加第 5 张</span></div>
+        <div><em>05</em><strong>结算</strong><span>摊牌比大小或直接获胜</span></div>
+      </div>
+      <div class="split rules-grid">
+        <div>
+          <h3>发牌与行动顺序</h3>
+          <ul class="bullets">
+            <li>每手用 52 张牌，不含大小王。洗牌后从庄家左侧起顺时针发两圈。翻牌、转牌、河牌各先暗弃一张，再发公共牌。</li>
+            <li><strong>三人及以上</strong>　首手随机定庄，之后顺时针轮换。庄家左侧两席依次付小盲和大盲。翻牌前从大盲左侧开始，之后从庄家左侧第一位可行动者开始。</li>
+            <li><strong>两人桌</strong>　庄家付小盲，翻牌前先行动，翻牌后大盲先行动。从多人转为两人时避免让同一人连付大盲。</li>
+          </ul>
+          <h3>何时进入下一轮</h3>
+          <p>未弃牌且未全下者都已回应最新下注，投入对齐并且没人待行动时推进。仅跟盲时大盲仍可过牌或加注。只剩一人未弃牌则直接派彩。无人能继续相互下注且跟注已处理完时，自动发完公共牌并摊牌。</p>
+        </div>
+        <div>
+          <h3>下注与加注</h3>
+          <ul class="bullets">
+            <li><strong>跟注差额</strong>　用本轮最高应付额减去本人本轮已投。差额为零可过牌，有差额可跟注或弃牌。筹码不足可全下跟注，只参与有资格的底池。</li>
+            <li><strong>完整加注</strong>　首注至少一个大盲。翻牌前以大盲起算，此后每次至少增加上一次完整下注或加注的增量。上限是自己本轮已投加剩余筹码。</li>
+            <li><strong>短码全下</strong>　只有全下可低于最低下注或加注幅度。对已经行动的人，累计增加额达到一次完整加注才恢复加注权。对尚未行动的人仍保留加注选项。</li>
+          </ul>
+          <div class="worked"><strong>例　大盲 10，甲加注到 30</strong><p>完整增量是 20。乙全下到 40，若轮回甲时仍是 40，甲只能补 10 或弃牌。若丙也全下到 50，丁跟到 50 且还有筹码，甲面对的累计增量达到 20，可加注到 70 或更高。若对手都已全下，甲不能再加注。</p></div>
+        </div>
+      </div>
+      <div class="split payout">
+        <div>
+          <h3>谁赢，赢多少</h3>
+          <p>每人从两张底牌与五张公共牌中任选最强五张，可以只用公共牌。先比牌型，再按该牌型的规则逐张比点数，包括踢脚牌。黑桃用黑色、红桃用红色、梅花用绿色、方块用蓝色，点数和图形同色。花色不分高低。A 可作 A–2–3–4–5 的低牌。</p>
+          <p class="ranking"><strong>从强到弱</strong>　同花顺 ＞ 四条 ＞ 葫芦 ＞ 同花 ＞ 顺子 ＞ 三条 ＞ 两对 ＞ 一对 ＞ 高牌。皇家同花顺是最大的同花顺。</p>
+          <p>按各人本手总投入分层。弃牌者已投筹码留在池中，失去获奖资格。各池独立比较，平手均分。余下的单枚筹码从庄家左侧起，顺时针依次发给该池的并列赢家。</p>
+        </div>
+        <article class="example pots">
+          <h3>边池算例　总投入 290</h3>
+          <p>甲、乙分别全下 40、100，丙投入 150，无其他玩家。</p>
+          <div class="pot-bar" aria-label="主池 120，边池 120，退回 50"><span>主池 120</span><span>边池 120</span><span>退 50</span></div>
+          <dl class="pairs">
+            <div><dt>第一层</dt><dd>40 × 3 = 120，甲、乙、丙都可赢。</dd></div>
+            <div><dt>第二层</dt><dd>(100 − 40) × 2 = 120，只有乙和丙可赢。</dd></div>
+            <div><dt>未跟部分</dt><dd>150 − 100 = 50，直接退回丙。</dd></div>
+          </dl>
+          <p class="small">若甲最强、乙次之，甲拿 120，乙拿 120，丙收回 50。三人净变化为 +80、+20、−100，合计为零。</p>
+        </article>
+      </div>
+      <p class="scope"><strong>两手之间</strong>　真人和电脑按结算余额继续，筹码用完者出局。剩两人时进入单挑。单机出局或赢下整桌后保留结算牌面，可查看历史或手动再开一桌。联机出局后回到房间，全桌结束后需重新准备开桌。</p>
+      <p class="sources">规则参考　<a href="https://www.pokerstars.com/poker/games/texas-holdem/" target="_blank" rel="noopener noreferrer">德州扑克玩法与牌型顺序</a>　·　<a href="https://www.pokertda.com/view-poker-tda-rules/" target="_blank" rel="noopener noreferrer">Poker TDA 第 21、23、36、45、49 条</a>。本案只参考其中的零头筹码、边池、单挑和加注规则。淘汰、超时与离桌按本项目约定执行。</p>
+    </section>
+
+    <section class="chapter" id="web" aria-labelledby="web-title">
+      <div class="heading"><span>05</span><h2 id="web-title">WebGL 发布与手机适配</h2></div>
+      <div class="split web-layout">
+        <div>
+          <h3>用浏览器打开牌桌</h3>
+          <p>项目当前使用 <strong>Unity 2022.3.62f2</strong>。该版本的 <a href="https://docs.unity3d.com/2022.3/Documentation/Manual/webgl-browsercompatibility.html" target="_blank" rel="noopener noreferrer">WebGL 支持范围</a>不含移动设备。建议先用 <a href="https://docs.unity3d.com/6000.3/Documentation/Manual/webgl-browsercompatibility.html" target="_blank" rel="noopener noreferrer">Unity 6.3 LTS</a> 验证 iPhone Safari 和 Android Chrome 真机，再迁移项目。桌面网页版优先测试 Chrome 和 Edge。</p>
+          <dl class="pairs">
+            <div><dt>单机发布</dt><dd>将 WebGL 构建部署到静态站点，直接打开链接练习。进入前检测 WebGL 2 和 WebAssembly，显示加载进度、失败原因和重试入口。首版不保证断网刷新后能重新加载。</dd></div>
+            <div><dt>好友联机</dt><dd>打开房间服务提供的网页。WebGL 默认连接同源 <code>/ws</code>，从邀请链接读取房间号。电脑和手机浏览器都能创建或加入房间，无需监听端口。</dd></div>
+            <div><dt>部署配置</dt><dd>采用 gzip 压缩，配置匹配的 Content-Encoding 及 application/wasm 类型。HTTPS 页面连接同源 WSS。仅部署静态文件时只开放练习入口。</dd></div>
+          </dl>
+          <h3>手机上的一手牌</h3>
+          <ul class="bullets">
+            <li><strong>竖屏</strong>　上方和两侧放对手，中央留给公共牌和底池。自己的底牌紧贴下方操作区。九人桌保留筹码和行动，点座位看详情。</li>
+            <li><strong>横屏</strong>　操作区移到右侧，左侧展开牌桌。旋转、地址栏伸缩时按可见区域重排画布，避开刘海与底部手势区，保留当前手牌和已选金额。</li>
+            <li><strong>触控</strong>　主要操作热区至少 44 × 44 CSS 像素。点加注展开快捷金额与滑杆，键盘弹起时仍能看到金额和确认键。拖动不提交，全下需再次确认。</li>
+          </ul>
+        </div>
+        <figure class="device-preview">
+          <figcaption>
+            <strong>单机九人桌 · 布局示意</strong>
+            <div class="orientation" role="group" aria-label="预览手机方向">
+              <button type="button" data-facing="portrait" aria-controls="phone" aria-pressed="true">竖屏</button>
+              <button type="button" data-facing="landscape" aria-controls="phone" aria-pressed="false">横屏</button>
+            </div>
+          </figcaption>
+          <!-- 独立的翻牌前示意图。自己在大盲下家，两个盲注合计 15。 -->
+          <div class="device-space">
+            <div id="phone" data-view="portrait">
+              <div class="phone-display" role="img" aria-label="单机九人桌翻牌前，八名对手围绕牌桌，底池 15，轮到你跟注 10、弃牌或加注。">
+                <div class="phone-title"><b>单机练习　·　9 人桌</b><span>翻牌前　5 / 10</span></div>
+                <div class="phone-table">
+                  <span class="mini-seat" style="--x:13%;--y:74%">Felix<b>1,000</b></span>
+                  <span class="mini-seat" style="--x:13%;--y:49%">Saint<b>1,000</b></span>
+                  <span class="mini-seat" style="--x:13%;--y:24%">Noah<b>1,000</b></span>
+                  <span class="mini-seat" style="--x:37%;--y:10%">Grace<b>1,000</b></span>
+                  <span class="mini-seat" style="--x:63%;--y:10%">Mia<b>1,000</b></span>
+                  <span class="mini-seat" style="--x:87%;--y:24%">Jack<b>1,000</b><small>D</small></span>
+                  <span class="mini-seat" style="--x:87%;--y:49%">Lily<b>995</b><small>小盲 5</small></span>
+                  <span class="mini-seat" style="--x:87%;--y:74%">Ryan<b>990</b><small>大盲 10</small></span>
+                  <div class="mini-pot">底池　15</div>
+                  <div class="mini-board"><i></i><i></i><i></i><i></i><i></i></div>
+                  <div class="mini-cards"><span>A♠</span><span>Q♠</span></div>
+                  <span class="mini-seat me" style="--x:50%;--y:89%">Alex<b>1,000</b><small>你</small></span>
+                </div>
+                <div class="phone-actions"><strong>轮到你行动</strong><span>弃牌</span><span>跟注 10</span><span>加注</span></div>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </div>
+      <p class="scope"><strong>真机验收</strong>　以 360 × 640、390 × 844 CSS 像素及对应横屏为参考，在 iPhone Safari 和 Android Chrome 上完成开桌、下注、结算与复盘。旋转后无需滚动即可操作，软键盘不遮挡确认键。九人练习连续 20 手无页面重载，再测试六席联机切后台恢复。</p>
+      <p class="sources">实现参考　<a href="https://docs.unity3d.com/6000.3/Documentation/Manual/webgl-networking.html" target="_blank" rel="noopener noreferrer">浏览器网络限制</a>　·　<a href="https://docs.unity3d.com/6000.3/Documentation/Manual/webgl-deploying.html" target="_blank" rel="noopener noreferrer">Web 部署与压缩</a>　·　<a href="https://docs.unity3d.com/6000.3/Documentation/Manual/webgl-canvas-size.html" target="_blank" rel="noopener noreferrer">画布尺寸</a>　·　<a href="https://docs.unity3d.com/6000.3/Documentation/Manual/webgl-technical-overview.html" target="_blank" rel="noopener noreferrer">线程限制</a>　·　<a href="https://docs.unity3d.com/6000.3/Documentation/ScriptReference/Application-persistentDataPath.html" target="_blank" rel="noopener noreferrer">浏览器存储</a>　·　<a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications" target="_blank" rel="noopener noreferrer">WebSocket 连接</a></p>
+    </section>
+
+    <section class="chapter" id="unity" aria-labelledby="unity-title">
+      <div class="heading"><span>06</span><h2 id="unity-title">Unity 技术设计</h2></div>
+      <p class="baseline"><strong>工程划分</strong>　Unity 客户端负责显示与操作。独立房间服务采用 ASP.NET Core 10，与客户端共用纯 C# 规则库。Windows 版带运行时，独立服务包可在装有 ASP.NET Core 10 运行时的主机运行。单机练习无需启动服务。</p>
+      <div class="architecture" aria-label="单机和联机共用牌局规则，按座位返回视图">
+        <div><span>01　输入</span><h3>本机玩家、电脑或远端玩家</h3><p>联机请求包含手牌编号、轮次版本和唯一操作编号。房间和座位身份由连接会话确定。</p></div>
+        <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
+        <div><span>02　裁决</span><h3>唯一的牌局控制器</h3><p>单机由本地执行，联机由服务端按房间执行。校验轮次、筹码和动作，推进状态并产出事件。</p></div>
+        <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
+        <div><span>03　输出</span><h3>每个座位独立的视图</h3><p>只返回该座位可见的数据和合法操作。界面播放动画，复盘保存可见事件，均不自行改动筹码。</p></div>
+      </div>
+      <div class="split architecture-detail">
+        <div>
+          <h3>工程划分</h3>
+          <dl class="pairs">
+            <div><dt>规则核心</dt><dd>纯 C# 处理洗牌、轮转、牌型、底池和结算。可注入固定牌序做测试，不依赖场景对象和动画时长。</dd></div>
+            <div><dt>牌桌会话</dt><dd>单机在本地运行，电脑分帧思考。联机每桌独立维护座位、牌堆、计时和事件序号，同桌操作按顺序处理。</dd></div>
+            <div><dt>界面表现</dt><dd>用 UI Toolkit 实现纯 2D 界面。牌面与座位使用平面图形，按宽高重排，鼠标与触控共用操作。无需 3D 模型、灯光或物理模拟。</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>通信与本地数据</h3>
+          <dl class="pairs">
+            <div><dt>传输</dt><dd>Windows 与 WebGL 统一用 WebSocket 传带版本的 JSON 消息，网页端通过 JavaScript 桥接。服务端洗牌，牌堆、随机种子和他人暗牌不下发。</dd></div>
+            <div><dt>同步</dt><dd>按会话校验房间、座位和动作。重复、过期或越权指令拒绝执行。重连时恢复本人可见的本手记录、已用时间及结算进度。</dd></div>
+            <div><dt>牌谱</dt><dd>保存所有已结算牌谱、用时与标记，按需加载详情。Windows 存本机文件，网页存本站 IndexedDB。容量受可用空间限制，清空站点数据会移除记录。</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="chapter" id="plan" aria-labelledby="plan-title">
+      <div class="heading"><span>07</span><h2 id="plan-title">开发顺序与验收</h2></div>
+      <table class="plan">
+        <thead><tr><th scope="col">阶段</th><th scope="col">交付内容</th><th scope="col">通过条件</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row"><span>M1</span>规则核心</th>
+            <td>可在无界面测试中打完一手牌。</td>
+            <td>固定牌序覆盖单挑轮转、大盲过牌、短码全下、公共牌平局、边池与余筹。连续模拟 10,000 手，无重牌、负筹码或筹码总量异常。</td>
+          </tr>
+          <tr>
+            <th scope="row"><span>M2</span>单机练习</th>
+            <td>单机版支持 3～9 人、行动语音、筹码动画、自动续局、用时记录和复盘。</td>
+            <td>逐一验证 3～9 人均可开局，电脑数比总人数少 1，拒绝 2 人或 10 人开局。确认失焦不暂停，筹码先归池再翻牌，打开加注区时牌桌不跳动。检查派彩后桌面锁定 5 秒，出局者不再入座，单挑可复盘，整桌结束后不自动重开。第 12 手牌例跟注 50 后底池 200、净赢 110，回看决策前不显示对手底牌。</td>
+          </tr>
+          <tr>
+            <th scope="row"><span>M3</span>房间服务</th>
+            <td>独立进程建房，支持地址、房间号与扫码加入。</td>
+            <td>同一服务并行开两桌，跨端完成 10 手，无串桌、重复扣筹码或暗牌泄露。验证满桌拒绝、掉线重连、房主离桌后继续结算和管理权移交。</td>
+          </tr>
+          <tr>
+            <th scope="row"><span>M4</span>联机试玩</th>
+            <td>Windows、WebGL、房间服务发布包与启动说明。</td>
+            <td>桌面 1280 × 720、1920 × 1080 与手机横竖屏均通过九席练习、六席联机。重启可查牌谱，存储受限有提示。断开服务后仍可单机练习。</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="next">
+        <div><h3>单机试玩重点</h3><p>在电脑和手机检查圆形座位、状态图标、声音和归池节奏。核对手动暂停、复盘与返回时，手牌、金额和用时均保持一致。</p></div>
+        <div><h3>后续云端验收</h3><p>电脑用宽带、手机用蜂窝网络，通过云服务器公网 IP 进入同一桌。验证证书、口令、重连和房主离桌后继续对局。</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>德州扑克练习室　/　游戏设计草案 v0.11</span>
+    <a href="#overview">返回顶部 ↑</a>
+  </footer>
+  <script>
+    // 示例固定此前的投入和对手回应。胜者收到的总额与本手净变化分开计算。
+    const byId = id => document.getElementById(id);
+    // 放大层复用内嵌图稿，保留原图在正文中的位置。
+    const drawings = [...document.querySelectorAll('.open-design')];
+    const viewer = byId('art-viewer');
+    let drawingIndex = 0;
+    // 手机先展示整幅设计图，按需放大。加注图的主要控件在右侧。
+    function zoomDrawing(detail) {
+      viewer.dataset.detail = String(detail);
+      byId('art-zoom').setAttribute('aria-pressed',String(detail));
+      byId('art-zoom').textContent = detail ? '全图' : '放大';
+      const panel = viewer.querySelector('.art-body');
+      panel.scrollLeft = detail && drawings[drawingIndex].dataset.art === 'raise' ? panel.scrollWidth : 0;
+    }
+    byId('art-zoom').addEventListener('click', () => zoomDrawing(viewer.dataset.detail !== 'true'));
+    function selectDrawing(index) {
+      drawingIndex = (index + drawings.length) % drawings.length;
+      const source = drawings[drawingIndex];
+      const caption = source.nextElementSibling;
+      byId('art-title').textContent = caption.querySelector('strong').textContent;
+      byId('art-caption').textContent = caption.querySelector('span').textContent;
+      byId('art-use').setAttribute('href','#art-' + source.dataset.art);
+      byId('art-large').setAttribute('aria-label',source.querySelector('svg').getAttribute('aria-label'));
+      zoomDrawing(false);
+    }
+    drawings.forEach((item,i) => item.addEventListener('click', () => {
+      selectDrawing(i);
+      viewer.showModal();
+    }));
+    byId('art-prev').addEventListener('click', () => selectDrawing(drawingIndex - 1));
+    byId('art-next').addEventListener('click', () => selectDrawing(drawingIndex + 1));
+    byId('art-close').addEventListener('click', () => viewer.close());
+    viewer.addEventListener('keydown', event => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        selectDrawing(drawingIndex + (event.key === 'ArrowLeft' ? -1 : 1));
+      }
+    });
+
+    // 方向开关只改变布局，桌上的九个座位和盲注保持一致。
+    const views = [...document.querySelectorAll('[data-facing]')];
+    const widePhone = matchMedia('screen and (max-height:500px) and (orientation:landscape)');
+    function previewFacing(facing) {
+      byId('phone').dataset.view = facing;
+      views.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.facing === facing)));
+    }
+    function followScreen() { previewFacing(widePhone.matches ? 'landscape' : 'portrait'); }
+    views.forEach(control => control.addEventListener('click', () => previewFacing(control.dataset.facing)));
+    widePhone.addEventListener('change', followScreen);
+    followScreen();
+    // 初始人数包含玩家自己。此设置示意独立于上方固定的四人牌例。
+    const soloCount = byId('solo-count');
+    function updateSoloSeats() {
+      byId('solo-seats').value = '你 + ' + (Number(soloCount.value) - 1) + ' 名电脑';
+    }
+    soloCount.addEventListener('change', updateSoloSeats);
+    updateSoloSeats();
+    const modes = [...document.querySelectorAll('[data-mode]')];
+    const moves = [...document.querySelectorAll('[data-move]')];
+    const intro = byId('demo');
+    const ledger = { buyIn: 1000, me: 960, other: 910, pot: 150, bet: 50 };
+    let solo = true;
+    let lastMove;
+
+    function showTable(move) {
+      const folded = move === 'fold';
+      const raised = move === 'raise';
+      const showdown = Boolean(move) && !folded;
+      const paid = showdown ? (raised ? 150 : ledger.bet) : 0;
+      const reply = raised ? paid - ledger.bet : 0;
+      // 弃牌后无人跟进的最后一注归还 Jack，不算派彩。
+      const returned = folded ? ledger.bet : 0;
+      const total = ledger.pot + paid + reply - returned;
+      const myChips = ledger.me - paid + (showdown ? total : 0);
+      const theirChips = ledger.other - reply + returned + (folded ? total : 0);
+      const format = n => n.toLocaleString('en-US');
+
+      intro.dataset.outcome = move || '';
+      byId('mode-title').textContent = solo ? '单机练习 · 牌桌示意' : '好友联机 · 牌桌示意';
+      byId('round').textContent = '第 12 手　/　' + (move ? '结算' : '河牌') + '　·　盲注 5 / 10';
+      // 这手固定牌例沿用同一组名字，只更新操作与胜负状态。
+      function seatStatus(selector, state, icon, label) {
+        const seat = intro.querySelector(selector);
+        seat.dataset.status = state;
+        seat.dataset.icon = icon;
+        seat.querySelector('.seat-tag').textContent = label;
+      }
+      if (folded) {
+        seatStatus('.south', 'fold', '×', '弃牌');
+        seatStatus('.north', 'win', '♛', '获胜');
+        const tag = intro.querySelector('.north');
+        tag.dataset.hand = '未摊牌';
+        tag.dataset.net = '+' + format(theirChips - ledger.buyIn);
+      } else if (showdown) {
+        seatStatus('.south', 'win', '♛', '获胜');
+        const tag = intro.querySelector('.south');
+        tag.dataset.hand = '一对';
+        tag.dataset.net = '+' + format(myChips - ledger.buyIn);
+        seatStatus('.north', 'show', '◆', '摊牌');
+        const opponent = intro.querySelector('.north');
+        opponent.dataset.hand = '一对';
+        opponent.dataset.net = format(theirChips - ledger.buyIn);
+      } else {
+        seatStatus('.south', 'active', '▶', '行动中');
+        seatStatus('.north', 'bet', '+', '下注 50');
+      }
+      byId('pot-label').textContent = move ? '已派彩' : '底池';
+      byId('pot').textContent = total;
+      byId('my-stack').textContent = format(myChips);
+      byId('op-stack').textContent = format(theirChips);
+      const backs = byId('backs');
+      backs.classList.toggle('shown', showdown);
+      backs.setAttribute('aria-label', showdown ? '对手亮牌，梅花 K、方块 Q' : '对手底牌未公开');
+      backs.children[0].textContent = showdown ? 'K♣' : '';
+      backs.children[1].textContent = showdown ? 'Q♦' : '';
+
+      let title = 'Jack 下注 50，轮到你';
+      let detail = solo ? '单机不限时 · 当前一对 Q' : '记录用时 · 练习提示关闭';
+      if (folded) {
+        title = '你弃牌，Jack 赢得底池 ' + total;
+        detail = '未跟注的 ' + returned + ' 退回 Jack · 你本手净亏 ' + (ledger.buyIn - myChips);
+      } else if (showdown) {
+        title = (raised ? 'Jack 再跟 100' : '你跟注 50') + '，你赢得 ' + total;
+        detail = '双方均为一对 Q，你的 A 踢脚胜过 K · 本手净赢 ' + (myChips - ledger.buyIn);
+      }
+      byId('summary').textContent = title;
+      byId('subtext').textContent = detail;
+      byId('choices').hidden = Boolean(move);
+      byId('reset').hidden = !move;
+    }
+
+    modes.forEach(button => button.addEventListener('click', () => {
+      solo = button.dataset.mode === 'solo';
+      modes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      showTable();
+    }));
+    moves.forEach(button => button.addEventListener('click', () => {
+      lastMove = button;
+      showTable(button.dataset.move);
+      byId('reset').focus({ preventScroll:true });
+    }));
+    byId('reset').addEventListener('click', () => {
+      showTable();
+      lastMove?.focus({ preventScroll:true });
+    });
+    byId('print').addEventListener('click', () => window.print());
+
+    // 目录跟随阅读位置，拉到页底时短章节也能被选中。
+    const links = [...document.querySelectorAll('.nav a')];
+    const chapters = links.map(link => document.querySelector(link.hash));
+    function updateNav() {
+      const bottom = Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 2;
+      const mast = document.querySelector('.mast');
+      const top = (getComputedStyle(mast).position === 'sticky' ? mast.offsetHeight : 0) + 32;
+      let index = 0;
+      chapters.forEach((node,i) => { if (node.getBoundingClientRect().top <= top || bottom) index = i; });
+      links.forEach((link,i) => {
+        if (i === index) link.setAttribute('aria-current','location');
+        else link.removeAttribute('aria-current');
+      });
+    }
+    window.addEventListener('scroll', updateNav, {passive:true});
+    window.addEventListener('resize', updateNav);
+    updateNav();
+  </script>
+</body>
+</html>

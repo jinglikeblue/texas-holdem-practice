@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0c2724">
+  <title>德州扑克练习室 · 单机与好友联机</title>
+  <style>
+    /* Keep the game within the usable area when a mobile browser rotates or hides its bars. */
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#0c2724; color:#fffdf5; font:16px system-ui,sans-serif }
+    main { position:fixed; inset:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0) }
+    canvas { width:100%; height:100%; display:block; outline:none; touch-action:none }
+    section { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; text-align:center; background:#0c2724; padding:12px }
+    [hidden] { display:none }
+    .suit { font-size:44px; color:#f2d292; line-height:1 }
+    h1 { font-size:clamp(24px,4vw,36px); margin:14px auto 24px }
+    progress { width:min(290px,80vw); height:8px; accent-color:#f2d292; border:0; border-radius:8px; overflow:hidden }
+    progress::-webkit-progress-bar { background:#315950 }
+    progress::-webkit-progress-value { background:#f2d292 }
+    p { color:#c6dbd2; line-height:1.65; max-width:40em }
+    button { font:inherit; min-height:46px; color:#102e29; background:#f2d292; border:0; padding:0 34px; border-radius:9px; cursor:pointer }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="0" aria-label="德州扑克练习室"></canvas>
+    <section id="loading" aria-live="polite">
+      <div class="suit">♠</div>
+      <h1>德州扑克练习室</h1>
+      <progress value="0" max="1"></progress>
+      <p>正在加载牌桌…</p>
+      <button hidden onclick="location.reload()">重新加载</button>
+    </section>
+  </main>
+  <script>
+    const canvas = document.querySelector('canvas');
+    const loading = document.getElementById('loading');
+    const message = loading.querySelector('p');
+    const progress = loading.querySelector('progress');
+    function failed(reason) {
+      loading.hidden = false;
+      message.textContent = reason;
+      progress.hidden = true;
+      loading.querySelector('button').hidden = false;
+    }
+
+    // Static hosting supports solo practice. Multiplayer connects to the room service over WebSocket.
+    function boot() {
+      if (location.protocol === 'file:') {
+        failed('网页版需要通过本地 HTTP 或 HTTPS 打开。离线练习也可直接运行 Windows 版。');
+        return;
+      }
+      if (!window.WebAssembly || !document.createElement('canvas').getContext('webgl2')) {
+        failed('当前环境无法启用 WebGL 2 或 WebAssembly，请开启图形加速或更换浏览器。');
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'Build/{{{ LOADER_FILENAME }}}';
+      script.onerror = () => failed('未能加载启动文件，请检查站点和网络连接。');
+      script.onload = () => {
+        createUnityInstance(canvas, {
+          dataUrl: 'Build/{{{ DATA_FILENAME }}}',
+          frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
+          codeUrl: 'Build/{{{ CODE_FILENAME }}}',
+#if USE_THREADS
+          workerUrl: 'Build/{{{ WORKER_FILENAME }}}',
+#endif
+#if MEMORY_FILENAME
+          memoryUrl: 'Build/{{{ MEMORY_FILENAME }}}',
+#endif
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+          productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+          showBanner: (msg, type) => {
+            if (type === 'error') failed('游戏资源加载失败。请检查连接并重新加载。');
+            console[type === 'error' ? 'error' : 'warn'](msg);
+          }
+        }, percent => {
+          progress.value = percent;
+          message.textContent = percent >= .99 ? '正在准备牌桌…' : '正在加载  ' + Math.floor(percent * 100) + '%';
+        }).then(() => {
+          loading.hidden = true;
+          canvas.focus();
+        }).catch(err => {
+          console.error(err);
+          failed('无法启动牌桌，请检查网络连接和浏览器的图形加速设置。');
+        });
+      };
+      document.body.appendChild(script);
+    }
+    boot();
+  </script>
+</body>
+</html>

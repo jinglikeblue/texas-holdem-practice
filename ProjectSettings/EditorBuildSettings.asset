@@ -4,5 +4,8 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Holdem/Scenes/Practice.unity
+    guid: 6fe332356ff68274ea8fd5689f51113c
   m_configObjects: {}

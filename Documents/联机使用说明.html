@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>和好友开一桌 · 德州扑克练习室 0.8.0</title>
+<style>
+/* 文件可从压缩包解压后直接打开。所有图案和样式均在本页内。 */
+*{box-sizing:border-box}
+:root{--ink:#132e29;--muted:#45635c;--green:#11614b;--paper:#f3f5ee;--gold:#f4d494;--gap:clamp(15px,1.8vw,32px)}
+html{background:var(--paper);color:var(--ink);font:16px/1.72 system-ui,"Microsoft YaHei",sans-serif}
+body{margin:0}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0}
+a{color:var(--green);text-underline-offset:.24em}
+a:focus-visible,summary:focus-visible{outline:3px solid #bd8b23;outline-offset:4px}
+header,main,footer{padding-inline:clamp(14px,3vw,65px)}
+header{display:flex;justify-content:space-between;gap:22px;align-items:center;background:#0c302a;color:#fffdf4;padding-block:clamp(26px,3vw,55px)}
+header p{color:#c3e1d4;max-width:52em}
+header b{font-size:.94rem;color:var(--gold);letter-spacing:.09em}
+h1{font-size:clamp(31px,3.1vw,58px);line-height:1.24;margin:.23em 0}
+h2{font-size:clamp(22px,1.7vw,31px);line-height:1.4}
+h3{font-size:1.16rem;margin-bottom:6px}
+.pack{display:flex;flex-shrink:0;gap:clamp(4px,.55vw,12px);padding:0 2vw;align-items:center}
+.pack b{display:flex;flex-direction:column;font:bold clamp(21px,2.35vw,42px)/1 Georgia,serif;padding:.23em .25em;width:2.18em;height:3em;background:#fffdf5;border-radius:.18em;box-shadow:0 .12em .25em #0318115c}
+.pack i{font:normal 1.45em/1 "Segoe UI Symbol",serif;align-self:center;letter-spacing:0}
+.pack b:nth-child(1){color:#15232a;transform:translateY(.13em) rotate(-8deg)}
+.pack b:nth-child(2){color:#be293f;transform:translateY(-.13em) rotate(-3deg)}
+.pack b:nth-child(3){color:#087044;transform:translateY(-.13em) rotate(3deg)}
+.pack b:nth-child(4){color:#165bc0;transform:translateY(.13em) rotate(8deg)}
+main{display:grid;gap:var(--gap);padding-block:var(--gap)}
+section,details{min-width:0}
+.grid,.steps{display:grid;gap:var(--gap);grid-template-columns:repeat(2,minmax(0,1fr))}
+.steps{grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;padding:0;counter-reset:step}
+.steps li,.panel,details{background:#fff;border:1px solid #d7e1da;border-radius:15px;padding:clamp(16px,1.8vw,32px);min-width:0}
+.steps li{counter-increment:step}
+.steps h3{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.steps h3:before{content:counter(step);display:grid;place-items:center;color:white;width:1.8em;height:1.8em;border-radius:50%;background:var(--green);font:600 1em Georgia,serif}
+p+p,.panel h2+dl,.panel h2+p,details h3{margin-top:.75em}
+strong{color:#10604e}
+p,dd,li{overflow-wrap:anywhere}
+code,pre{font: .93em/1.56 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+code{color:#22483c;background:#edf4ee;padding:.11em .23em;border-radius:4px}
+pre{padding:14px;color:#fdf9ec;background:#11362e;border-radius:9px;margin:10px 0}
+dl>div{display:grid;grid-template-columns:minmax(74px,6em) minmax(0,1fr);gap:8px;padding:.68em 0;border-top:1px solid #e0e9e5}
+dt{font-weight:650}
+dd,footer{color:var(--muted)}
+.hint{padding:14px 18px;border-left:4px solid #d2982c;background:#fbf0d3;border-radius:2px 10px 10px 2px}
+summary{cursor:pointer;font-weight:700;font-size:1.1em}
+footer{font-size:.9em;padding-bottom:32px}
+@media(max-width:980px){.steps,.grid{grid-template-columns:1fr}.pack{padding-right:0}.pack b{font-size:26px}header{align-items:flex-start}}
+@media(max-width:680px){header{display:block}.pack{margin-top:23px;padding-left:6px;gap:8px}.pack b{font-size:20px}dl>div{grid-template-columns:1fr;gap:1px}body{font-size:15px}}
+@media print{header{background:white;color:#132e29}header p,header b{color:#132e29}.grid,.steps{display:block}.panel,.steps li{break-inside:avoid;margin:8px 0}pre{color:#102b25;background:#e8f2ed}}
+</style>
+</head>
+<body>
+<header>
+  <div><b>德州扑克练习室　/　0.8.0</b><h1>和好友开一桌</h1>
+  <p>2～6 名真人 · 盲注 5 / 10 · 每人 1,000 虚拟筹码。只需一台电脑运行房间服务，其他人可以用手机浏览器或 Windows 客户端入座。</p></div>
+  <div class="pack" role="img" aria-label="黑桃黑色、红桃红色、梅花绿色、方块蓝色"><b>A<i>♠</i></b><b>K<i>♥</i></b><b>Q<i>♣</i></b><b>J<i>♦</i></b></div>
+</header>
+<main>
+  <h2>在同一 Wi-Fi 或局域网内开桌</h2>
+  <ol class="steps">
+    <li><h3>房主启动服务</h3><p>完整解压 Windows 包，打开 <code>HoldemPractice.exe</code>。进入<strong>好友联机</strong>，点击<strong>启动局域网服务</strong>。服务窗口显示局域网地址后，保持它打开。</p><p>也可双击 <code>Start-LAN.cmd</code>，两种启动方式选一种即可。若系统询问网络权限，仅向可信专用网络放行。</p></li>
+    <li><h3>创建房间并邀请</h3><p>房主电脑保留默认服务器地址，选 2～6 人上限。昵称留空自动分配，或填 1～5 个英文字母。口令选填 4～8 位数字。</p><p>点击<strong>创建房间</strong>。让好友扫码，或用<strong>邀请好友 → 复制邀请链接</strong>。口令要另行告知。</p></li>
+    <li><h3>好友准备，房主发牌</h3><p>扫码后浏览器会带入服务器和房号。使用 Windows 客户端时，可把完整邀请链接粘贴到“服务器”栏，或填同一服务地址和 6 位房号。</p><p>好友点击<strong>加入房间 → 准备</strong>。满两人且在座玩家全部准备后，房主点击<strong>开始发牌</strong>，无需坐满。</p></li>
+  </ol>
+  <p class="hint"><b>发给朋友的是服务窗口里的局域网地址</b>，例如 <code>http://192.168.1.20:8080/</code>。<code>127.0.0.1</code> 只能连接当前设备。这里的地址仅作示例，请以房主电脑的实际地址为准。HTTP 与 WS 没有传输加密，只在可信内网使用。</p>
+  <div class="grid">
+    <section class="panel"><h2>开始后会发生什么</h2>
+      <dl>
+        <div><dt>查看手牌</dt><dd>自己的圆形座位始终在下方。黑桃黑、红桃红、梅花绿、方块蓝，点数与花色同色。只有摊牌时才公开仍在争池者的底牌。</dd></div>
+        <div><dt>操作</dt><dd>在线行动只计已用秒数。点 2× 或 3× 预填加注总额，确认才提交。联机不会暂停，关闭了快进和练习提示。中途进房的玩家准备后从下一手开始。</dd></div>
+        <div><dt>结算</dt><dd>筹码先归池再翻牌，派彩后锁定 5 秒。赢家最佳五张牌带金边，其余亮牌置灰。净赢显示绿色，净亏显示红色。筹码用完即出局，不自动补充。整桌结束后重新准备才能开新桌。</dd></div>
+        <div><dt>离桌与重连</dt><dd>服务检测到掉线后保留座位 30 秒。浏览器刷新请留在原标签页。超时或主动离桌后，轮到该座位时可过则过，否则弃牌。已全下者仍能赢池。房主离开后会移交管理权。</dd></div>
+        <div><dt>本机复盘</dt><dd>结算时仅保存自己可见的牌谱，离开房间后从主菜单查看历史牌局。房间只保存在服务内存中。关掉游戏客户端不会关掉服务，关闭服务会结束所有房间。</dd></div>
+      </dl>
+    </section>
+    <section class="panel"><h2>连不上时怎么查</h2>
+      <dl>
+        <div><dt>先试本机</dt><dd>启动服务后访问 <code>http://127.0.0.1:8080/health</code>，应看到 <code>Holdem</code> 和版本号。再打开 <code>http://127.0.0.1:8080/</code>。可用两个独立窗口验证两人开桌。</dd></div>
+        <div><dt>手机打不开</dt><dd>先用系统浏览器打开服务窗口列出的局域网网址。确认设备可以互访，避开访客 Wi-Fi 的设备隔离。检查房主电脑专用网络防火墙的 TCP 端口规则。不要在路由器上做公网端口映射。</dd></div>
+        <div><dt>地址选错</dt><dd>多张网卡或 VPN 可能使自动生成的邀请地址不可达。将手机能打开的那个局域网地址填进房主“服务器”栏，再创建房间。也可用下方命令固定邀请地址。</dd></div>
+        <div><dt>端口占用</dt><dd>已有服务时直接连接。要换端口，可在 Windows 解压目录打开终端，执行下面的命令，所有人使用同一新端口。</dd></div>
+      </dl>
+      <pre>.\RoomServer\Holdem.RoomServer.exe --lan --port 8090 --public-url http://192.168.1.20:8090</pre>
+      <p>如果网页可以打开但无法入桌，检查地址、房号、口令、版本和空位。纯 WebGL 静态包仅提供网页，需要另接房间服务。手机浏览器需要支持 WebGL 2 与 WebAssembly。</p>
+    </section>
+  </div>
+  <details id="server" open>
+    <summary>独立服务和云端部署</summary>
+    <div class="grid">
+      <div><h3>在服务器上运行</h3>
+        <p>解压 RoomServer 包，保留 <code>wwwroot</code>。Windows 或 Linux 主机需要 ASP.NET Core 10 运行时。可用 <code>dotnet --list-runtimes</code> 检查 <code>Microsoft.AspNetCore.App 10.x</code>。在解压目录运行下方命令，它默认只监听本机。</p>
+        <pre>dotnet Holdem.RoomServer.dll --port 8080</pre>
+        <p>在可信局域网使用可增加 <code>--lan</code>。只需浏览器的玩家打开服务根地址。Windows 完整包已经内置运行时，可直接运行其中的服务程序。</p>
+        <p>独立包附 <code>holdem.service.example</code> 和 <code>nginx.conf.example</code>。示例使用专用低权限账户及单个房间进程。请根据实际路径、域名和证书修改，服务重启后需要重新建房。参见 <a href="https://learn.microsoft.com/en-us/dotnet/core/deploying/">.NET 发布说明</a>和<a href="https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/linux-nginx?view=aspnetcore-10.0">微软 Linux 托管指南</a>。</p>
+      </div>
+      <div><h3>让异地好友用域名或公网 IP 加入</h3>
+        <p>为入口配置受信任的 HTTPS 证书。使用 IP 时，证书须匹配该 IP。将示例地址换成实际公网地址。<code>--public-url</code> 指定邀请入口，<code>--require-pin</code> 要求新房间设置口令。</p>
+        <pre>dotnet Holdem.RoomServer.dll --port 8080 --public-url https://poker.example.com --require-pin</pre>
+        <p>为游戏入口开放 TCP 443，后端保留在回环地址。将网页和 <code>/ws</code> 转发到同一进程，<code>/ws</code> 需保留 WebSocket 升级头。参照 <a href="https://nginx.org/en/docs/http/websocket.html">NGINX 代理说明</a>。独立前端站点需额外指定 <code>--origin https://play.example.com</code>，客户端填房间服务地址。</p>
+        <p>朋友访问 <code>https://poker.example.com/</code> 或匹配证书的 <code>https://公网IP/</code>，再扫码或输入房号。HTTPS 页面使用 WSS 连接，参见 <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications">MDN 浏览器连接说明</a>。本版面向熟人练习，未提供账号、公开匹配或持久化房间。</p>
+      </div>
+    </div>
+  </details>
+</main>
+<footer>仅使用虚拟筹码　·　单机练习仍可选 3～9 人，无需启动服务　·　二维码由服务端通过 <a href="https://www.nuget.org/packages/QRCoder/1.7.0">QRCoder</a> 本地生成。</footer>
+</body>
+</html>

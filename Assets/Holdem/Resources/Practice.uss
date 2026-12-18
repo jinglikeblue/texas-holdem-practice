@@ -1,0 +1,94 @@
+/* Shared 2D control states. Geometry is calculated from the safe area by PracticeGame. */
+.holdem {
+    background-color: #0c2724;
+    color: #f8faf5;
+    overflow: hidden;
+}
+.holdem Label, .holdem Button {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    -unity-font-definition: url("PracticeSans.ttf");
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+    -unity-text-outline-width: 0;
+}
+.holdem Button {
+    background-image: none;
+    border-radius: 10px;
+    background-color: #194239;
+    color: #f5fbf7;
+    border-width: 1px;
+    border-color: #40665d;
+}
+.holdem Button:hover { background-color: #27594d; border-color: #6e9d8d; }
+.holdem Button:active { background-color: #10342d; }
+.holdem Button:focus { border-color: #b3d7c7; }
+.holdem .primary { background-color: #f2d292; border-color: #f2d292; color: #132b25; -unity-font-style: bold; }
+.holdem .primary:hover { background-color: #ffe5ae; border-color: #ffe5ae; }
+.holdem .primary:active { background-color: #ddba74; }
+.holdem .accent { background-color: #147252; border-color: #388a6e; color: #f8fffb; }
+.holdem .accent:hover { background-color: #238461; }
+.holdem .accent:active { background-color: #0d5a43; }
+.holdem .bare { background-color: rgba(0,0,0,0); color: #c6dbd2; border-width: 0; }
+.holdem .bare:hover { background-color: #21483e; color: #ffffff; }
+.holdem .bare:active { background-color: #2c5a50; }
+.holdem .danger { background-color: #9d463b; border-color: #c57968; }
+.holdem .danger:hover { background-color: #b45143; }
+.holdem .fold { background-color: #152f2c; border-color: #607b73; }
+.holdem .fold:hover { background-color: #633c35; border-color: #c98670; }
+.holdem .selected { border-color: #8cdbc2; background-color: #26574a; color: #e3fff2; }
+.holdem .selected:hover { background-color: #317260; }
+.holdem Button:disabled { opacity: 0.45; }
+/* A native desktop input shares the table palette. The web client uses a DOM input. */
+.holdem #room-input {
+    margin: 0;
+    -unity-font-definition: url("PracticeSans.ttf");
+}
+.holdem #room-input .unity-base-field__input {
+    background-image: none;
+    background-color: #0c2724;
+    color: #fffdf5;
+    border-color: #6edbaa;
+    border-radius: 9px;
+    padding: 8px 12px;
+    --unity-cursor-color: #fffdf5;
+    --unity-selection-color: rgba(86, 194, 152, .42);
+}
+.holdem #room-input TextElement { color: #fffdf5; }
+.holdem .line { background-color: #305148; }
+.holdem #amount .unity-base-slider__tracker {
+    background-color: #45685f;
+    height: 6px;
+    border-radius: 3px;
+    border-width: 0;
+    top: 50%;
+    margin-top: -3px;
+}
+.holdem #amount .unity-base-slider__dragger {
+    background-color: #f2d292;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 0;
+    top: 50%;
+    margin-top: -12px;
+}
+.holdem #amount .unity-base-slider__dragger-border { border-width: 0; background-color: rgba(0,0,0,0); }
+.holdem #amount { margin: 0; padding: 0; }
+.holdem .practice-scroll .unity-base-slider__dragger {
+    background-color: #69978a;
+    background-image: none;
+    border-width: 0;
+    border-radius: 4px;
+    width: 8px;
+}
+.holdem .practice-scroll .unity-base-slider__tracker {
+    background-color: #0d2924;
+    background-image: none;
+    border-width: 0;
+    border-radius: 4px;
+    width: 8px;
+}
+.holdem .practice-scroll .unity-base-slider__dragger-border { display: none; }
+.holdem .unity-scroll-view__content-viewport { overflow: hidden; }

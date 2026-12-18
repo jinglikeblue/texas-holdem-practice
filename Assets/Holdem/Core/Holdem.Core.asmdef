@@ -1,0 +1,6 @@
+{
+    "name": "Holdem.Core",
+    "rootNamespace": "Holdem",
+    "noEngineReferences": true,
+    "autoReferenced": true
+}

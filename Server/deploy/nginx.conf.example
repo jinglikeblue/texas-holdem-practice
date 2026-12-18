@@ -1,0 +1,22 @@
+# Configure a certificate for your own public address. Keep the room service on loopback.
+server {
+    listen 443 ssl;
+    server_name poker.example.com;
+    ssl_certificate /etc/letsencrypt/live/poker.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/poker.example.com/privkey.pem;
+
+    # Serve the WebGL client from the same HTTPS origin as the socket.
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+
+    location = /ws {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 90s;
+    }
+}
