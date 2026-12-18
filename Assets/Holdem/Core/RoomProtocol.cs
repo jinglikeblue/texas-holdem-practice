@@ -6,14 +6,27 @@ namespace Holdem
     // Neither the deck nor the server's player objects are part of the wire format.
     public static class RoomProtocol
     {
-        public const int Version = 1, MinSeats = 2, MaxSeats = 6;
-        public const int ReconnectMs = 30000, HoldMs = 5000;
+        public const int Version = 2, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
+        public static string LocalAddress => "127.0.0.1:" + DefaultPort;
+        public const int ReconnectMs = 30000, HoldMs = 5000, RequestMs = 120000;
+
+        public static string PickName(Random random) => TableView.NamePool[random.Next(TableView.NamePool.Length)];
+        public static bool ValidPin(string pin) => Digits(pin, 4, 4);
+
+        // Static subfolders on a local HTTP site (such as IIS) share the host
+        // with the Windows room server. Bundled root pages and HTTPS use their own origin.
+        public static string WebServerAddress(Uri page)
+        {
+            if (page.Scheme == "http" && page.IsDefaultPort && page.AbsolutePath.LastIndexOf('/') > 0)
+                return new UriBuilder("http", page.Host, DefaultPort).Uri.GetLeftPart(UriPartial.Authority);
+            return page.GetLeftPart(UriPartial.Authority);
+        }
 
         public static bool ValidName(string s)
         {
             if (string.IsNullOrEmpty(s) || s.Length > 5) return false;
             foreach (char c in s)
-                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')) return false;
+                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '\u4e00' && c <= '\u9fef')) return false;
             return true;
         }
 
@@ -46,7 +59,7 @@ namespace Holdem
             // Keep an explicit :80 even if it is followed by a room fragment or /ws.
             string authority = raw.Split('/', '#')[0];
             int port = bare && address.IsDefaultPort && !authority.EndsWith(":80", StringComparison.Ordinal)
-                ? 8080 : address.Port;
+                ? DefaultPort : address.Port;
             bool tls = address.Scheme == "https" || address.Scheme == "wss" || bare && port == 443;
             if (port < 1 || port > 65535) return false;
             endpoint = (tls ? "wss://" : "ws://") + address.Host + ":" + port + "/ws";
@@ -67,7 +80,7 @@ namespace Holdem
             int count = 0;
             foreach (var p in state.Seats) count += (p.Refund > 0 ? 1 : 0) + (p.Award > 0 ? 1 : 0);
             // Reserve enough time for the longest final route at every viewing angle.
-            float seconds = Reveal(state.Showdown) + (count - 1) * Delay(count) + Flight + Stagger * 5 + Clear;
+            float seconds = Reveal(state.NeedsShowdownFlip) + (count - 1) * Delay(count) + Flight + Stagger * 5 + Clear;
             return RoomProtocol.HoldMs + (int)Math.Ceiling(seconds * 1000);
         }
     }
@@ -78,7 +91,7 @@ namespace Holdem
         public int Protocol;
         public string Op, Code, Nick, Pin, Token, Id;
         public int Capacity, Hand, Revision, Action, Target;
-        public bool Ready;
+        public bool Ready, AutoNick;
     }
 
     [Serializable]
@@ -90,13 +103,25 @@ namespace Holdem
     }
 
     [Serializable]
+    public sealed class RoomListing
+    {
+        public string Code, HostName;
+        public int Count, Capacity;
+        public bool Playing;
+    }
+
+    [Serializable]
     public sealed class RoomMessage
     {
         public int Protocol = RoomProtocol.Version;
         public string Type, Message, Code, Token, Invite, Qr, HandKey;
+        // Only a successful welcome contains the PIN. Only the host receives join requests.
+        public string Pin, RequestId, Applicant;
+        public int PendingCount;
         public int You, Host, Capacity, Hand, Revision, AgeMs, TurnMs;
         public bool Playing, Private, HasHand;
         public RoomMember[] Members;
+        public RoomListing[] Rooms;
         public string[] Names;
         public int[] Slots;
         public TableView Frame;

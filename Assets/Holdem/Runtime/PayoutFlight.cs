@@ -35,7 +35,8 @@ namespace Holdem
         // The five-second result hold is real time, independent of AI speed and fast-forward.
         const float HoldSeconds = RoomProtocol.HoldMs / 1000f;
         readonly float duration, travel, stagger, revealTime, closeTime, paidAt;
-        readonly bool personalWin, showdown, replay, terminal, network;
+        readonly WinSound winSound;
+        readonly bool showdown, replay, terminal, network;
         bool exposed, clearing;
         VisualElement pile;
         Vector2 source;
@@ -60,8 +61,9 @@ namespace Holdem
             displayed = new int[n];
             balances = new Label[n];
             prefixes = new string[n];
-            personalWin = result.Seats[0].Net > 0;
-            showdown = result.Showdown;
+            winSound = HandCue.Victory(result, replay);
+            // A runout already turned the hands face up. Keep them in place through payout.
+            showdown = result.NeedsShowdownFlip;
             this.replay = replay;
             network = online;
             terminal = !online && !replay && !result.CanDealAgain;
@@ -121,7 +123,8 @@ namespace Holdem
         {
             cards.Add(new OutgoingCard
             {
-                Card = new Paper(parent, spot, value, tone), HasFace = value != Cards.Hidden, Dim = dim, Start = start
+                Card = new Paper(parent, spot, value, tone), HasFace = value != Cards.Hidden, Dim = dim,
+                Start = showdown ? start : null
             });
         }
 
@@ -234,7 +237,8 @@ namespace Holdem
                 route.Arrived = true;
                 displayed[route.Seat] += route.Amount;
                 ShowBalance(route.Seat);
-                sound.Receipt(route.Refund, route.Seat == 0 && !route.Refund && personalWin);
+                // One award route per seat, even for multiple side pots. Refunds never cheer.
+                sound.Receipt(route.Refund, route.Seat == 0 && !route.Refund ? winSound : WinSound.None);
             }
             Render();
             return Locked && elapsed >= duration;

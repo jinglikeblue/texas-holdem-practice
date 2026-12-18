@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
+using UnityEditor.Callbacks;
 using UnityEngine;
 
 namespace Holdem.Editor
@@ -10,6 +11,19 @@ namespace Holdem.Editor
     public static class PracticeBuild
     {
         public const string Scene = "Assets/Holdem/Scenes/Practice.unity";
+
+        // The WebGL importer supplies a small, readable copy of the same application icon.
+        // Put it beside the player data so both static hosting and room bundles include it.
+        [PostProcessBuild]
+        public static void WriteWebIcon(BuildTarget target, string output)
+        {
+            if (target != BuildTarget.WebGL || PlayerSettings.WebGL.template != "PROJECT:Practice") return;
+            var icons = PlayerSettings.GetIconsForTargetGroup(BuildTargetGroup.Unknown);
+            if (icons.Length == 0 || icons[0] == null || !icons[0].isReadable)
+                throw new InvalidOperationException("The Practice template requires a readable default application icon.");
+
+            File.WriteAllBytes(Path.Combine(output, "Build", "holdem-icon.png"), icons[0].EncodeToPNG());
+        }
 
         [MenuItem("Holdem/Build current target")]
         public static void Build()

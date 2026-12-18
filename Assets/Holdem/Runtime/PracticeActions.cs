@@ -28,7 +28,12 @@ namespace Holdem
             else if (Dealing)
             {
                 main = Opening ? "发底牌" : view.Stage;
-                hint = "盲注 5 / 10   ·   " + view.Seats.Length + " 人桌";
+                hint = view.AllInRevealed ? "全下摊牌" : "盲注 5 / 10   ·   " + view.Seats.Length + " 人桌";
+            }
+            else if (view.AllInRevealed)
+            {
+                main = "全下摊牌";
+                hint = view.Board.Length < 5 ? "亮出底牌后继续发公共牌" : "河牌已发出，准备结算";
             }
             else if (Motion != null)
             {

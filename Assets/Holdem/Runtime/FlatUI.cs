@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 namespace Holdem
 {
     // Non-winning cards are intentionally neutral during the result hold.
-    internal enum CardTone { Normal, Best, Gray }
+    internal enum CardTone { Normal, Best, Gray, Folded }
 
     // All positions use logical panel units. Each local box owns its children's coordinates.
     internal static class FlatUI
@@ -92,7 +92,8 @@ namespace Holdem
         {
             float h = w * 1.36f;
             bool best = tone == CardTone.Best, gray = tone == CardTone.Gray;
-            var paper = gray ? Hex(0xAAAAAA) : best ? Hex(0xFFFAE7) : Paper;
+            bool folded = tone == CardTone.Folded;
+            var paper = folded ? Hex(0xB8CBCB) : gray ? Hex(0xAAAAAA) : best ? Hex(0xFFFAE7) : Paper;
             var v = Box(parent, x, y, w, h, paper, w * .105f);
             if (angle != 0) v.style.rotate = new Rotate(new Angle(angle, AngleUnit.Degree));
             if (card == Cards.Hidden)
@@ -114,6 +115,11 @@ namespace Holdem
                 int suit = Cards.Suit(card);
                 v.name = "card-" + card;
                 var ink = gray ? Hex(0x525252) : SuitInk[suit];
+                if (folded)
+                {
+                    v.AddToClassList("folded-card");
+                    ink = Color.Lerp(ink, Hex(0x374B55), .42f);
+                }
                 if (gray) v.AddToClassList("gray-card");
                 if (best)
                 {

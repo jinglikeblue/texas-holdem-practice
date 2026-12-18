@@ -18,12 +18,13 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase)
     };
     readonly Channel<RoomMessage> output = Channel.CreateBounded<RoomMessage>(48);
     public string Address => address;
-    public Room Room;
+    public Room Room, PendingRoom;
     public Player Player;
 
     public void Error(string text) => Send(new RoomMessage { Type = "error", Message = text });
-    public void Welcome(string code, string secret) =>
-        Send(new RoomMessage { Type = "welcome", Token = secret, Code = code, Invite = inviteBase + "/#/room/" + code });
+    public void Welcome(string code, string secret, string pin) =>
+        Send(new RoomMessage { Type = "welcome", Token = secret, Code = code, Pin = pin,
+            Invite = inviteBase + "/#/room/" + code });
 
     public void Abort() => ws.Abort();
 
@@ -78,6 +79,7 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase)
                 used = 0;
                 hub.Dispatch(this, cmd);
                 if (Room != null) timeout.CancelAfter(Timeout.Infinite);
+                else if (PendingRoom != null) timeout.CancelAfter(RoomProtocol.RequestMs + 5000);
                 if (cmd?.Op == "leave") break;
             }
         }

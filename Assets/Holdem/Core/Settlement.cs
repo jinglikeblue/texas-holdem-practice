@@ -16,9 +16,10 @@ namespace Holdem
             int count = paid.Length;
             var result = new Settlement { Won = new int[count], Refunded = new int[count] };
             var tiers = new List<Prize>();
-            int highest = 0, second = 0, topSeat = 0;
+            int highest = 0, second = 0, topSeat = 0, liveCeiling = 0;
             for (int i = 0; i < count; i++)
             {
+                if (!folded[i]) liveCeiling = Math.Max(liveCeiling, paid[i]);
                 if (paid[i] > highest)
                 {
                     second = highest;
@@ -27,14 +28,21 @@ namespace Holdem
                 }
                 else second = Math.Max(second, paid[i]);
             }
-            result.Refunded[topSeat] = highest - second;
-            for (int floor = 0; floor < second;)
+            // A player who deliberately gives up the hand cannot take back a wager.
+            // If every player in an upper tier leaves, its dead money flows to the
+            // highest remaining contested tier, even if the last seat posted no blind.
+            if (!folded[topSeat]) result.Refunded[topSeat] = highest - second;
+            int limit = Math.Min(second, liveCeiling);
+            int dead = -result.Refunded[topSeat];
+            foreach (int amount in paid) dead += Math.Max(0, amount - limit);
+            int floor = 0;
+            do
             {
-                int ceiling = second;
+                int ceiling = limit;
                 for (int i = 0; i < count; i++)
                     if (!folded[i] && paid[i] > floor) ceiling = Math.Min(ceiling, paid[i]);
 
-                int best = -1, size = 0;
+                int best = -1, size = ceiling == limit ? dead : 0;
                 var winners = new List<int>();
                 for (int offset = 1; offset <= count; offset++)
                 {
@@ -58,7 +66,7 @@ namespace Holdem
                 }
                 tiers.Add(new Prize { Amount = size, Winners = winners.ToArray(), Shares = shares });
                 floor = ceiling;
-            }
+            } while (floor < limit);
             result.Pots = tiers.ToArray();
             return result;
         }

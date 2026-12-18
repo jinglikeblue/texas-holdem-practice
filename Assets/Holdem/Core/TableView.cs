@@ -48,7 +48,7 @@ namespace Holdem
     {
         public Street Street;
         public int Button, Actor, Pot, Price, Increment;
-        public bool CanRaise, Settled, Showdown;
+        public bool CanRaise, Settled, Showdown, AllInRevealed;
         public Seat[] Seats;
         public int[] Board;
         public Prize[] Pots;
@@ -60,6 +60,23 @@ namespace Holdem
         public int Big => (Small + 1) % Seats.Length;
         public bool YourTurn => Actor == 0 && !Settled;
         public string Stage => Settled ? "结算" : StageName(Street);
+        public bool NeedsShowdownFlip => Settled && Showdown && !AllInRevealed;
+
+        // Only call after the last outstanding decision. A player covering the all-ins
+        // may still have chips, but cannot place a new bet without another funded seat.
+        public static bool BettingLocked(Seat[] seats)
+        {
+            int live = 0, funded = 0;
+            foreach (var seat in seats)
+            {
+                if (seat.Folded) continue;
+                live++;
+                if (seat.Chips > 0) funded++;
+                if (funded > 1) return false;
+            }
+            return live > 1;
+        }
+
         // A table may shrink to heads-up after starting with at least three players.
         public int FundedCount
         {

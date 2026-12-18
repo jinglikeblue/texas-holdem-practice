@@ -16,8 +16,14 @@ namespace Holdem
             if (!portrait) Box(canvas, 0, 0, left, H, Hex(0x123D34));
             float logo = portrait ? 34 : compact ? 30 : 44;
             Chip(canvas, inset + logo / 2, header / 2, logo, Gold, true);
-            Left(canvas, "德州扑克练习室", inset + logo + 10, 0, portrait ? 190 : left - 54,
-                header, portrait ? 21 : compact ? 19 : 26, White, true);
+            // Stack the version below the title on phones so both header buttons stay clear.
+            float titleX = inset + logo + 10;
+            bool stacked = portrait || compact;
+            Left(canvas, "德州扑克练习室", titleX, stacked ? 4 : 0, stacked ? 163 : 190,
+                stacked ? header * .55f : header, portrait ? 20 : compact ? 18 : 26, White, true);
+            Left(canvas, "v" + Application.version, stacked ? titleX : titleX + 198,
+                stacked ? header * .57f : 2, 109, stacked ? header * .36f : header,
+                stacked ? 13 : 17, Muted).name = "app-version";
 
             float buttonW = portrait || compact ? 86 : 123;
             float bh = portrait ? 49 : compact ? 48 : 50;

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -5,13 +6,15 @@ using UnityEngine.UIElements;
 
 namespace SAOEditor
 {
-    /// <summary>在播放控件左侧显示 MCP 入口和当前编辑器的实时连接状态。</summary>
+    /// <summary>在播放控件左侧显示 MCP 连接状态和项目目录入口。</summary>
     [InitializeOnLoad]
     internal static class McpToolbarButton
     {
         private const string ButtonName = "mcp-for-unity-shortcut";
         private static readonly Rect ButtonRect = new Rect(0, 0, 30, 20);
+        private static readonly Rect FolderRect = new Rect(ButtonRect.xMax + 3f, 0, ButtonRect.width, ButtonRect.height);
         private static readonly GUIContent Content = new GUIContent();
+        private static readonly GUIContent FolderContent = new GUIContent { tooltip = "打开项目所在目录" };
 
         // Unity 2022 没有公开的主工具栏扩展入口，只通过反射取得根节点。
         private static readonly System.Type ToolbarType = typeof(Editor).Assembly.GetType("UnityEditor.Toolbar");
@@ -49,7 +52,7 @@ namespace SAOEditor
 
                 zone.Q(ButtonName)?.RemoveFromHierarchy();
                 _button = new IMGUIContainer(Draw) { name = ButtonName };
-                _button.style.width = ButtonRect.width;
+                _button.style.width = FolderRect.xMax;
                 _button.style.height = ButtonRect.height;
                 _button.style.alignSelf = Align.Center;
                 _button.style.marginLeft = StyleKeyword.Auto;
@@ -94,7 +97,14 @@ namespace SAOEditor
             _button?.MarkDirtyRepaint();
         }
 
-        /// <summary>沿用原工程的插件图标、缺包备用图标和右下角红绿状态点。</summary>
+        // 编辑器中的 dataPath 指向 Assets，取其父目录以适配项目移动或更名。
+        private static void OpenProjectFolder()
+        {
+            EditorUtility.OpenWithDefaultApp(Directory.GetParent(Application.dataPath).FullName);
+        }
+
+        private static Rect IconRect(Rect button) => new Rect(button.center.x - 8f, button.center.y - 8f, 16f, 16f);
+
         private static void Draw()
         {
             if (GUI.Button(ButtonRect, Content))
@@ -102,10 +112,17 @@ namespace SAOEditor
                 EditorApplication.delayCall += McpToolbarShortcut.Open;
             }
 
+            if (GUI.Button(FolderRect, FolderContent))
+            {
+                EditorApplication.delayCall += OpenProjectFolder;
+            }
+
             if (Event.current.type != EventType.Repaint)
             {
                 return;
             }
+
+            GUI.DrawTexture(IconRect(FolderRect), EditorGUIUtility.IconContent("Folder Icon").image, ScaleMode.ScaleToFit);
 
             if (_icon == null)
             {
@@ -114,8 +131,7 @@ namespace SAOEditor
                 _icon ??= EditorGUIUtility.IconContent("d_Profiler.NetworkMessages").image;
             }
 
-            var center = ButtonRect.center;
-            var iconRect = new Rect(center.x - 8f, center.y - 8f, 16f, 16f);
+            var iconRect = IconRect(ButtonRect);
             if (_icon != null)
             {
                 GUI.DrawTexture(iconRect, _icon, ScaleMode.ScaleToFit);

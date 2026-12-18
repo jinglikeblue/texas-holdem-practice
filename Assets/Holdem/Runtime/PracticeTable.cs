@@ -43,6 +43,8 @@ namespace Holdem
                 portrait ? 590 : fieldH * 2.42f);
             float x = (W - lane - fieldW) / 2;
             var table = Box(canvas, x, Header + (roomH - fieldH) / 2, fieldW, fieldH, Clear);
+            tableOrigin = new Vector2(x + safeArea.x / density,
+                Header + (roomH - fieldH) / 2 + (lastH - safeArea.yMax) / density);
             table.name = "table";
             // Direct jumps in a replay have no flight. They still show the completed result.
             winners = !view.Settled ? null : Paying == null ? new WinnerDisplay(view) :
@@ -61,7 +63,7 @@ namespace Holdem
                 Rival(table, view, i + 1, seatLayout[i], fieldW, fieldH);
             Pocket(table, view, fieldW, fieldH);
             Collecting?.Attach(chipLayer, view, spots);
-            Motion?.Attach(table, spots);
+            Motion?.Attach(table, spots, PrivatePocket);
             Paying?.Attach(table, spots, fieldW, fieldH, portrait || compact);
             winners?.Draw(table, spots, fieldW, fieldH, portrait, compact);
 
@@ -76,13 +78,16 @@ namespace Holdem
             else if (ShowRaise) RaiseBar(bar, view, aw, ah);
             else ActionBar(bar, view, aw, ah);
             // Leave every card and balance visible while locking pointer and keyboard navigation.
-            if (DealLocked) canvas.Query<Button>().ForEach(button => button.SetEnabled(false));
+            if (DealLocked) canvas.Query<Button>().ForEach(button => {
+                if (button.name != "peek-folded" && !(OnlineTable && button.name == "back"))
+                    button.SetEnabled(false);
+            });
         }
 
         void TableHeader(TableView view)
         {
             float side = portrait ? 6 : compact ? 10 : 28;
-            float size = portrait ? 49 : compact ? 48 : 52;
+            float size = portrait ? (OnlineTable ? 40 : 49) : compact ? 48 : 52;
             float y = (Header - size) / 2;
             Symbol(canvas, "back", "back", side, y, size, () => {
                 if (OnlineTable) ExitOnline();
@@ -90,35 +95,49 @@ namespace Holdem
                 else if (TableOver) ToMenu();
                 else Open(Window.Leave);
             });
+            // Reserve the compact header for the non-modal request. The back button
+            // and all lower betting controls retain their positions.
+            if (JoinRequestVisible && portrait) return;
             int n = Reviewing ? replay.Number : LiveRecord.Number;
             string stage = (Reviewing ? "复盘 " + n : "第 " + n + " 手") + "  ·  " + view.Stage;
             float sx = side + size + (portrait ? 1 : 9);
             string stakes = TotalInHeader(view) ? "派彩 " + view.Pot.ToString("N0") + " · " :
                 portrait ? "盲注 5/10 · " : "盲注 5 / 10  ·  ";
             string info = stakes + view.Seats.Length + " 人桌";
-            if (OnlineTable) info = "房间 " + room.Code + " · " + view.Seats.Length + " 人";
-            if (portrait)
+            if (OnlineTable)
             {
-                Left(canvas, stage, sx, 5, W - sx - 153, 30, Reviewing ? 16 : 18, White, true);
-                Left(canvas, info, sx, 33, 169, 24, 13, TotalInHeader(view) ? Gold : Muted);
+                info = "房间 " + room.Code + " · " + view.Seats.Length + "人";
+                if (portrait) stage = "第" + n + "手 · " + view.Stage;
+            }
+            if (JoinRequestVisible)
+            {
+                if (!compact) Left(canvas, stage, sx, 0, 265, Header, 23, White, true);
+            }
+            else if (portrait)
+            {
+                Left(canvas, stage, sx, 5, W - sx - (OnlineTable ? 192 : 153), 30, Reviewing || OnlineTable ? 16 : 18, White, true);
+                Left(canvas, info, sx, 33, 169, 24, OnlineTable ? 12 : 13, TotalInHeader(view) ? Gold : Muted);
             }
             else
             {
                 Left(canvas, stage, sx, 0, compact ? 215 : 265, Header, compact ? 17 : 23, White, true);
-                Left(canvas, info, sx + (compact ? 215 : 300), 0, compact ? 172 : 208, Header,
+                Left(canvas, info, sx + (compact ? (OnlineTable ? 177 : 215) : 300), 0, compact ? 172 : 208, Header,
                     compact ? 14 : 18, TotalInHeader(view) ? Gold : Muted);
             }
             // The same quiet, whole-second label serves both people and bots.
-            if (!Reviewing && view.Actor >= 0 && Motion == null)
+            if (!Reviewing && !JoinRequestVisible && view.Actor >= 0 && Motion == null)
             {
                 float timerX = sx + (portrait ? 124 : compact ? 357 : 486);
+                if (OnlineTable) timerX = sx + (portrait ? 113 : compact ? 315 : 486);
                 elapsedLabel = Left(canvas, "", timerX, portrait ? 33 : 0,
-                    portrait ? W - timerX - 151 : 94, portrait ? 24 : Header, portrait ? 11 : compact ? 12 : 14, Hex(0x86A59C));
+                    portrait ? W - timerX - (OnlineTable ? 192 : 151) : compact && OnlineTable ? 65 : 94,
+                    portrait ? 24 : Header, portrait ? 11 : compact ? 12 : 14, Hex(0x86A59C));
                 elapsedLabel.name = "action-seconds";
             }
             float rx = W - side;
             if (OnlineTable)
             {
+                if (!compact || !JoinRequestVisible) PrivacySwitch(rx - size * 3 - 4, y, size);
                 Symbol(canvas, "log", "log", rx - size * 3, y, size, () => Open(Window.Actions));
                 Symbol(canvas, "online-sound", Options.Sound ? "sound" : "mute", rx - size * 2, y, size, ToggleSound);
                 Symbol(canvas, "invite", "room", rx - size, y, size, () => Open(Window.Invite));
@@ -230,7 +249,7 @@ namespace Holdem
             if (seat.InPlay && OfflineSeat(view, i))
                 state = new SeatStyle("已掉线", "close", 0xFFAF8D, 0x4A3329);
             bool idle = state.Caption.Length == 0;
-            bool revealed = i != 0 && seat.Visible;
+            bool revealed = i != 0 && !seat.Folded && seat.Visible;
             bool won = view.Settled && !Revealing && seat.Award > 0;
             float x = center.x - d * .5f, y = center.y - d * .5f;
             if (acting || (won && (winners == null || winners.InFocus(i))))
@@ -245,6 +264,7 @@ namespace Holdem
 
             string nick = view.PlayerName(i);
             float nameSize = Mathf.Min(d * (nick.Length == 5 ? .18f : .199f), 21);
+            if (nick.Length >= 3 && HasChinese(nick)) nameSize = Mathf.Min(nameSize, d * .64f / nick.Length);
             Color nameColor = seat.Folded ? Hex(0xA4ACA9) : White;
             Text(parent, nick, x, y + d * (revealed ? .062f : .119f), d, d * .265f,
                 nameSize, nameColor, TextAnchor.MiddleCenter, true);
@@ -267,7 +287,9 @@ namespace Holdem
                     {
                         float cw = d * .288f;
                         var face = new CardSpot(center.x + (k - 1) * cw + sign, y + d * .505f, cw);
-                        DrawCard(parent, face, k == 0 ? seat.First : seat.Second, start:spot);
+                        int value = k == 0 ? seat.First : seat.Second;
+                        if (Motion?.RevealsHands == true) Motion.BindReveal(parent, i * 2 + k, face, value);
+                        else DrawCard(parent, face, value, start:spot);
                     }
                     else if (!Opening && !seat.Folded)
                         DrawCard(parent, spot, Cards.Hidden);
@@ -276,6 +298,8 @@ namespace Holdem
             if (!revealed && !idle)
             {
                 string caption = state.Caption;
+                if (i == 0 && seat.Folded)
+                    caption = PrivatePocket ? (Looking ? "已弃牌" : "看底牌") : peekFolded ? "收起" : "看底牌";
                 if (small && !seat.Folded && !acting && !view.Settled && seat.Round > 0 &&
                     Motion?.Bettor != i && Collecting == null)
                     caption += " " + seat.Round;
@@ -372,7 +396,7 @@ namespace Holdem
                 Chip(parent, chipX, pos.y, spots.ChipSize, BetColor(round));
         }
 
-        // Deal and payout are the only times a card needs a moving shadow or two faces.
+        // The initial all-in flip is bound by SeatDisc. Here payout may need both faces.
         void DrawCard(VisualElement table, CardSpot spot, int value, bool dim = false, CardSpot? start = null)
         {
             var tone = winners?.Tone(value) ?? CardTone.Normal;
@@ -427,9 +451,17 @@ namespace Holdem
             }
         }
 
+        // Private to the local player. This flag is never sent or saved in an action.
+        bool peekFolded;
+        HandRecord pocketRecord;
+
         void Pocket(VisualElement parent, TableView view, float w, float h)
         {
             var me = view.Seats[0];
+            var record = Reviewing ? replay : LiveRecord;
+            if (pocketRecord != record) EndPeek();
+            if (pocketRecord != record || !me.Folded) peekFolded = false;
+            pocketRecord = record;
             float cx = w / 2;
             float cw = Mathf.Min(h * (portrait ? .125f : .147f), portrait ? w * .137f : w * .09f);
             float cy = h * (portrait ? .702f : .815f);
@@ -438,10 +470,22 @@ namespace Holdem
             float space = cw * .06f + 2;
             spots.Holes[0] = new CardSpot(cx - cw - space, top, cw, -5);
             spots.Holes[1] = new CardSpot(cx + space, top, cw, 5);
-            if (!Opening && (!me.Folded || (Reviewing && Motion?.Folding != 0)))
+            if (!Opening && !me.Folded)
             {
-                DrawCard(parent, spots.Holes[0], me.First, me.Folded);
-                DrawCard(parent, spots.Holes[1], me.Second, me.Folded);
+                DrawCard(parent, spots.Holes[0], Covered ? Cards.Hidden : me.First);
+                DrawCard(parent, spots.Holes[1], Covered ? Cards.Hidden : me.Second);
+                if (Covered && !view.Settled)
+                {
+                    var note = Text(parent, "悬停或长按", cx - cw, cy + cw * .20f, 2 * cw,
+                        cw * .42f, Mathf.Min(16, cw * .31f), White);
+                    note.style.backgroundColor = Hex(0x112E3D);
+                    Round(note, 5);
+                }
+            }
+            else if (me.Folded && (PrivatePocket ? Looking : peekFolded) && Motion?.Folding != 0)
+            {
+                spots.Holes[0].Draw(parent, me.First, CardTone.Folded);
+                spots.Holes[1].Draw(parent, me.Second, CardTone.Folded);
             }
 
             float d = portrait ? Mathf.Min(h * .172f, 91) :
@@ -449,6 +493,15 @@ namespace Holdem
             var center = portrait ? new Vector2(cx, h - d / 2 - 5) :
                 new Vector2(cx - cw - (compact ? 18 : 36) - d / 2, cy);
             SeatDisc(parent, view, 0, center, d);
+            if (me.Folded && !PrivatePocket && Motion?.Folding != 0)
+            {
+                var peek = Tap(parent, "peek-folded", "", center.x - d / 2, center.y - d / 2, d, d, 12,
+                    () => { peekFolded = !peekFolded; dirty = true; });
+                peek.tooltip = peekFolded ? "收起我的弃牌" : "查看我的弃牌 · 仅自己可见";
+                peek.style.backgroundColor = Clear;
+                Border(peek, Clear, 0);
+                Round(peek, d / 2);
+            }
             var wager = portrait ? center + new Vector2(d * .79f, -d * .36f) :
                 new Vector2(center.x, center.y - d * .5f - (compact ? 15 : 25));
             Wager(parent, view, 0, wager, portrait || compact);
@@ -463,7 +516,7 @@ namespace Holdem
                     Motion?.Bettor == 0 ? "下注中" :
                     me.Chips == 0 ? "已全下" : "本轮 " + me.Round;
                 Left(parent, action, rx, cy - d * .36f, rw, d * .36f, compact ? 14 : 19, White, true);
-                if (!me.Folded && !Dealing && ((!OnlineTable && Options.Hints) || view.Settled))
+                if (!me.Folded && !Covered && !Dealing && ((!OnlineTable && Options.Hints) || view.Settled))
                 {
                     string hand = view.MadeHand(0);
                     Left(parent, hand, rx, cy, rw, d * .36f, Mathf.Min(compact ? 13 : 17,

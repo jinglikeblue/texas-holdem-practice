@@ -18,7 +18,7 @@ namespace Holdem
         Street street;
         string message;
         Prize[] prizes = Array.Empty<Prize>();
-        bool showdown;
+        bool showdown, allInRevealed;
 
         public int Actor { get; private set; }
         public bool Settled { get; private set; }
@@ -139,13 +139,14 @@ namespace Holdem
             var visible = (Seat[])players.Clone();
             for (int i = 0; i < Count; i++)
             {
-                if (i == player || (showdown && !players[i].Folded)) continue;
+                if (i == player || ((showdown || allInRevealed) && !players[i].Folded)) continue;
                 visible[i].First = visible[i].Second = Cards.Hidden;
             }
             return new TableView {
                 Button = button, Actor = Actor, Street = street, Seats = visible, Board = board.ToArray(),
                 Pot = pot, Price = price, Increment = increment, CanRaise = RaiseAllowed(),
-                Settled = Settled, Showdown = showdown, Pots = prizes, Event = message, Roster = roster,
+                Settled = Settled, Showdown = showdown, AllInRevealed = allInRevealed,
+                Pots = prizes, Event = message, Roster = roster,
                 StartingSeats = startingSeats
             };
         }
@@ -223,12 +224,33 @@ namespace Holdem
             return true;
         }
 
+        // Explicit departure is not a normal Fold button. It also applies out of
+        // turn or when checking is free. Already settled awards never change.
+        public bool FoldForExit(int player)
+        {
+            if (Settled || (uint)player >= Count || players[player].Folded || Remaining() <= 1) return false;
+            players[player].Folded = true;
+            players[player].LastMove = Move.Fold;
+            message = roster[player] + " 离桌弃牌";
+            if (Actor >= 0)
+                FindActor(Actor == player ? player : (Actor + Count - 1) % Count);
+            return true;
+        }
+
         public bool Advance()
         {
             if (Settled || Actor != -1) return false;
             if (Remaining() == 1 || street == Street.River)
             {
                 Settle();
+                return true;
+            }
+            // 先归池、亮底牌，下一步才烧牌和发公共牌。仍能争边池的两人必须继续暗牌行动。
+            if (!allInRevealed && TableView.BettingLocked(players))
+            {
+                ResetRound();
+                allInRevealed = true;
+                message = "全下摊牌";
                 return true;
             }
             street++;

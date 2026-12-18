@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>和好友开一桌 · 德州扑克练习室 0.8.0</title>
+<title>和好友开一桌 · 德州扑克练习室 0.9.1</title>
 <style>
 /* 文件可从压缩包解压后直接打开。所有图案和样式均在本页内。 */
 *{box-sizing:border-box}
@@ -54,37 +54,41 @@ footer{font-size:.9em;padding-bottom:32px}
 </head>
 <body>
 <header>
-  <div><b>德州扑克练习室　/　0.8.0</b><h1>和好友开一桌</h1>
-  <p>2～6 名真人 · 盲注 5 / 10 · 每人 1,000 虚拟筹码。只需一台电脑运行房间服务，其他人可以用手机浏览器或 Windows 客户端入座。</p></div>
+  <div><b>德州扑克练习室　/　0.9.1</b><h1>和好友开一桌</h1>
+  <p>PC 和 WebGL 互联 · 2～9 名真人 · 盲注 5 / 10 · 每人 1,000 虚拟筹码。只需一台电脑运行房间服务，其他人可以用手机浏览器或 Windows 客户端入座。</p></div>
   <div class="pack" role="img" aria-label="黑桃黑色、红桃红色、梅花绿色、方块蓝色"><b>A<i>♠</i></b><b>K<i>♥</i></b><b>Q<i>♣</i></b><b>J<i>♦</i></b></div>
 </header>
 <main>
   <h2>在同一 Wi-Fi 或局域网内开桌</h2>
   <ol class="steps">
     <li><h3>房主启动服务</h3><p>完整解压 Windows 包，打开 <code>HoldemPractice.exe</code>。进入<strong>好友联机</strong>，点击<strong>启动局域网服务</strong>。服务窗口显示局域网地址后，保持它打开。</p><p>也可双击 <code>Start-LAN.cmd</code>，两种启动方式选一种即可。若系统询问网络权限，仅向可信专用网络放行。</p></li>
-    <li><h3>创建房间并邀请</h3><p>房主电脑保留默认服务器地址，选 2～6 人上限。昵称留空自动分配，或填 1～5 个英文字母。口令选填 4～8 位数字。</p><p>点击<strong>创建房间</strong>。让好友扫码，或用<strong>邀请好友 → 复制邀请链接</strong>。口令要另行告知。</p></li>
-    <li><h3>好友准备，房主发牌</h3><p>扫码后浏览器会带入服务器和房号。使用 Windows 客户端时，可把完整邀请链接粘贴到“服务器”栏，或填同一服务地址和 6 位房号。</p><p>好友点击<strong>加入房间 → 准备</strong>。满两人且在座玩家全部准备后，房主点击<strong>开始发牌</strong>，无需坐满。</p></li>
+    <li><h3>创建房间并邀请</h3><p>点击字段直接修改。昵称默认英文，支持 1～5 个汉字或英文字母。口令随机生成，使用明文显示的 4 位数字，可直接复制。下拉选择 2～9 人的上限。</p><p>点击<strong>创建房间</strong>。地址、口令和房号旁都有复制按钮。也能扫码或复制邀请链接，口令请单独告知好友。</p></li>
+    <li><h3>选房并输入口令</h3><p>点<strong>加入房间</strong>，从列表选房。也可以扫码、粘贴邀请链接或按房号查找。每次新加入时口令框为空，需要手动输入 4 位数字。</p><p>未开局时，口令正确即可直接入座并自动准备。已开局时仍需房主同意。至少两人且全部准备好，房主点<strong>开始发牌</strong>。玩家可以取消准备。</p></li>
   </ol>
-  <p class="hint"><b>发给朋友的是服务窗口里的局域网地址</b>，例如 <code>http://192.168.1.20:8080/</code>。<code>127.0.0.1</code> 只能连接当前设备。这里的地址仅作示例，请以房主电脑的实际地址为准。HTTP 与 WS 没有传输加密，只在可信内网使用。</p>
+  <p class="hint"><b>发给朋友的是服务窗口里的局域网地址</b>，例如 <code>http://192.168.1.20:18788/</code>。<code>127.0.0.1</code> 只能连接当前设备。这里的地址仅作示例，请以房主电脑的实际地址为准。HTTP 与 WS 没有传输加密，只在可信内网使用。</p>
   <div class="grid">
     <section class="panel"><h2>开始后会发生什么</h2>
       <dl>
-        <div><dt>查看手牌</dt><dd>自己的圆形座位始终在下方。黑桃黑、红桃红、梅花绿、方块蓝，点数与花色同色。只有摊牌时才公开仍在争池者的底牌。</dd></div>
-        <div><dt>操作</dt><dd>在线行动只计已用秒数。点 2× 或 3× 预填加注总额，确认才提交。联机不会暂停，关闭了快进和练习提示。中途进房的玩家准备后从下一手开始。</dd></div>
-        <div><dt>结算</dt><dd>筹码先归池再翻牌，派彩后锁定 5 秒。赢家最佳五张牌带金边，其余亮牌置灰。净赢显示绿色，净亏显示红色。筹码用完即出局，不自动补充。整桌结束后重新准备才能开新桌。</dd></div>
-        <div><dt>离桌与重连</dt><dd>服务检测到掉线后保留座位 30 秒。浏览器刷新请留在原标签页。超时或主动离桌后，轮到该座位时可过则过，否则弃牌。已全下者仍能赢池。房主离开后会移交管理权。</dd></div>
+        <div><dt>联机防窥</dt><dd>自己的牌默认显示牌背。鼠标悬停在自己的圆形座位或牌背上，或在触屏长按约 0.35 秒查看，移开、松手或失焦时盖回。可用牌桌顶栏的防窥按钮切换，设置保存在本机。</dd></div>
+        <div><dt>全下摊牌</dt><dd>跟注全部处理完、无人能继续相互下注后，先收拢筹码，亮出所有仍在争池者的底牌，再逐轮发完公共牌。弃牌者不亮牌。只要还有两人能争边池，就继续暗牌行动。</dd></div>
+        <div><dt>中途加入</dt><dd>可选择对局中的空位。房主处理申请时牌局不停，申请者可以撤回。获批后自动排到下一手，可以取消准备。满桌时需等座位释放。</dd></div>
+        <div><dt>操作</dt><dd>在线行动只计已用秒数，不暂停或快进。点 2× 或 3× 预填加注总额，确认后提交。弃牌默认收起，悬停或长按自己的座位可私下看灰蓝色底牌，防窥关闭时点击切换。</dd></div>
+        <div><dt>结算</dt><dd>筹码先归池再翻牌，派彩后锁定 5 秒。赢家最佳五张牌带金边，其余亮牌置灰。净赢显示绿色，净亏显示红色。本人全下净赢或单手净赢至少 300 筹码时播放一次掌声。筹码用完即出局，不自动补充。整桌结束后重新准备才能开新桌。</dd></div>
+        <div><dt>主动离桌</dt><dd>点左上角返回并二次确认。Windows 关闭游戏窗口时也需确认。若仍在争池，立即弃牌，投入留在底池，座位立即释放。房主离开时，权限和待批申请转交新房主。</dd></div>
+        <div><dt>断线重连</dt><dd>掉线后保留座位 30 秒。网页刷新请留在原标签页。逾期轮到该座位时可过则过，否则弃牌。掉线前已经全下的座位仍能赢池。</dd></div>
         <div><dt>本机复盘</dt><dd>结算时仅保存自己可见的牌谱，离开房间后从主菜单查看历史牌局。房间只保存在服务内存中。关掉游戏客户端不会关掉服务，关闭服务会结束所有房间。</dd></div>
       </dl>
     </section>
     <section class="panel"><h2>连不上时怎么查</h2>
       <dl>
-        <div><dt>先试本机</dt><dd>启动服务后访问 <code>http://127.0.0.1:8080/health</code>，应看到 <code>Holdem</code> 和版本号。再打开 <code>http://127.0.0.1:8080/</code>。可用两个独立窗口验证两人开桌。</dd></div>
+        <div><dt>跨端同桌</dt><dd>PC 和网页版都能创建或加入房间，并且都可以担任房主。请连接同一服务。Windows 默认连接本机 18788 端口。访问房间服务自带网页时无需修改地址。若静态网页部署在同机 IIS 的 HTTP 80 端口子目录，浏览器默认连接同主机的 18788 端口。</dd></div>
+        <div><dt>先试本机</dt><dd>启动服务后访问 <code>http://127.0.0.1:18788/health</code>，应看到 <code>Holdem</code> 和版本号。再打开 <code>http://127.0.0.1:18788/</code>。可用两个独立窗口验证两人开桌。</dd></div>
         <div><dt>手机打不开</dt><dd>先用系统浏览器打开服务窗口列出的局域网网址。确认设备可以互访，避开访客 Wi-Fi 的设备隔离。检查房主电脑专用网络防火墙的 TCP 端口规则。不要在路由器上做公网端口映射。</dd></div>
         <div><dt>地址选错</dt><dd>多张网卡或 VPN 可能使自动生成的邀请地址不可达。将手机能打开的那个局域网地址填进房主“服务器”栏，再创建房间。也可用下方命令固定邀请地址。</dd></div>
         <div><dt>端口占用</dt><dd>已有服务时直接连接。要换端口，可在 Windows 解压目录打开终端，执行下面的命令，所有人使用同一新端口。</dd></div>
       </dl>
       <pre>.\RoomServer\Holdem.RoomServer.exe --lan --port 8090 --public-url http://192.168.1.20:8090</pre>
-      <p>如果网页可以打开但无法入桌，检查地址、房号、口令、版本和空位。纯 WebGL 静态包仅提供网页，需要另接房间服务。手机浏览器需要支持 WebGL 2 与 WebAssembly。</p>
+      <p>房间列表只显示当前服务器的房间。在主菜单或窗口标题核对客户端版本。0.9.1 使用第 2 版房间协议，请同步更新服务器和客户端。纯 WebGL 静态包仅提供网页，需要另接房间服务。手机浏览器需要支持 WebGL 2 与 WebAssembly。</p>
     </section>
   </div>
   <details id="server" open>
@@ -92,13 +96,13 @@ footer{font-size:.9em;padding-bottom:32px}
     <div class="grid">
       <div><h3>在服务器上运行</h3>
         <p>解压 RoomServer 包，保留 <code>wwwroot</code>。Windows 或 Linux 主机需要 ASP.NET Core 10 运行时。可用 <code>dotnet --list-runtimes</code> 检查 <code>Microsoft.AspNetCore.App 10.x</code>。在解压目录运行下方命令，它默认只监听本机。</p>
-        <pre>dotnet Holdem.RoomServer.dll --port 8080</pre>
+        <pre>dotnet Holdem.RoomServer.dll --port 18788</pre>
         <p>在可信局域网使用可增加 <code>--lan</code>。只需浏览器的玩家打开服务根地址。Windows 完整包已经内置运行时，可直接运行其中的服务程序。</p>
         <p>独立包附 <code>holdem.service.example</code> 和 <code>nginx.conf.example</code>。示例使用专用低权限账户及单个房间进程。请根据实际路径、域名和证书修改，服务重启后需要重新建房。参见 <a href="https://learn.microsoft.com/en-us/dotnet/core/deploying/">.NET 发布说明</a>和<a href="https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/linux-nginx?view=aspnetcore-10.0">微软 Linux 托管指南</a>。</p>
       </div>
       <div><h3>让异地好友用域名或公网 IP 加入</h3>
-        <p>为入口配置受信任的 HTTPS 证书。使用 IP 时，证书须匹配该 IP。将示例地址换成实际公网地址。<code>--public-url</code> 指定邀请入口，<code>--require-pin</code> 要求新房间设置口令。</p>
-        <pre>dotnet Holdem.RoomServer.dll --port 8080 --public-url https://poker.example.com --require-pin</pre>
+        <p>为入口配置受信任的 HTTPS 证书。使用 IP 时，证书须匹配该 IP。将示例地址换成实际公网地址。<code>--public-url</code> 指定邀请入口。所有房间均要求 4 位数字口令和房主同意。</p>
+        <pre>dotnet Holdem.RoomServer.dll --port 18788 --public-url https://poker.example.com</pre>
         <p>为游戏入口开放 TCP 443，后端保留在回环地址。将网页和 <code>/ws</code> 转发到同一进程，<code>/ws</code> 需保留 WebSocket 升级头。参照 <a href="https://nginx.org/en/docs/http/websocket.html">NGINX 代理说明</a>。独立前端站点需额外指定 <code>--origin https://play.example.com</code>，客户端填房间服务地址。</p>
         <p>朋友访问 <code>https://poker.example.com/</code> 或匹配证书的 <code>https://公网IP/</code>，再扫码或输入房号。HTTPS 页面使用 WSS 连接，参见 <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications">MDN 浏览器连接说明</a>。本版面向熟人练习，未提供账号、公开匹配或持久化房间。</p>
       </div>

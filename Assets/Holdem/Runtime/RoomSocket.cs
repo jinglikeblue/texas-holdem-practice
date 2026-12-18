@@ -20,13 +20,13 @@ namespace Holdem
         [DllImport("__Internal")] static extern void HoldemSend(string text);
         [DllImport("__Internal")] static extern int HoldemClosed();
         [DllImport("__Internal")] static extern string HoldemRead();
-        [DllImport("__Internal")] static extern void HoldemDisconnect(int leave);
+        [DllImport("__Internal")] static extern void HoldemDisconnect(int leave, int protocol);
 
         public RoomSocket(string url, string hello) { HoldemConnect(url, hello); }
         public string Read() => HoldemRead();
         public bool Closed => HoldemClosed() != 0;
         public void Send(string json) => HoldemSend(json);
-        public void Close(bool leave) => HoldemDisconnect(leave ? 1 : 0);
+        public void Close(bool leave) => HoldemDisconnect(leave ? 1 : 0, RoomProtocol.Version);
 #else
         readonly ClientWebSocket socket = new ClientWebSocket();
         readonly ConcurrentQueue<string> inbox = new ConcurrentQueue<string>();

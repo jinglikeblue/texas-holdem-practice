@@ -8,12 +8,12 @@ using Microsoft.AspNetCore.StaticFiles;
 // Default to loopback. The host explicitly selects --lan or uses a loopback reverse proxy.
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 var lan = args.Contains("--lan");
-var requirePin = args.Contains("--require-pin");
+// Retain the old --require-pin argument for existing deployments. All rooms now require a PIN.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions {
     Args = args.Where(a => a != "--lan" && a != "--require-pin").ToArray(),
     ContentRootPath = AppContext.BaseDirectory
 });
-int port = builder.Configuration.GetValue("port", 8080);
+int port = builder.Configuration.GetValue("port", RoomProtocol.DefaultPort);
 // Compare complete browser origins, including the port. A proxy can specify
 // a public HTTPS origin even though the local service itself uses HTTP.
 static string Site(string raw)
@@ -26,12 +26,12 @@ static string Site(string raw)
     return site.GetLeftPart(UriPartial.Authority);
 }
 string published = Site(builder.Configuration["public-url"]), extraOrigin = Site(builder.Configuration["origin"]);
-if (port is < 1 or > 65535) throw new ArgumentException("请使用 --port 8080 指定有效端口");
+if (port is < 1 or > 65535) throw new ArgumentException($"请使用 --port {RoomProtocol.DefaultPort} 指定有效端口");
 
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.UseUrls($"http://{(lan ? "0.0.0.0" : "127.0.0.1")}:{port}");
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxConcurrentUpgradedConnections = 900);
-builder.Services.AddSingleton(new RoomHub(requirePin));
+builder.Services.AddSingleton<RoomHub>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RoomHub>());
 var app = builder.Build();
 // Prefer the adapter with an IPv4 gateway over virtual and host-only adapters.
@@ -44,17 +44,21 @@ var addresses = !lan ? Array.Empty<string>() : NetworkInterface.GetAllNetworkInt
     .Select(a => a.Address.ToString()).Distinct().ToArray();
 
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(8), KeepAliveTimeout = TimeSpan.FromSeconds(12) });
-app.MapGet("/health", () => Results.Json(new {
-    service = "Holdem", protocol = RoomProtocol.Version,
-    version = typeof(RoomHub).Assembly.GetName().Version?.ToString(3)
-}));
+string version = typeof(RoomHub).Assembly.GetName().Version?.ToString(3);
+app.MapGet("/health", () => Results.Json(new { service = "Holdem", protocol = RoomProtocol.Version, version }));
 app.MapGet("/ws", async (HttpContext context, RoomHub hub) =>
 {
     if (!context.WebSockets.IsWebSocketRequest) { context.Response.StatusCode = 400; return; }
     var host = context.Request.Host;
     string origin = context.Request.Headers.Origin.ToString();
-    // Native clients don't send Origin. Browser clients use the served page, or an explicit additional site.
+    // Allow a local IIS website on HTTP port 80 to use this PC's socket. Keep
+    // different machines or other web ports behind the explicit --origin option.
+    bool localSite = published == null && host.Port == port &&
+        (host.Host is "127.0.0.1" or "localhost" || addresses.Contains(host.Host)) &&
+        string.Equals(origin, "http://" + host.Host, StringComparison.OrdinalIgnoreCase);
+    // Native clients do not send Origin.
     if (!string.IsNullOrEmpty(origin) &&
+        !localSite &&
         !string.Equals(origin, published, StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(origin, extraOrigin, StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(origin, "http://" + host.Value, StringComparison.OrdinalIgnoreCase))
@@ -86,10 +90,10 @@ if (Directory.Exists(app.Environment.WebRootPath))
 else app.MapGet("/", () => "德州扑克房间服务已启动，请用游戏客户端加入。");
 app.Lifetime.ApplicationStarted.Register(() =>
 {
-    Console.WriteLine($"德州扑克房间服务  ·  本机 http://127.0.0.1:{port}/");
+    Console.WriteLine($"德州扑克房间服务 v{version}  ·  本机 http://127.0.0.1:{port}/");
     if (lan) foreach (string ip in addresses) Console.WriteLine($"局域网试玩 http://{ip}:{port}/");
     if (published != null) Console.WriteLine("邀请地址 " + published);
-    if (requirePin) Console.WriteLine("创建房间须设置 4～8 位数字口令。");
+    Console.WriteLine("输入 4 位口令后，未开局可直接入座，已开局需房主同意。入座自动准备。");
     Console.WriteLine("房间和进行中的牌局保存在内存中。按 Ctrl+C 关闭服务。");
 });
 await app.RunAsync();

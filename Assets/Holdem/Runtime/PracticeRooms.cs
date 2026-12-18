@@ -8,9 +8,6 @@ namespace Holdem
 {
     public sealed partial class PracticeGame
     {
-        string editingKey, editingTitle, editingValue;
-        int editingLimit;
-
         // The lobby never borrows the single-player session. One address works for both
         // a host on the local network and a remote room service behind HTTPS.
         void OnlineScreen()
@@ -19,16 +16,33 @@ namespace Holdem
             float size = compact || portrait ? 48 : 52;
             float y = (Header - size) / 2;
             Symbol(canvas, "room-back", "back", side, y, size, ExitOnline);
-            Left(canvas, room == null ? "好友联机" : "房间 " + room.Code, side + size + 7, 0,
+            if (!JoinRequestVisible || (!compact && !portrait)) Left(canvas, room == null ? "好友联机" : "房间 " + room.Code, side + size + 7, 0,
                 W * .58f, Header, portrait || compact ? 20 : 25, White, true);
-            Right(canvas, room == null ? "2～6 人  ·  真人桌" : room.Private ? "私密房间" : "好友房间",
-                W - side - 195, 0, 183, Header, portrait || compact ? 14 : 17, Muted);
+            if (room == null)
+            {
+                Left(canvas, "v" + Application.version, side + size + (portrait || compact ? 98 : 121), 2,
+                    88, Header, portrait || compact ? 13 : 16, Muted);
+                Right(canvas, "2～9 人  ·  真人桌", W - side - 195, 0, 183, Header, portrait || compact ? 14 : 17, Muted);
+            }
+            else if (!JoinRequestVisible || (!compact && !portrait))
+            {
+                // Only admitted members receive this value. The public directory never includes it.
+                float widthPin = portrait || compact ? 143 : 185;
+                Tap(canvas, "copy-lobby-pin", "口令 " + memberPin + "  复制", W - side - widthPin, y,
+                    widthPin, size, portrait || compact ? 14 : 17, () => CopyRoomValue(memberPin));
+            }
             Box(canvas, 0, Header - 1, W, 1, Line);
 
             float width = Mathf.Min(W - 2 * Margin, portrait ? 526 : compact ? 860 : 1080);
             float height = Mathf.Min(H - Header - (compact ? 12 : 30), portrait ? 650 : compact ? 387 : 554);
             var content = Box(canvas, (W - width) / 2, Header + (H - Header - height) * .46f, width, height, Clear);
-            if (connecting || retrying)
+            if (awaitingApproval)
+            {
+                Text(content, "等待房主同意", 0, height * .23f, width, 58, 25, Gold, TextAnchor.MiddleCenter, true);
+                Text(content, "已申请加入房间 " + roomCode, 0, height * .23f + 61, width, 33, 17, White);
+                Tap(content, "room-cancel", "撤回申请", width / 2 - 93, height * .66f, 186, 52, 18, ExitOnline);
+            }
+            else if (connecting || retrying)
             {
                 Text(content, retrying ? "正在重连" : "正在连接房间服务", 0, height * .26f, width, 53, 22, Gold, TextAnchor.MiddleCenter, true);
                 Text(content, retrying ? "断线后保留座位 30 秒" : "正在等待服务器响应", 0, height * .26f + 57, width, 36, 16, Muted);
@@ -49,35 +63,33 @@ namespace Holdem
             float top = tab + (compact ? 7 : 22);
             float half = (width - 8) / 2;
             Tap(form, "room-create-tab", "创建房间", 0, 0, half, tab, fs,
-                () => { creating = true; failure = null; dirty = true; }, creating ? "selected" : "bare");
+                () => RoomTab(true), creating ? "selected" : "bare");
             Tap(form, "room-join-tab", "加入房间", half + 8, 0, half, tab, fs,
-                () => { creating = false; failure = null; dirty = true; }, creating ? "bare" : "selected");
-            RoomField(form, "address", "服务器", serverAddress, "IP 或网址", 256, top, width, step, fs);
-            RoomField(form, "nick", "昵称", nickname, "留空随机 · 最多 5 个英文字母", 5, top + step, width, step, fs);
-            RoomField(form, "pin", "口令", passcode, "选填 · 4～8 位数字", 8, top + 2 * step, width, step, fs);
-            if (creating)
+                () => RoomTab(false), creating ? "bare" : "selected");
+            if (modal != Window.RoomPin)
             {
-                float labelW = compact ? 78 : portrait ? 82 : 116;
-                Left(form, "人数上限", 0, top + step * 3, labelW, step - 6, fs, Muted);
-                float unit = (width - labelW + 5) / 5;
-                for (int i = 2; i <= 6; i++)
-                {
-                    int n = i;
-                    Tap(form, "room-cap-" + n, n.ToString(), labelW + (i - 2) * unit, top + step * 3,
-                        unit - 5, step - 6, fs + 1, () => { capacity = n; dirty = true; }, n == capacity ? "primary" : "");
-                }
+                RoomField(form, "address", "服务器", serverAddress, 256, top, width, step, fs);
+                RoomField(form, "nick", "昵称", nickname, 5, top + step, width, step, fs);
             }
-            else RoomField(form, "code", "房间号", roomCode, "6 位数字", 6, top + step * 3, width, step, fs);
-
             float submitH = compact ? 48 : portrait ? 58 : 66;
             float submitY = compact ? h - submitH : portrait ? top + 4 * step + 61 : h - submitH - 16;
-            Tap(form, "room-connect", creating ? "创建房间" : "加入房间", 0, submitY, width, submitH, fs + 2, ConnectRoom, "primary");
-
-            // Compact landscape keeps the explanation beside the form instead of moving the controls.
-            string hint = creating ? "房主开桌 · 至少两人准备后发牌" : "可把邀请链接粘贴到服务器栏";
-            var tip = compact ? Text(parent, failure ?? hint, 4, h * .56f, left - 24, 55, 14, failure == null ? Muted : Loss)
-                : Left(form, failure ?? hint, 1, top + step * 4, width - 2, submitY - top - 4 * step, fs - 2, failure == null ? Muted : Loss);
-            tip.style.whiteSpace = WhiteSpace.Normal;
+            if (creating)
+            {
+                RoomField(form, "pin", "口令", createPin, 4, top + 2 * step, width, step, fs);
+                RoomField(form, "capacity", "人数上限", capacity.ToString(), 1, top + 3 * step, width, step, fs);
+                Tap(form, "room-connect", "创建房间", 0, submitY, width, submitH, fs + 2, ConnectRoom, "primary");
+                string hint = failure ?? "昵称支持中文 · 口令为 4 位数字";
+                var tip = compact ? Text(parent, hint, 4, h * .56f, left - 24, 55, 14, failure == null ? Muted : Loss)
+                    : Left(form, hint, 1, top + step * 4, width - 2, submitY - top - 4 * step, fs - 2, failure == null ? Muted : Loss);
+                if (failure != null) tip.name = "room-error";
+                tip.style.whiteSpace = WhiteSpace.Normal;
+            }
+            else
+            {
+                float y = top + 2 * step;
+                RoomDirectory(form, y, width, h - y);
+                if (portrait) return;
+            }
 
             float infoY = portrait ? submitY + submitH + 16 : compact ? 5 : 0;
             float infoW = portrait ? width : left - (compact ? 22 : 52);
@@ -93,7 +105,7 @@ namespace Holdem
             Text(parent, help, 0, infoY, infoW, compact ? 26 : 32, compact ? 14 : 16, Gold);
             if (!compact && !portrait)
             {
-                var detail = Text(parent, "只需一人启动房间服务。好友输入同一地址和房号，或扫描邀请二维码加入。", 0, infoY + 36,
+                var detail = Text(parent, "好友输入正确口令即可入座并自动准备。对局中加入需房主同意，从下一手开始。", 0, infoY + 36,
                     infoW, 76, 17, Muted);
                 detail.style.whiteSpace = WhiteSpace.Normal;
             }
@@ -109,99 +121,44 @@ namespace Holdem
             }
         }
 
-        void RoomField(VisualElement root, string key, string label, string value, string empty, int maxLen,
-            float y, float w, float step, float font)
+        // Host approvals live in the header. No shield, pause or changes to the action bar.
+        void AdmissionBanner()
         {
-            float lw = compact ? 78 : portrait ? 82 : 116;
-            Left(root, label, 0, y, lw, step - 6, font, Muted);
-            string text = value.Length == 0 ? empty : key == "pin" ? new string('*', value.Length) : value;
-            var b = Tap(root, "field-" + key, text, lw, y, w - lw, step - 6,
-                value.Length == 0 || key == "address" ? font - 2 : font + 1,
-                () => EditRoomField(key, label, value, maxLen));
-            b.enableRichText = false;
-            b.style.unityTextAlign = TextAnchor.MiddleLeft;
-            b.style.paddingLeft = 13;
-            b.style.paddingRight = 9;
-            b.style.overflow = Overflow.Hidden;
-            b.style.textOverflow = TextOverflow.Ellipsis;
-            if (value.Length == 0) b.style.color = Muted;
-        }
-
-        void EditRoomField(string key, string label, string current, int limit)
-        {
-            editingKey = key;
-            editingTitle = label;
-            editingValue = current;
-            editingLimit = limit;
-#if UNITY_WEBGL && !UNITY_EDITOR
-            webEditing = true;
-            UnityEngine.WebGLInput.captureAllKeyboardInput = false;
-            HoldemRoomInput(key, label, current, limit);
-#else
-            Open(Window.RoomEntry);
-#endif
-        }
-
-        void EntryPanel()
-        {
-            Dialog(540, 252, editingTitle, Close);
-            var input = At(panel, new TextField(editingLimit, false, editingKey == "pin", '*') { name = "room-input" },
-                Pad, TitleH + 14, pw - Pad * 2, 54);
-            input.value = editingValue;
-            input.style.fontSize = 20;
-            input.style.color = White;
-            var field = input.Q(className: "unity-base-field__input");
-            if (field != null)
+            float x = portrait ? 59 : compact ? 66 : W / 2 - 232;
+            float width = portrait ? W - x - 8 : compact ? W - x - 169 : 464;
+            float h = Header - (compact ? 4 : 8);
+            var banner = Box(canvas, x, (Header - h) * .5f, width, h, Hex(0x493918), 11);
+            banner.name = "join-request";
+            Border(banner, Gold, 2);
+            float button = portrait ? 66 : compact ? 80 : 92;
+            float buttonsX = width - button * 2 - 17;
+            string amount = room.PendingCount > 1 ? " · " + room.PendingCount : "";
+            if (compact)
+                Left(banner, room.Applicant + " 申请加入" + amount, 12, 0, buttonsX - 16, h - 4, 16, Gold, true);
+            else
             {
-                field.style.backgroundImage = StyleKeyword.None;
-                field.style.backgroundColor = Back;
-                field.style.color = White;
+                Left(banner, "加入申请" + amount, 13, 2, buttonsX - 16, (h - 5) * .45f, 14, Gold);
+                Left(banner, room.Applicant, 13, (h - 5) * .45f, buttonsX - 16, (h - 5) * .55f, 19, White, true);
             }
-            input.RegisterValueChangedCallback(e => editingValue = e.newValue);
-            input.RegisterCallback<KeyDownEvent>(e => {
-                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-                {
-                    e.StopPropagation();
-                    FinishRoomInput("1" + input.value);
-                }
-            });
-            input.schedule.Execute(() => { input.Focus(); input.SelectAll(); });
-            Tap(panel, "entry-ok", "确定", Pad, ph - 76, pw - 2 * Pad, 53, 18, () => FinishRoomInput("1" + input.value), "primary");
+            string id = room.RequestId;
+            bool ready = id != handlingRequest && wire != null && !wire.Closed;
+            Tap(banner, "join-reject", "拒绝", buttonsX, 4, button, h - 12, 16,
+                () => RespondToRequest(id, false), "danger").SetEnabled(ready);
+            Tap(banner, "join-approve", "同意", buttonsX + button + 6, 4, button, h - 12, 16,
+                () => RespondToRequest(id, true), "primary").SetEnabled(ready);
         }
 
-        // Only these four form fields accept data from the WebGL editing overlay.
-        [UnityEngine.Scripting.Preserve]
-        public void FinishRoomInput(string result)
+        void RespondToRequest(string id, bool approve)
         {
-#if UNITY_WEBGL && !UNITY_EDITOR
-            UnityEngine.WebGLInput.captureAllKeyboardInput = true;
-#endif
-            webEditing = false;
-            if (string.IsNullOrEmpty(result) || result[0] != '1') return;
-            var text = result.Substring(1).Trim();
-            if (text.Length > editingLimit) text = text.Substring(0, editingLimit);
-            switch (editingKey)
-            {
-                case "address":
-                    serverAddress = text;
-                    if (RoomProtocol.ParseAddress(text, out _, out string invited) && invited.Length != 0)
-                    {
-                        roomCode = invited;
-                        creating = false;
-                        serverAddress = text.Split('#')[0].TrimEnd('/');
-                    }
-                    break;
-                case "nick": nickname = text; break;
-                case "pin": passcode = text; break;
-                case "code": roomCode = text; break;
-            }
-            failure = null;
-            Close();
+            if (!JoinRequestVisible || id == handlingRequest || room.RequestId != id) return;
+            handlingRequest = id;
+            SendRoom(new RoomCommand { Op = approve ? "approve" : "reject", Id = id });
+            dirty = true;
         }
 
         void RoomLobby(VisualElement parent, float w, float h)
         {
-            float fs = compact || portrait ? 16 : 19;
+            float fs = compact && room.Capacity >= 8 ? 14 : compact || portrait ? 16 : 19;
             var me = Array.Find(room.Members, m => m.Id == room.You);
             bool host = room.You == room.Host;
             bool canStart = !room.Playing && host && me.Ready && room.Members.Length >= 2 &&
@@ -210,16 +167,16 @@ namespace Holdem
             float width = w - left;
             var list = Box(parent, left, 0, width, h, Clear);
             if (!portrait) DrawInvitation(parent, 0, 0, left - 30, h);
-            float titleH = compact ? 38 : 65;
+            float titleH = compact ? 31 : 58;
             Left(list, "入座玩家", 0, 0, width / 2, titleH, fs + 3, White, true);
             Right(list, room.Members.Length + " / " + room.Capacity + " 人", width / 2, 0, width / 2, titleH, fs, Mint);
             float buttonH = compact ? 48 : portrait ? 54 : 60;
-            float statusH = compact ? 38 : 77;
+            float statusH = compact ? 34 : 70;
             float y = h - buttonH;
             float row = Mathf.Min(compact ? 39 : 71, (y - statusH - titleH) / room.Capacity);
             for (int i = 0; i < room.Capacity; i++)
             {
-                RoomMember p = i < room.Members.Length ? room.Members[i] : null;
+                RoomMember p = Array.Find(room.Members, member => member.Id == i + 1);
                 float top = titleH + row * i, d = Mathf.Min(row - 6, compact ? 30 : 42);
                 Box(list, 0, top, width, 1, Line);
                 var index = Text(list, (i + 1).ToString(), 1, top + (row - d) / 2, d, d, fs - 1,
@@ -231,15 +188,16 @@ namespace Holdem
                     Left(list, "空位", d + 14, top, width * .44f, row, fs - 1, Muted);
                     continue;
                 }
-                Left(list, p.Nick + (p.Id == room.You ? "  ·  你" : ""), d + 14, top, width * .39f, row, fs, White, true);
+                Left(list, p.Nick + (p.Id == room.You ? "  ·  你" : ""), d + 14, top, width * .39f, row, portrait && HasChinese(p.Nick) ? 14 : fs, White, true);
                 if (p.Id == room.Host) Left(list, "房主", width * .51f, top, width * .2f, row, fs - 2, Gold);
-                string status = p.Left ? "已离桌" : !p.Connected ? "掉线" : p.Out ? "已出局" : p.Seated ? "对局中" : p.Ready ? "已准备" : "未准备";
+                string status = p.Left ? "已离桌" : !p.Connected ? "掉线" : p.Out ? "已出局" : p.Seated ? "对局中" : p.Ready ? (room.Playing ? "下手入座" : "已准备") : "未准备";
                 Right(list, status, width * .69f, top, width * .30f, row, fs - 1, !p.Connected ? Loss : p.Ready ? Mint : Muted);
             }
             string hint = me.Out ? "筹码已用完，等待本桌结束或离开房间" : room.Playing ?
                 (me.Ready ? "已准备，下一手入座" : "牌局进行中，准备后下一手入座") :
                 !string.IsNullOrEmpty(room.Message) ? room.Message + "，准备后再开桌" :
-                canStart ? "所有人已准备，可以发牌" : host ? "至少两人入座并准备后，由你发牌" : "准备好后等待房主发牌";
+                canStart ? "所有人已准备，可以发牌" : host ? "至少两人入座并准备后，由你发牌" :
+                me.Ready ? "已准备，等待房主发牌" : "准备好后等待房主发牌";
             var statusLine = Text(list, hint, 0, y - statusH, width, statusH, fs - 2, Muted);
             statusLine.style.whiteSpace = WhiteSpace.Normal;
             float bw = (width - 10) / 2;
@@ -254,35 +212,38 @@ namespace Holdem
 
         void DrawInvitation(VisualElement parent, float x, float y, float w, float h)
         {
-            float size = Mathf.Min(w * .86f, h - 132, 260);
+            float row = compact ? 35 : 47, btn = compact ? 40 : 49;
+            float size = Mathf.Min(w * .9f, h - row * 3 - btn - 15, 247);
             float cx = x + w / 2;
             if (inviteTexture != null)
             {
-                var qr = Box(parent, cx - size / 2, y + 3, size, size, White);
+                var qr = Box(parent, cx - size / 2, y + 2, size, size, White);
                 qr.style.backgroundImage = new StyleBackground(inviteTexture);
             }
-            Text(parent, "房间号 " + room.Code, x, y + size + 5, w, 39, 20, Gold, TextAnchor.MiddleCenter, true);
-            string host = Uri.TryCreate(inviteUrl, UriKind.Absolute, out var address) ? address.Authority : "";
-            var server = Text(parent, host, x, y + size + 44, w, 24, 14, Muted);
-            server.style.overflow = Overflow.Hidden;
-            server.style.textOverflow = TextOverflow.Ellipsis;
-            Tap(parent, "copy-invite", "复制邀请链接", cx - Mathf.Min(118, w / 2), y + size + 76, Mathf.Min(236, w), 46, 16, CopyInvite);
+            string address = Uri.TryCreate(inviteUrl, UriKind.Absolute, out var url) ? url.GetLeftPart(UriPartial.Authority) : serverAddress;
+            float line = y + size + 7;
+            ShareLine(parent, "room-code", "房间号 " + room.Code, room.Code, x, line, w, row, Gold);
+            ShareLine(parent, "room-pin", "口令 " + memberPin, memberPin, x, line + row, w, row, White);
+            ShareLine(parent, "room-address", address, address, x, line + 2 * row, w, row, Muted);
+            Tap(parent, "copy-invite", "复制邀请链接", x, line + 3 * row + 2, w, btn, 16,
+                () => CopyRoomValue(inviteUrl), "accent");
+        }
+
+        void ShareLine(VisualElement parent, string key, string display, string value, float x, float y, float w, float h, Color color)
+        {
+            float bw = compact ? 49 : 64;
+            var label = Left(parent, display, x + 2, y, w - bw - 8, h, key == "room-address" ?
+                (compact ? 12 : 15) : (compact ? 15 : 18), color, key != "room-address");
+            label.style.overflow = Overflow.Hidden;
+            label.style.textOverflow = TextOverflow.Ellipsis;
+            Tap(parent, "copy-" + key, "复制", x + w - bw, y + 2, bw, h - 4, compact ? 13 : 15,
+                () => CopyRoomValue(value));
         }
 
         void InvitePanel()
         {
-            Dialog(466, compact ? 353 : 510, "邀请好友", Close);
-            DrawInvitation(panel, Pad, TitleH + 5, pw - 2 * Pad, ph - TitleH - 12);
-        }
-
-        void CopyInvite()
-        {
-#if UNITY_WEBGL && !UNITY_EDITOR
-            HoldemCopyInvite(inviteUrl);
-#else
-            GUIUtility.systemCopyBuffer = inviteUrl;
-#endif
-            Notify("邀请链接已准备好，私密房间请另发口令");
+            Dialog(486, compact ? 355 : 542, "邀请好友", Close);
+            DrawInvitation(panel, Pad, TitleH + 3, pw - 2 * Pad, ph - TitleH - 9);
         }
 
         void OnlineWaiting(VisualElement bar, float w, float h)
@@ -318,7 +279,7 @@ namespace Holdem
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                     FileName = file, WorkingDirectory = Path.GetDirectoryName(file), UseShellExecute = true, Arguments = "--lan"
                 });
-                serverAddress = "127.0.0.1:8080";
+                serverAddress = RoomProtocol.LocalAddress;
                 failure = null;
                 Notify("已请求启动，请查看服务窗口");
             }

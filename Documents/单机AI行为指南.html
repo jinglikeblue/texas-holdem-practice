@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="德州扑克练习室单机 AI 行为指南。用同一手河牌比较两种打法，了解底牌可见性、起手牌评分、模拟、诈唬、下注和全下条件。">
+<title>单机 AI 行为指南 · 德州扑克练习室</title>
+<style>
+/* 全部图案、文字和计算都保存在本页，可离线阅读和打印。 */
+:root {
+  --ink:#152f2a; --muted:#506861; --green:#08644e; --edge:#d6e1da;
+  --teal:#13846c; --rust:#b04831; --gold:#e9c989; --paper:#f7f8f3;
+  --gutter:clamp(16px,3.45vw,92px); --gap:clamp(22px,3.5vw,84px);
+  font:clamp(16px, .6vw + 8px, 20px)/1.72 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--ink); background:var(--paper); font-variant-numeric:tabular-nums;
+}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,figure,ul,ol,dl,dd,fieldset{margin:0}
+body{overflow-wrap:anywhere}
+button,input{font:inherit;cursor:pointer;color:inherit}
+a{color:var(--green);text-underline-offset:.25em}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #ba7310;outline-offset:4px}
+header,main,footer{padding-inline:var(--gutter)}
+header,nav,.brand,.print,.page-title,.control,.bet-steps,.legend,.chapter,.row-head,.player,.pot{display:flex;align-items:center}
+header{justify-content:space-between;gap:1rem;background:#fff;border-bottom:1px solid var(--edge);min-height:4.2rem}
+.brand{font-weight:750;gap:.65rem;font-size:1.11rem;white-space:nowrap}
+.logo{width:2.05rem;height:2.05rem}
+nav{gap:clamp(18px,2.3vw,60px)}
+nav a,.print{font-weight:550;font-size:.92rem;text-decoration:none;color:#344e47}
+nav a:hover,summary:hover{color:var(--green);text-decoration:underline}
+.print{gap:.45em;line-height:1;background:#fff;border-radius:8px;padding:.65em 1em;border:1px solid #c9d8cf}
+.print:hover,.bet-steps button:hover{background:#eef6f1}
+.print svg{width:1.18em;height:1.18em}
+main{padding-top:clamp(24px,2.3vw,54px)}
+.page-title{gap:1em;flex-wrap:wrap}
+h1{font-size:clamp(1.86rem,2.65vw,3.1rem);line-height:1.23;letter-spacing:-.025em}
+.version{font:.82rem/1.6 Consolas,monospace;border:1px solid #c8d8ce;border-radius:6px;padding:.08em .58em;color:var(--muted)}
+.lead{color:#415c53;font-size:1.05rem;margin:.62em 0 1.35em}
+h2{font-size:clamp(1.38rem,1.67vw,2rem);line-height:1.32;letter-spacing:-.015em;text-wrap:balance}
+h3{font-size:1.09rem;line-height:1.5;margin-bottom:.38em}
+p+p{margin-top:.75em}
+strong{color:var(--green)}
+.fine,small,footer{color:var(--muted);font-size:.88rem}
+.fine{line-height:1.66}
+/* 牌桌左侧只示意 AI 的视野。牌面保持与游戏相同的四色花色。 */
+.demo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);background:#fff;border-radius:18px;box-shadow:0 5px 20px #183e2f08,0 0 0 1px #133b2b17;overflow:hidden}
+.felt{
+  --card:clamp(58px,5.25vw,104px);position:relative;isolation:isolate;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  gap:clamp(22px,2vw,46px);min-width:0;min-height:25rem;padding:1.9rem 0;color:#fff;
+  background:radial-gradient(ellipse at 50% 46%,#19715c 0%,#0b503f 53%,#06372f 96%);
+}
+.felt::before,.felt::after{content:"";position:absolute;z-index:-1;pointer-events:none}
+.felt::before{inset:0;opacity:.14;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.85' d='M0 0H150V150H0z'/%3E%3C/svg%3E")}
+.felt::after{inset:11% -8%;border-radius:50%;border:1px solid #eaddaa4d;box-shadow:0 0 0 7px #07352c33,0 0 0 8px #eaddaa24,0 0 0 24px #05261e2e}
+.stage{position:absolute;left:1.5rem;top:1.15rem;font-size:.82rem;letter-spacing:.1em;color:#f4db9e;font-weight:650}
+.player{position:relative;justify-content:center;width:100%;gap:1.2rem;line-height:1.4}
+.player>div:first-child,.player>div:last-child{flex:1 1 0}
+.player>div:first-child{text-align:right;font-weight:600}
+.player>div:last-child{color:#d9eee4;font-size:.9rem}
+.player em,.pot em{font-style:normal;color:#ffe0a2;font-weight:700}
+.pair,.board{display:flex;justify-content:center;align-items:center}
+.pair{width:calc(var(--card)*1.91)}
+.card{position:relative;width:var(--card);aspect-ratio: .724;display:block;background:linear-gradient(155deg,#fff,#fffdf4);border-radius:.22em;box-shadow:0 .14em .29em #03261d45,inset 0 0 0 1px #1c2c260f;font:700 calc(var(--card)*.402)/1 Georgia,"Times New Roman",serif;padding:.18em .22em}
+.card i{position:absolute;left:0;bottom:.16em;text-align:center;width:100%;font:normal 1.62em/1 "Segoe UI Symbol","Apple Symbols",serif}
+.s{color:#18232b}.h{color:#c72d44}.c{color:#0c7650}.d{color:#1f61b7}
+.board{gap:calc(var(--card)*.145)}
+.pair .card{width:calc(var(--card)*.87);font-size:calc(var(--card)*.35);transform:rotate(-7deg)}
+.pair .card+.card{transform:rotate(7deg);margin-left:-.23em}
+.pair .back{width:calc(var(--card)*.78);background:#ebe7ce;padding:.12em}
+.back::before{content:"";display:block;width:100%;height:100%;border-radius:.14em;background:repeating-linear-gradient(45deg,#bbdac350 0 1px,transparent 1px 6px),repeating-linear-gradient(-45deg,#bbdac350 0 1px,transparent 1px 6px),#13544f;box-shadow:inset 0 0 0 2px #13544f,inset 0 0 0 3px #e5d69d}
+.back::after{content:"♠";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#12504d;border:1px solid #e5d69d;color:#e5d69d;border-radius:50%;width:1.38em;text-align:center;font:normal .94em/1.38 "Segoe UI Symbol",serif}
+.pot{justify-content:center;gap:.5em;font-weight:550;line-height:1;margin-bottom:.86rem}
+.pot em{font-size:1.28em}
+.pot svg{width:2.32em;height:1.72em}
+.case{padding:clamp(22px,2.15vw,48px) clamp(22px,2.45vw,60px);align-self:center;min-width:0}
+.case>p:first-of-type{margin:.52em 0 1.05em;color:var(--muted)}
+.control,.row-head{justify-content:space-between;gap:.6em}
+.control label{font-weight:650}
+.control output{font-weight:750;font-size:1.28rem;color:var(--green);margin-left:.35em}
+.bet-steps{gap:.35rem}
+.bet-steps button{font-size:.84rem;line-height:1.2;padding:.48em .78em;border:1px solid #cddad3;border-radius:7px;background:#fff}
+.bet-steps button[aria-pressed="true"]{background:#e2f1e9;border-color:#5a9e84;color:#085b47;font-weight:700}
+input[type="range"]{accent-color:var(--green);width:100%;margin:0;height:2.1rem;display:block}
+.legend{justify-content:space-between;margin:1em 0 .7em;padding-top:.9em;border-top:1px solid var(--edge);font-size:.87rem;color:var(--muted);gap:.5em}
+.legend b{display:inline-block;width:3px;height:1.1em;background:var(--ink);vertical-align:-.15em;margin-right:.45em}
+.result{display:grid;grid-template-columns:3.5em minmax(65px,1fr) 4.65em 5.6em;gap:.75em;align-items:center;margin:.68em 0}
+.result>strong{color:var(--ink);font-size:.95em}
+.number{text-align:right;font-weight:600}
+.track{background:#e7eee9;height:10px;position:relative;border-radius:3px}
+.track::after{content:"";position:absolute;left:53.57142857%;width:3px;top:-5px;bottom:-5px;background:var(--ink);transform:translateX(-50%);box-shadow:0 0 0 1px #fff}
+.track i{display:block;height:100%;background:var(--teal);border-radius:3px}
+.verdict{text-align:center;border-radius:6px;background:#e1f3eb;color:#075c44;font-weight:650;font-size:.92rem;line-height:2.15}
+.fold .verdict{background:#fcebe5;color:#9d3923}
+.fold .track i{background:#ce6a50}
+.case-note{font-size:.82rem;color:var(--muted);margin-top:1.05em;line-height:1.6}
+/* 章节共用两栏网格，分开阅读决策过程与数值对照。 */
+section{scroll-margin-top:1rem}
+.chapter{gap:.8rem;margin:clamp(30px,2.9vw,66px) 0 1.22rem;border-bottom:1px solid #bed0c5;padding-bottom:.85rem}
+.chapter span{font:italic 600 1.55rem/1 Georgia,serif;color:var(--green)}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:var(--gap)}
+.columns>*{min-width:0}
+.points,.math{padding:0}
+.points>div{display:grid;grid-template-columns:5.9em minmax(0,1fr);gap:.65em}
+.points>div+div{margin-top:.92rem}
+dt{font-weight:700}
+dd,.steps p,.note{color:#354e46}
+.steps{list-style:none;counter-reset:step;padding:0}
+.steps li{counter-increment:step;position:relative;padding-left:2.5em}
+.steps li+li{margin-top:1em}
+.steps li::before{content:counter(step);position:absolute;left:0;top:.08em;border-radius:50%;text-align:center;font:700 .9em/1.9 Georgia,serif;width:1.9em;background:#dfede4;color:var(--green)}
+.steps h3{margin-bottom:.18em}
+table{width:100%;font-size:.96rem;border-collapse:collapse;text-align:left}
+th,td{padding:.59em .75em;line-height:1.56;vertical-align:middle;border-bottom:1px solid var(--edge)}
+thead th{background:#e5ede7;font-weight:650;color:#214c3e}
+tbody th{font-weight:500}
+.styles th:first-child{width:51%}
+.styles td,.styles thead th:not(:first-child){font-weight:650;text-align:center;white-space:nowrap}
+.styles td:nth-child(2){color:var(--green)}
+.styles td:nth-child(3){color:#315979}
+.strong-req td:last-child,.strong-req th:last-child{font-weight:700;text-align:right;white-space:nowrap}
+table+p,.note{margin-top:.85rem}
+.note{background:#efece0;padding:1em 1.18em;border-left:3px solid #bb934e;font-size:.95rem;border-radius:0 9px 9px 0}
+.note b{color:#704e1b}
+.note p+p{margin-top:.45em}
+.hand{font:bold 1.08em/1.3 Georgia,"Segoe UI Symbol",serif;white-space:nowrap}
+.hand span+span{margin-left:.25em}
+details{margin-top:1.2em;border:1px solid var(--edge);border-radius:10px;background:#fff}
+summary{padding:.82em 1.15em;cursor:pointer;color:var(--green);font-weight:650}
+.math{display:grid;gap:1em 2.4em;grid-template-columns:repeat(2,minmax(0,1fr));padding:0 1.15em 1.15em;font-size:.94rem}
+.math dt{margin-bottom:.2em}
+.formula{background:#e9f1eb;color:#184d3f;border-radius:6px;padding:.45em .8em;margin:.45em 0;font-weight:600}
+.sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.8em}
+.sizes>div+div{padding-left:1.8em;border-left:1px solid #cbd9d0}
+.sizes p{color:#354e46}
+.sizes .fine{color:var(--muted)}
+footer{margin-top:2.8em;padding-block:1.35em 2.2em;border-top:1px solid var(--edge);display:flex;justify-content:space-between;gap:1.3em;flex-wrap:wrap}
+footer a{white-space:nowrap}
+footer p{max-width:95em}
+@media(min-width:1850px){.case{padding-block:2.6rem}.felt{gap:2.6rem}}
+@media(max-width:1100px){
+  :root{--gutter:2.3vw;--gap:1.55rem}
+  .demo,.columns{grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr)}
+  .felt{--card:6.25vw}
+  .result{gap:.5em}
+  .sizes{gap:1em}.sizes>div+div{padding-left:1em}
+  .points>div{display:block}.points dt{margin-bottom:.18rem}
+}
+@media(max-width:900px){
+  :root{--gutter:clamp(14px,3vw,28px)}
+  header{flex-wrap:wrap;padding-top:.8rem;gap:.55rem}
+  nav{order:3;flex:1 0 100%;justify-content:space-between;gap:6px;padding:.25rem 0 .7rem}
+  .demo,.columns,.sizes{grid-template-columns:minmax(0,1fr)}
+  .felt{--card:clamp(54px,9vw,70px);padding:1.55rem 0;gap:1.22rem;min-height:auto}
+  .case{padding:1.35rem 1.55rem}
+  .sizes>div+div{padding:1rem 0 0;border-left:0;border-top:1px solid var(--edge)}
+  .points>div{display:grid}
+  .math{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:560px){
+  :root{font-size:15px}
+  .brand{font-size:1.02rem}.logo{width:1.8rem;height:1.8rem}
+  .print{padding:.6em .8em}
+  nav{gap:0}nav a{font-size:clamp(11px,3.1vw,14px);padding:.3rem 0}
+  .page-title{gap:.7rem}
+  .lead{font-size:1rem}
+  .felt{--card:min(14.4vw,66px);gap:1.45rem;padding:2.05rem 0 1.55rem}
+  .stage{top:.6rem;left:.9rem;font-size:.74rem}
+  .player{gap:.9rem;font-size:.94rem}
+  .case{padding:1.1rem}
+  .control{flex-wrap:wrap;gap:.3rem}
+  .control output{font-size:1.12rem;margin-left:.2em}
+  .bet-steps button{padding:.72em .65em}
+  input[type=range]{height:2.7rem}
+  .legend{font-size:.82rem}
+  .result{grid-template-columns:2.4em minmax(50px,1fr) 4.15em 5.2em;gap:.42em;font-size:.92rem}
+  .verdict{font-size:.84rem}
+  .chapter{margin:1.85rem 0 1rem;gap:.6rem}
+  h2{font-size:1.3rem}
+  .points>div{display:block}
+  .steps li{padding-left:2.2rem}
+  td,th{padding:.54em .4em}
+  .styles{font-size:.9rem}.styles th:first-child{width:49%}
+  .note{padding:.9em}
+  .math{padding-inline:.88em}
+}
+@media(max-width:365px){.control{gap:.45rem}.case{padding:.9rem}.bet-steps{gap:.2rem}.bet-steps button{padding-inline:.48em}.version{font-size:.74rem}.legend{font-size:.77rem}}
+@media print {
+  @page{margin:12mm;size:A4}
+  :root{--gutter:0px;--gap:5mm;font-size:10pt;line-height:1.52;background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  header{padding:0;min-height:0;border:none}
+  nav,.print,input[type=range],.bet-steps,footer>a{display:none}
+  main{padding-top:4mm}
+  .demo,.columns{grid-template-columns:1fr 1.18fr}
+  .felt{--card:10mm;padding:6mm 0;gap:5mm}
+  .case{padding:4mm;font-size:9pt}
+  .case h2{font-size:13pt}
+  .case-note{font-size:8pt}
+  .points>div{display:block}
+  .chapter{margin:5mm 0 3mm;padding-bottom:2mm;break-after:avoid}
+  #pre,#post details{break-before:page}
+  #pre .chapter,#post details{margin-top:0}
+  #pre,#post{font-size:9.6pt}
+  .steps li+li{margin-top:.65em}
+  .steps h3{font-size:1.05em}
+  .styles td{padding-inline:.35em}
+  .strong-req th,.strong-req td{padding:.42em .5em}
+  .columns .fine,.columns .note{font-size:9pt;line-height:1.48}
+  .columns .note{padding:.7em .9em}
+  .demo,.points>div,li,table,.note,.math>div,.sizes>div{break-inside:avoid}
+  h3,summary{break-after:avoid}
+  .math{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
+  details::details-content{display:block;content-visibility:visible}
+  summary{list-style:none;padding-block:.62em}
+  .case .control{margin-bottom:.3em}
+  .sizes{gap:.6em}
+  .sizes>div+div{padding-top:.6em}
+  footer{margin-top:5mm}
+}
+</style>
+</head>
+<body id="top">
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="20" fill="#0b5948"/>
+      <circle cx="20" cy="20" r="17.7" fill="none" stroke="#f2deb0" stroke-width="2.4" stroke-dasharray="6.95 6.95"/>
+      <path fill="#fff9ea" d="M20 8C16 13 10 16 10 21a5.3 5.3 0 0 0 9.3 3.5c-.3 2.9-1.5 4.7-3.6 6h8.6c-2.1-1.3-3.3-3.1-3.6-6A5.3 5.3 0 0 0 30 21c0-5-6-8-10-13Z"/>
+    </svg>
+    德州扑克练习室
+  </div>
+  <nav aria-label="章节导航">
+    <a href="#example">互动牌例</a><a href="#style">视野与打法</a><a href="#pre">翻牌前</a><a href="#post">翻牌后</a><a href="#size">下注与全下</a>
+  </nav>
+  <button class="print" type="button" id="print">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM16 11.5h2"/></svg>打印
+  </button>
+</header>
+<main>
+  <div class="page-title"><h1>单机 AI 行为指南</h1><span class="version">v0.8.1</span></div>
+  <p class="lead">轮到 AI 行动时，它看不到你的底牌。翻牌前，它给自己的起手牌打分。翻牌后，它用 112 次模拟估算自己能分到多少底池。</p>
+  <section id="example" class="demo" aria-labelledby="case-title">
+    <figure class="felt" aria-label="单挑河牌，AI 的视角">
+      <div class="stage">河牌 · 单挑</div>
+      <div class="player">
+        <div>你的底牌</div>
+        <div class="pair" role="img" aria-label="两张底牌均不可见"><span class="card back"></span><span class="card back"></span></div>
+        <div>下注 <em id="on-table">50</em></div>
+      </div>
+      <div>
+        <div class="pot">
+          <svg viewBox="0 0 45 33" aria-hidden="true">
+            <defs>
+              <g id="chip"><path d="M1 5v4a12 5 0 0 0 24 0V5" fill="currentColor" stroke="#12392f"/><path d="M6 9v4m7-3v4m7-5v4" stroke="#fff3d5" stroke-width="2.7"/><ellipse cx="13" cy="5" rx="12" ry="5" fill="currentColor" stroke="#ffe9bb"/><ellipse cx="13" cy="5" rx="7" ry="2.6" fill="none" stroke="#ffe9bb"/></g>
+            </defs>
+            <g color="#d0a048"><use href="#chip" y="13"/><use href="#chip" y="9"/><use href="#chip" y="5"/><use href="#chip" y="1"/></g>
+            <g color="#c75640"><use href="#chip" x="18" y="18"/><use href="#chip" x="18" y="14"/><use href="#chip" x="18" y="10"/></g>
+          </svg>
+          当前底池 <em id="pot">150</em>
+        </div>
+        <div class="board" role="img" aria-label="公共牌为黑桃 A、红桃 J、梅花 9、方块 7、黑桃 4">
+          <span class="card s">A<i>♠</i></span><span class="card h">J<i>♥</i></span><span class="card c">9<i>♣</i></span><span class="card d">7<i>♦</i></span><span class="card s">4<i>♠</i></span>
+        </div>
+      </div>
+      <div class="player">
+        <div>AI 底牌</div>
+        <div class="pair" role="img" aria-label="红桃 Q、梅花 8"><span class="card h">Q<i>♥</i></span><span class="card c">8<i>♣</i></span></div>
+        <div>剩余 <em>500</em></div>
+      </div>
+    </figure>
+    <div class="case">
+      <h2 id="case-title">同一手牌，谁会跟注？</h2>
+      <p>河牌圈开始时底池有 100。AI 的最佳牌型是 A 高牌。调整你的下注，看看两种打法分别会在什么价位弃牌。</p>
+      <div class="control">
+        <label for="bet">你的下注 <output id="amount" for="bet">50</output></label>
+        <div class="bet-steps" role="group" aria-label="按原底池选择下注额">
+          <button type="button" data-bet="25" aria-pressed="false">¼ 池</button>
+          <button type="button" data-bet="50" aria-pressed="true">半池</button>
+          <button type="button" data-bet="100" aria-pressed="false">满池</button>
+        </div>
+      </div>
+      <input type="range" id="bet" min="10" max="150" step="5" value="50" aria-describedby="odds">
+      <p id="odds" class="fine">跟注后底池为 200，跟注成本占 50 ÷ 200 = 25.00%。</p>
+      <div class="legend"><span>跟注门槛 · 0 至 50%</span><span><b></b>模拟份额 26.79%</span></div>
+      <div aria-live="polite" aria-atomic="true">
+        <div class="result" id="loose">
+          <strong>偏松</strong><span class="track" aria-hidden="true"><i style="width:46.73%"></i></span>
+          <span class="number">23.37%</span><span class="verdict">跟注 50</span>
+        </div>
+        <div class="result fold" id="tight">
+          <strong>偏紧</strong><span class="track" aria-hidden="true"><i style="width:60.73%"></i></span>
+          <span class="number">30.37%</span><span class="verdict">弃牌</span>
+        </div>
+      </div>
+      <p class="case-note">本例固定一次模拟结果，112 次中独赢 30 次、平分 0 次。将随机扰动设为 0、行动随机数设为 0.50，便于对比。实战每次都会重新计算。</p>
+    </div>
+  </section>
+  <section id="style" aria-labelledby="style-title">
+    <div class="chapter"><span>01</span><h2 id="style-title">AI 能看到什么？两种打法怎么分？</h2></div>
+    <div class="columns">
+      <dl class="points">
+        <div><dt>可用信息</dt><dd>AI 知道自己的两张底牌、已发的公共牌、庄家位置、底池、下注额、筹码和谁已弃牌。其他人的底牌在传给它之前就已隐藏。</dd></div>
+        <div><dt>发牌与亮牌</dt><dd>每手开始时就洗好整副牌。AI 模拟用另一套随机数，跟注或加注都不会改变后续牌序。只有摊牌或全下后已无人能继续下注时，才亮出仍在争池的底牌。</dd></div>
+        <div><dt>固定打法</dt><dd>开桌时你是 0 号位。AI 的初始座位为奇数就偏松，偶数就偏紧。默认四人桌中，1、3 号位偏松，2 号位偏紧。玩家出局后，其余 AI 保持原来的打法。</dd></div>
+        <div><dt>历史与快进</dt><dd>AI 不会根据你的历史胜负、诈唬次数或思考时间改变策略。快进会跳过等待，决策规则保持不变。</dd></div>
+      </dl>
+      <div>
+        <h3>偏松的 AI 更愿意用边缘牌继续</h3>
+        <table class="styles" aria-label="两种 AI 的决策参数">
+          <thead><tr><th scope="col">决策参数</th><th scope="col">偏松</th><th scope="col">偏紧</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">翻牌前的基础入池门槛</th><td>0.435</td><td>0.535</td></tr>
+            <tr><th scope="row">无人加注时的加注评分线</th><td>0.68</td><td>0.75</td></tr>
+            <tr><th scope="row">翻牌后的跟注门槛调整</th><td>−2.5 个百分点</td><td>+4.5 个百分点</td></tr>
+            <tr><th scope="row">模拟份额的随机扰动幅度</th><td>±8 个百分点</td><td>±4.5 个百分点</td></tr>
+            <tr><th scope="row">满足诈唬条件时的触发概率</th><td>16%</td><td>5.5%</td></tr>
+            <tr><th scope="row">超过强牌线时的进攻概率</th><td>78%</td><td>64%</td></tr>
+          </tbody>
+        </table>
+        <p class="fine">表中最后两行仅适用于翻牌后、有权下注或加注且已经通过弃牌判断的局面。实际下注频率还取决于牌力、对手人数和下注情况。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pre" aria-labelledby="pre-title">
+    <div class="chapter"><span>02</span><h2 id="pre-title">翻牌前，哪些牌值得入池？</h2></div>
+    <div class="columns">
+      <ol class="steps">
+        <li><h3>给两张底牌打分</h3><p>口袋对子单独计分。其余牌看大小点数，同花或点数接近会加分。AA 的评分为 1.012，可见评分不能直接当作胜率。</p></li>
+        <li><h3>决定是否弃牌</h3><p>对手越多、面对的加注越大，入池门槛通常越高。庄家和庄家前一位的门槛较低。需要补筹码时，若扰动后的评分低于门槛就弃牌。可以免费过牌时不会弃牌。</p></li>
+        <li><h3>决定是否加注</h3><p>有加注权时，AI 用<strong>未经扰动的评分</strong>判断能否加注。未超过加注线或随机选择不加注，就跟注或过牌。</p></li>
+      </ol>
+      <div>
+        <h3>同一手 8 和 5，换个位置就可能弃牌</h3>
+        <p>四人桌还没有人行动，盲注为 5 / 10。庄家前一位拿到 <span class="hand" role="img" aria-label="黑桃 8 和方块 5"><span class="s">8♠</span><span class="d">5♦</span></span>，面对 3 名对手，需要跟 10。两张牌不同花，点数相差 3，没有额外加分。</p>
+        <div class="formula">起手牌评分 = (8 + 0.65 × 5) ÷ 27 ≈ 0.417</div>
+        <p>这次取随机扰动为 0。偏松 AI 的门槛是 0.379，会<strong>跟注 10</strong>。偏紧 AI 的门槛是 0.479，会<strong>弃牌</strong>。如果只去掉位置优惠，偏松 AI 的门槛升到 0.449，也会弃牌。</p>
+        <p class="fine">对手人数只统计还没弃牌的其他玩家，包括已经全下的人。只剩两人时，两席都符合程序中的位置优惠条件。</p>
+      </div>
+    </div>
+    <details>
+      <summary>翻牌前的打分公式与加注概率</summary>
+      <dl class="math">
+        <div><dt>起手牌评分</dt><dd>2 到 A 依次记作 2 到 14。对子得分为 0.62 + 0.028 × 点数。非对子得分为 (大点数 + 0.65 × 小点数) ÷ 27。同花加 0.075，点数差小于 3 再加 0.045。A 始终按 14 计算。</dd></div>
+        <div><dt>入池门槛</dt><dd>从偏松 0.435 或偏紧 0.535 开始，加 0.014 × (对手人数 − 2)。有位置优惠时减 0.07。再加 (本轮最高投入 − 10) ÷ 360，这一项最多加 0.26。最高投入超过 10 时，另加 0.15 × 跟注成本占比。</dd></div>
+        <div><dt>弃牌的随机因素</dt><dd>跟注成本占比 = 需补筹码 ÷ (当前底池 + 需补筹码)。需补筹码以剩余筹码为上限。随机数在 0 到 1 之间取值，含 0、不含 1。用于弃牌判断的评分会加上 0.15 × (随机数 − 0.5)，变动幅度约为 ±0.075。</dd></div>
+        <div><dt>加注的两道条件</dt><dd>本轮最高投入不超过大盲 10 时，原始评分须超过偏松 0.68 或偏紧 0.75。面对加注时，两者都须超过 0.90。通过后单独抽一次随机数，若 AI 自己本轮已投超过 10，加注概率为 14%，否则为 61%。</dd></div>
+      </dl>
+    </details>
+  </section>
+
+  <section id="post" aria-labelledby="post-title">
+    <div class="chapter"><span>03</span><h2 id="post-title">翻牌后，什么时候会跟注或诈唬？</h2></div>
+    <div class="columns">
+      <ol class="steps">
+        <li><h3>估算能分到的底池份额</h3><p>AI 只排除自己的底牌和已知公共牌，从剩下的牌中随机补齐公共牌并给对手分牌。独赢记 1，输记 0，两人平分记 ½，三人平分记 ⅓。取 112 次的平均值，再按打法加入随机扰动。</p></li>
+        <li><h3>比较继续打的代价</h3><p>需要跟注时，AI 会看跟注成本占跟注后底池的比例，也看这一笔要花掉多少剩余筹码。调整后的份额低于门槛时，约有 96% 的机会弃牌。其余约 4% 会继续判断下一步。</p></li>
+        <li><h3>决定是否主动下注或加注</h3><p>只有本轮无人下注且对手不超过两人时，AI 才可能主动诈唬。份额超过强牌线时，它也可能主动下注或加注。如果没有进攻，AI 就跟注或过牌。</p></li>
+      </ol>
+      <div>
+        <h3>面对一名对手时的强牌线</h3>
+        <table class="strong-req" aria-label="翻牌后主动进攻的强牌线">
+          <thead><tr><th scope="col">本轮局面</th><th scope="col">调整后的份额须超过</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">还没有人下注</th><td>62%</td></tr>
+            <tr><th scope="row">有人下注，AI 本轮还没投筹码</th><td>79%</td></tr>
+            <tr><th scope="row">有人下注，AI 本轮也已投过筹码</th><td>93%</td></tr>
+          </tbody>
+        </table>
+        <p class="fine">每多一名未弃牌的对手，强牌线下调 3 个百分点。模拟也会同时纳入更多对手，因此实际进攻频率未必提高。</p>
+        <aside class="note">
+          <p><b>为什么明明要平分，AI 还下注？</b></p>
+          <p>假设单挑河牌亮出 <span class="hand s" role="img" aria-label="黑桃 10、J、Q、K、A">10♠ J♠ Q♠ K♠ A♠</span>，双方都用公共牌组成皇家同花顺，模拟份额固定为 50%。两种 AI 加上扰动后都够不到 62%。</p>
+          <p>只要本轮无人下注且仍能下注，偏松 AI 仍有 16% 的机会下注，偏紧 AI 为 5.5%。因为程序的诈唬条件只检查人数、下注情况和随机数。</p>
+        </aside>
+      </div>
+    </div>
+    <details>
+      <summary>跟注门槛、随机数与牌例的计算过程</summary>
+      <dl class="math">
+        <div><dt>跟注门槛</dt><dd>跟注成本占比 + 打法调整 + 0.085 × (需补筹码 + 1) ÷ (剩余筹码 + 1)。偏松减 0.025，偏紧加 0.045。低于门槛且行动随机数大于 0.04 时弃牌。没有跟注成本就跳过弃牌判断。</dd></div>
+        <div><dt>页首牌例 · 下注 50</dt><dd>跟注后底池是 100 + 50 + 50 = 200。偏松门槛为 50 ÷ 200 − 0.025 + 0.085 × 51 ÷ 501 ≈ 23.37%。偏紧门槛约为 30.37%。模拟份额 30 ÷ 112 ≈ 26.79%，介于两者之间。</dd></div>
+        <div><dt>诈唬和强牌下注共用一个随机数</dt><dd>只剩 1 或 2 名对手、本轮还无人下注时，行动随机数低于 0.16（偏松）或 0.055（偏紧）即可触发诈唬。超过强牌线时，同一个随机数低于 0.78 或 0.64 就能进攻。两项概率有重叠，不能相加。份额扰动另抽随机数。</dd></div>
+        <div><dt>为什么实战结果会变</dt><dd>每次决策会重新抽样。程序为对手随机分牌，不会根据你此前的加注推算你更可能拿到哪些牌。它也没有为各个边池单独计算份额。因此这个估值只用于选择行动，真正结算时按实际手牌和各池资格分配筹码。</dd></div>
+      </dl>
+    </details>
+  </section>
+
+  <section id="size" aria-labelledby="size-title">
+    <div class="chapter"><span>04</span><h2 id="size-title">加到多少？什么时候会全下？</h2></div>
+    <div class="sizes">
+      <div>
+        <h3>翻牌前 · 按大盲或底池计算</h3>
+        <p>还没人加注时，AI 随机加到 2 或 3 个大盲，即 20 或 30。已经有人加注时，在本轮最高投入上，加上最小完整加注增量与当前底池的 ⅔ 中较大的一个。底池的 ⅔ 向下取整。</p>
+      </div>
+      <div>
+        <h3>翻牌后 · 先算跟注后的底池</h3>
+        <p>AI 从 35% 到不足 78% 之间随机取一个比例，乘以跟注后的底池，向下取整后加到本轮最高投入上。所有目标都会调整到允许的最小和最大金额之间。</p>
+        <p class="fine">例如当前底池 150，最高投入 50，AI 本轮尚未投入。跟 50 后底池为 200，若取 50%，就尝试加到 50 + 100 = 150。</p>
+      </div>
+      <div>
+        <h3>全下 · 可能是加注，也可能是跟注</h3>
+        <p>翻牌后决定进攻时，如果调整后的下注目标超过本轮可投总额的 <strong>80%</strong>，且未经扰动的模拟份额超过 <strong>71%</strong>，AI 会直接全下。</p>
+        <p class="fine">筹码不够跟足或加注目标已经触及上限，也会全下。这两种情况不需要满足上面的两个百分比。</p>
+      </div>
+    </div>
+    <aside class="note"><b>读牌谱时留意“加到”两个字。</b>目标金额是本轮累计投入。比如 AI 已经投了 10，加到 30 只需再付 20。本轮可投总额等于本轮已投加剩余筹码。如果没有对手能再回应加注，或短码全下尚未重新开放加注权，AI 也必须遵守牌桌限制。</aside>
+  </section>
+</main>
+<footer>
+  <p>德州扑克练习室 0.8.1 · 仅适用于单机练习。好友联机桌由真人参加。<br>
+    源码可查阅 <a href="../Assets/Holdem/Core/Opponent.cs">决策与模拟</a>、<a href="../Assets/Holdem/Core/Practice.cs">座位与随机数</a>、<a href="../Assets/Holdem/Core/Hand.cs">发牌与亮牌</a>、<a href="../Assets/Holdem/Core/TableView.cs">下注限制</a>。这些相对链接在项目目录中有效。</p>
+  <a href="#top">回到顶部 ↑</a>
+</footer>
+<script>
+// 示例用 Unity Mono 的 Random(9) 抽取对手牌，行动与扰动的 NextDouble 均固定返回 0.50。
+// 单挑河牌 112 次抽样得到 30 胜、0 平。该份额低于加注线，故只需比较跟注和弃牌。
+const byId = id => document.getElementById(id);
+const slider = byId('bet');
+const presets = document.querySelectorAll('[data-bet]');
+const equity = 30 / 112;
+const percent = fraction => (fraction * 100).toFixed(2) + '%';
+function showDecision(id, threshold, bet) {
+  const row = byId(id);
+  const fold = equity < threshold;
+  row.classList.toggle('fold', fold);
+  row.querySelector('.number').textContent = percent(threshold);
+  row.querySelector('.verdict').textContent = fold ? '弃牌' : '跟注 ' + bet;
+  // 图示范围 0～50%，竖线固定在模拟份额处。
+  row.querySelector('.track i').style.width = (threshold * 200) + '%';
+}
+function showBet() {
+  const bet = slider.valueAsNumber;
+  const pot = 100 + bet;
+  const afterCall = pot + bet;
+  const price = bet / afterCall;
+  const pressure = 0.085 * (bet + 1) / (500 + 1);
+  byId('amount').value = bet;
+  byId('on-table').textContent = bet;
+  byId('pot').textContent = pot;
+  byId('odds').textContent = '跟注后底池为 ' + afterCall + '，跟注成本占 ' + bet + ' ÷ ' + afterCall + ' = ' + percent(price) + '。';
+  showDecision('loose', price - 0.025 + pressure, bet);
+  showDecision('tight', price + 0.045 + pressure, bet);
+  presets.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.bet) === bet)));
+}
+presets.forEach(button => button.addEventListener('click', () => {
+  slider.value = button.dataset.bet;
+  showBet();
+}));
+slider.addEventListener('input', showBet);
+showBet();
+
+// 打印时包含全部计算过程，关闭打印窗口后恢复阅读状态。
+let collapsed = [];
+window.addEventListener('beforeprint', () => {
+  collapsed = Array.from(document.querySelectorAll('details:not([open])'));
+  collapsed.forEach(item => { item.open = true; });
+});
+window.addEventListener('afterprint', () => collapsed.forEach(item => { item.open = false; }));
+byId('print').addEventListener('click', () => window.print());
+</script>
+</body>
+</html>

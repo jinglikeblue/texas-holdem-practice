@@ -143,8 +143,14 @@ static class CoreChecks
 
     static void NetworkViews()
     {
+        Require(RoomProtocol.WebServerAddress(new Uri("http://192.168.1.20/play/index.html"))=="http://192.168.1.20:18788" &&
+            RoomProtocol.WebServerAddress(new Uri("http://127.0.0.1:18763/"))=="http://127.0.0.1:18763" &&
+            RoomProtocol.WebServerAddress(new Uri("https://room.example/play/"))=="https://room.example",
+            "PC, IIS and bundled WebGL use the expected room endpoint");
         Require(RoomProtocol.ParseAddress("192.168.1.20", out string ws, out _) &&
-            ws == "ws://192.168.1.20:8080/ws", "bare LAN address");
+            ws == "ws://192.168.1.20:18788/ws", "bare LAN address");
+        Require(RoomProtocol.ParseAddress("192.168.1.20:8080", out ws, out _) &&
+            ws == "ws://192.168.1.20:8080/ws", "explicit server port overrides the default");
         Require(RoomProtocol.ParseAddress("https://table.example:9443/#/room/126583", out ws, out string code) &&
             ws == "wss://table.example:9443/ws" && code == "126583", "secure invite parsing");
         Require(RoomProtocol.ParseAddress("wss://table.example/ws", out ws, out _) &&
@@ -156,7 +162,11 @@ static class CoreChecks
         foreach (var bad in new[]{"", "file:///bad", "ws://name:pw@host", "http://x/?pin=1234", "bad host", "https://h/#/room/abc"})
             Require(!RoomProtocol.ParseAddress(bad,out _,out _),"malformed room link");
 
-        for (int n = 2; n <= 6; n++)
+        Require(RoomProtocol.ValidPin("0023") && !RoomProtocol.ValidPin("12345") &&
+            !RoomProtocol.ValidPin("123") && !RoomProtocol.ValidPin("1a23"), "four numeric digits");
+        Require(RoomProtocol.ValidName("江南小雨") && RoomProtocol.ValidName("小A") &&
+            !RoomProtocol.ValidName("<tag>") && !RoomProtocol.ValidName("六个字的昵称"), "mixed Chinese and English names");
+        for (int n = RoomProtocol.MinSeats; n <= RoomProtocol.MaxSeats; n++)
         {
             int[] chips = Enumerable.Range(1,n).Select(i=>i*100).ToArray();
             var h = new Hand(chips, n-1, Cards.Shuffle(new Random(467+n)));
@@ -169,7 +179,10 @@ static class CoreChecks
                     Require(mine.Seats[0].Visible && mine.PlayerName(0)==reference.PlayerName(i) &&
                         mine.Button==(reference.Button+n-i)%n && mine.Big==(reference.Big+n-i)%n &&
                         mine.Small==(reference.Small+n-i)%n && mine.YourTurn==(reference.Actor==i), "relative seats");
-                    if (!h.Settled) Require(mine.Seats.Count(s=>s.Visible)==1,"no remote hole cards");
+                    if (!h.Settled && !mine.AllInRevealed)
+                        Require(mine.Seats.Count(s=>s.Visible)==1,"no remote hole cards during betting");
+                    if (mine.AllInRevealed)
+                        Require(mine.Actor==-1 && mine.Seats.All(s=>s.Visible), "everyone sees all live all-ins");
                     for (int j=0; j<n; j++)
                         Require(mine.Seats[j].Net==reference.Seats[(i+j)%n].Net && mine.StartingSeat(j)==(i+j)%n,
                             "relative balances and voices");
@@ -186,7 +199,44 @@ static class CoreChecks
                 }
             }
         }
-        Console.WriteLine("PASS LAN and cloud links, private seat rotation and side pots for 2-6 players");
+        Console.WriteLine("PASS LAN and cloud links, private seat rotation and side pots for 2-9 players");
+    }
+
+    static void VoluntaryExits()
+    {
+        var rng = new Random(4176);
+        var h = new Hand(new[] {100,100,100}, 0, Cards.Shuffle(rng));
+        var prior = h.ViewFor(0);
+        Require(h.FoldForExit(1) && h.Actor == 0 && !h.FoldForExit(1), "immediate off-turn fold");
+        var now = h.ViewFor(0);
+        var cue = HandCue.From(prior,now);
+        Require(cue.Speaker==1 && cue.Voice==Announcement.Fold && now.Seats[1].Paid==5 &&
+                now.Seats[1].Folded && !now.Seats[1].Visible && !prior.Seats[1].Folded, "correct seat, no leaked cards");
+        Require(h.FoldForExit(2) && !h.FoldForExit(0) && h.Advance() && h.Settled, "last survivor");
+        Require(h.ViewFor(0).Seats[0].Award==15 && !h.FoldForExit(0), "unpaid winner receives abandoned blinds");
+        h = new Hand(new[] {40,100,100},0,Cards.Shuffle(rng));
+        Play(h,0,Move.Raise,40); Play(h,1,Move.Raise,100); Play(h,2,Move.Call);
+        Require(h.Advance() && h.ViewFor(0).AllInRevealed,"all-in before exit");
+        Require(h.FoldForExit(2) && h.FoldForExit(1) && h.Advance() && h.Settled,"forfeit after cards opened");
+        Require(h.ViewFor(0).Seats[0].Chips==240,"abandoned side pot has a winner");
+        for(int n=2;n<=9;n++)
+        for(int run=0;run<100;run++)
+        {
+            var stacks=Enumerable.Range(0,n).Select(i=>rng.Next(1,250)).ToArray();
+            h=new Hand(stacks,rng.Next(n),Cards.Shuffle(rng));
+            for(int step=0;!h.Settled;step++)
+            {
+                Require(step<200,"exit sequence stalled");
+                if (rng.Next(3)==0 && h.FoldForExit(rng.Next(n))) continue;
+                if (h.Actor<0) { Require(h.Advance(),"advance after exit"); continue; }
+                var view=h.ViewFor(h.Actor);
+                Play(h,h.Actor,view.CallCost>0?Move.Call:Move.Check);
+            }
+            var result=h.ViewFor(0);
+            Require(result.Seats.Sum(s=>s.Chips)==stacks.Sum() &&
+                result.Seats.Where(s=>s.Folded).All(s=>s.Award==0),"exits conserve pot and folded shares");
+        }
+        Console.WriteLine("PASS off-turn departure, folded blinds, abandoned side pots and 800 exit sequences");
     }
 
     static void RaisePresets()
@@ -214,6 +264,92 @@ static class CoreChecks
         v.CanRaise = false;
         Require(!v.TryRaiseMultiple(2, out _), "closed betting cannot be reopened by shortcut");
         Console.WriteLine("PASS 2x / 3x total, big blind fallback, exact and short stacks");
+    }
+
+    static void Applause()
+    {
+        // Ending stack includes both payouts and uncalled bets returned to this seat.
+        var v = new TableView { Settled = true, Seats = new Seat[2] };
+        v.Seats[0] = new Seat { Paid = 10, Award = 20, Chips = 20 };
+        Require(HandCue.Victory(v) == WinSound.Applause, "short-stack all-in win");
+        Require(HandCue.Victory(v, replay:true) == WinSound.Win, "no applause in replay");
+        v.Seats[0] = new Seat { Paid = 1000, Award = 20, Refund = 990, Chips = 1010 };
+        Require(HandCue.Victory(v) == WinSound.Applause, "uncalled part of a profitable all-in");
+        v.Seats[0] = new Seat { Paid = 600, Award = 899, Chips = 1299 };
+        Require(HandCue.Victory(v) == WinSound.Win, "gross pot is not net profit");
+        v.Seats[0].Award++; v.Seats[0].Chips++;
+        Require(HandCue.Victory(v) == WinSound.Applause, "30 big blinds is inclusive");
+        v.Seats[0] = new Seat { Paid = 600, Award = 500, Refund = 100, Chips = 600 };
+        Require(HandCue.Victory(v) == WinSound.None, "break-even split");
+        v.Seats[0] = new Seat { Paid = 600, Award = 500, Chips = 500 };
+        Require(HandCue.Victory(v) == WinSound.None, "net loss despite side-pot award");
+        v.Seats[0] = new Seat { Paid = 600, Refund = 600, Chips = 600 };
+        Require(HandCue.Victory(v) == WinSound.None, "refund only");
+        v.Seats[1] = new Seat { Paid = 500, Award = 1000, Chips = 1000 };
+        Require(HandCue.Victory(v) == WinSound.None, "another player wins");
+        v.Seats[0] = v.Seats[1];
+        Require(HandCue.Victory(v) == WinSound.Applause, "both conditions trigger one sound");
+        v.Settled = false;
+        Require(HandCue.Victory(v) == WinSound.None, "no celebration before payout");
+        Console.WriteLine("PASS applause for profitable all-ins or 30BB net, no refunds, losses, observers or replay");
+    }
+
+    static void AllInReveal()
+    {
+        // The blind positions are fixed, so the same test covers preflop, flop and turn shoves.
+        for (int street=0; street<3; street++)
+        {
+            var h = new Hand(new[] {200,100}, 0, Enumerable.Range(0,52).ToArray());
+            for (int i=0; i<street; i++)
+            {
+                while (h.Actor>=0) Play(h,h.Actor,h.ViewFor(h.Actor).CallCost>0?Move.Call:Move.Check);
+                Require(h.Advance() && !h.ViewFor(0).AllInRevealed,"normal street stays private");
+            }
+            if (street==0) Play(h,0,Move.Call);
+            Play(h,1,street==0?Move.Raise:Move.Bet,street==0?100:90);
+            Require(!h.Advance() && !h.ViewFor(0).Seats[1].Visible, "covering player still has a choice");
+            Play(h,0,Move.Call);
+            var paid=h.ViewFor(0);
+            Require(paid.CollectBets && !paid.Seats[1].Visible && h.Advance(),"sweep with hole cards covered");
+            var revealed=h.ViewFor(0);
+            Require(revealed.AllInRevealed && !revealed.Settled && revealed.Seats.All(s=>s.Visible) &&
+                    !revealed.CollectBets && revealed.Board.SequenceEqual(paid.Board) &&
+                    !paid.Seats[1].Visible && revealed.Pot==200 && revealed.Seats[0].Chips==100,
+                    "standalone reveal with no new board card or payment");
+            Require(HandCue.From(paid,revealed).Reveal && !HandCue.From(paid,revealed).Deal &&
+                    !revealed.TryGetWinner(0,out _), "one reveal cue without early outcome");
+            while(!h.Settled)
+            {
+                var prior=h.ViewFor(0);
+                Require(h.Advance(),"complete after reveal");
+                var next=h.ViewFor(0);
+                Require(next.AllInRevealed && next.Seats.All(s=>s.Visible) && next.Actor==-1 &&
+                        !HandCue.From(prior,next).Reveal && !next.NeedsShowdownFlip &&
+                        (next.Settled || next.Board.Length>prior.Board.Length),"no repeated reveal or decisions");
+            }
+            Require(h.ViewFor(0).Board.SequenceEqual(new[]{5,6,7,9,11}),"reveal never burns a card");
+        }
+        var rng=new Random(281);
+        var side=new Hand(new[]{40,200,200},0,Cards.Shuffle(rng));
+        Play(side,0,Move.Raise,40); Play(side,1,Move.Call); Play(side,2,Move.Call);
+        Require(side.Advance() && side.Actor==1 && side.ViewFor(1).Seats.Count(s=>s.Visible)==1,
+                "two deep stacks can bet into a side pot");
+        Play(side,1,Move.Bet,160);
+        Require(!side.Advance() && !side.ViewFor(2).Seats[0].Visible,"no leak while facing side-pot shove");
+        Play(side,2,Move.Call);
+        Require(side.Advance() && side.ViewFor(0).Board.Length==3 && side.ViewFor(0).Seats.All(s=>s.Visible),
+                "show all side-pot contestants together");
+        while (!side.Settled) Require(side.Advance(),"side-pot runout");
+        Require(side.ViewFor(0).Pots.Length==2 && side.ViewFor(0).Seats.Sum(s=>s.Chips)==440,"side-pot settlement");
+
+        var blinds=new Hand(new[]{5,10},0,Cards.Shuffle(rng));
+        Require(blinds.Actor<0 && blinds.Advance() && blinds.ViewFor(0).AllInRevealed &&
+                blinds.ViewFor(0).Board.Length==0, "short blinds show before flop");
+        var walk=new Hand(new[]{100,100},0,Cards.Shuffle(rng));
+        Play(walk,0,Move.Raise,100); Play(walk,1,Move.Fold);
+        Require(walk.Advance() && walk.Settled && !walk.ViewFor(1).Seats[0].Visible &&
+                !walk.ViewFor(1).AllInRevealed, "uncontested all-in stays private");
+        Console.WriteLine("PASS all-in exposure before flop/turn/river, covering call, side pots, blinds and uncontested privacy");
     }
 
     static void Rules()
@@ -422,6 +558,13 @@ static class CoreChecks
         // All-in runouts collect just once. Turn and river each expose one more card,
         // then the payout owns its sound without repeating the previous move.
         Require(now.CollectBets && now.Board.Length == 3, "collect the final all-in before the turn");
+        Require(h.Advance(), "all-in reveal");
+        v = h.ViewFor(0);
+        cue = HandCue.From(now, v);
+        Require(cue.Reveal && !cue.Deal && cue.Voice == Announcement.None && cue.Chips == ChipSound.None &&
+                v.Board.Length == 3 && !v.CollectBets && v.Seats[1].Visible && !v.Seats[2].Visible,
+                "turn remaining hands face up before dealing");
+        now = v;
         for (int count = 4; count <= 5; count++)
         {
             Require(h.Advance(), "run out");
@@ -431,7 +574,7 @@ static class CoreChecks
                 "isolated single-card reveal");
             Require(!v.CollectBets && v.Board.Length == count && now.Board.SequenceEqual(v.Board.Take(count - 1)),
                 "old board stays in place and no repeat sweep");
-            Require(!v.Seats[1].Visible && !v.Seats[2].Visible, "no premature opponent reveal");
+            Require(v.Seats[1].Visible && !v.Seats[2].Visible && !cue.Reveal, "keep live hands face up, folds hidden");
             now = v;
         }
         Require(h.Advance() && h.Settled, "single settlement after runout");
@@ -560,7 +703,10 @@ static class CoreChecks
         Pots();
         WinnerHighlights();
         NetworkViews();
+        VoluntaryExits();
+        Applause();
         RaisePresets();
+        AllInReveal();
         Rules();
         DesignHand(Move.Fold);
         DesignHand(Move.Call);

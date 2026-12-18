@@ -29,11 +29,13 @@ namespace Holdem
                 case Window.Ranks: RulesPanel(); break;
                 case Window.History: HistoryPanel(); break;
                 case Window.Keypad: NumberPad(); break;
-                case Window.RoomEntry: EntryPanel(); break;
                 case Window.Invite: InvitePanel(); break;
+                case Window.RoomPin: JoinPinPanel(); break;
                 case Window.RoomLeave:
-                    Confirm("离开房间", OnlineTable ? "离开后本手由服务器自动过牌或弃牌。\n全下的筹码仍参与结算。" : "确定离开当前房间？",
-                        "离开房间", LeaveRoom, Close, true);
+                    bool folding = OnlineTable && !View.Settled && !View.Seats[0].Folded;
+                    Confirm(quitAfterLeave ? "离开房间并退出游戏" : "离开房间", retrying ? "正在重连。离开后将按掉线规则处理。" : folding ?
+                        "离开会立即弃牌，放弃本手争池资格。\n已投入的筹码留在底池。" : "确定离开当前房间？",
+                        folding && !retrying ? "弃牌并离开" : "确认离开", LeaveRoom, Close, true);
                     break;
                 case Window.Credits: CreditsPanel(); break;
                 case Window.Erase:
@@ -202,9 +204,12 @@ namespace Holdem
             string[] guide = {
                 "盲注 5 / 10，每人两张底牌。D 是庄家，庄家左侧依次是小盲和大盲。",
                 "每手结算后按余额继续，筹码用完即出局。剩两人时庄家下小盲。你出局或赢下整桌后，可以手动再开一桌。",
+                "联机默认开启防窥，鼠标悬停或手指长按自己的圆形座位、牌背即可看牌，移开或松手后收起。可在牌桌顶部切换防窥。",
+                "弃牌后底牌用灰蓝色显示。防窥开启时悬停或长按自己的座位查看，单机或关闭防窥时点击座位查看，再点收起。",
                 "派彩后保留桌面 5 秒，期间不能操作。轮到你行动时只记录用时，没有时限。",
                 "翻牌前由大盲左侧先行动。翻牌、转牌、河牌分别发 3、1、1 张公共牌，从庄家左侧开始行动。",
                 "无人下注可过牌，有差额可跟注或弃牌。加注到指本轮累计金额。全下后只争夺有资格的底池。",
+                "全下后如果无人能继续下注，先归池，再亮出仍在争池者的底牌，最后依次发完公共牌。弃牌者不亮牌。",
                 "点 2×、3× 或按数字键 2、3，按本轮最高下注额的相应倍数预填总额。无人下注时以大盲为基准。确认后才出手。",
                 "摊牌后金边标出赢家的最佳五张。每个亮牌座位旁都显示牌型及本手净额，绿色为赢，红色为亏，白色为持平。",
                 "从底牌与公共牌中任选最强五张。牌型相同再比点数，花色不分高低。完全相同则平分。",

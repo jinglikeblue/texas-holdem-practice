@@ -2,6 +2,7 @@ namespace Holdem
 {
     public enum Announcement { None, Call, Raise, Bet, Check, Fold, Shove }
     public enum ChipSound { None, Blinds, Small, Stack, Push, Sweep, Return }
+    public enum WinSound { None, Win, Applause }
 
     // A cue describes a committed transition. Opening an amount panel or repainting cannot spend chips.
     public readonly struct HandCue
@@ -9,15 +10,31 @@ namespace Holdem
         public readonly int Speaker, VoiceSlot;
         public readonly Announcement Voice;
         public readonly ChipSound Chips;
-        public readonly bool Deal;
+        public const int RevealMs = 320;
+        public readonly bool Deal, Reveal;
 
-        public HandCue(int speaker, Announcement voice, ChipSound chips, bool deal = false, int voiceSlot = -1)
+        public HandCue(int speaker, Announcement voice, ChipSound chips, bool deal = false, int voiceSlot = -1, bool reveal = false)
         {
             Speaker = speaker;
             VoiceSlot = voiceSlot < 0 ? speaker : voiceSlot;
             Voice = voice;
             Chips = chips;
             Deal = deal;
+            Reveal = reveal;
+        }
+
+        public const int LargeWinBlinds = 30;
+
+        // Seat zero is always the local player. Subtract awards and refunds to recover
+        // their stack just before payout, even if the final bet was on an earlier street.
+        public static WinSound Victory(TableView result, bool replay = false)
+        {
+            if (!result.Settled) return WinSound.None;
+            var me = result.Seats[0];
+            if (me.Folded || me.Award <= 0 || me.Net <= 0) return WinSound.None;
+            bool allIn = me.Paid > 0 && me.Chips - me.Award - me.Refund == 0;
+            return !replay && (allIn || me.Net >= LargeWinBlinds * Hand.BigBlind)
+                ? WinSound.Applause : WinSound.Win;
         }
 
         public static HandCue From(TableView before, TableView after)
@@ -27,6 +44,12 @@ namespace Holdem
                 return new HandCue(-1, Announcement.None, ChipSound.Blinds, true);
             // Receipts are sounded on arrival, not on the first frame of settlement.
             if (after.Settled) return default;
+            if (after.AllInRevealed && !before.AllInRevealed)
+                return new HandCue(-1, Announcement.None, ChipSound.None, reveal:true);
+            // An explicit departure can come from a different seat than the actor.
+            for (int i = 0; i < after.Seats.Length; i++)
+                if (after.Seats[i].Folded && !before.Seats[i].Folded)
+                    return new HandCue(i, Announcement.Fold, ChipSound.None, voiceSlot:before.StartingSeat(i));
             if (before.Actor < 0)
                 return new HandCue(-1, Announcement.None, ChipSound.None, before.Board.Length < after.Board.Length);
 
@@ -45,7 +68,6 @@ namespace Holdem
                 case Move.Raise: line = Announcement.Raise; break;
                 case Move.Bet: line = Announcement.Bet; break;
                 case Move.Check: line = Announcement.Check; break;
-                case Move.Fold: line = Announcement.Fold; break;
                 default: line = Announcement.None; break;
             }
             return new HandCue(actor, line, chips, voiceSlot:before.StartingSeat(actor));

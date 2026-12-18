@@ -89,6 +89,7 @@ namespace Holdem
         readonly bool quick;
         float elapsed;
         bool released, landed;
+        bool coverPocket;
         int lastPitch = -1;
         TableSpots spots;
         Paper[] paper;
@@ -97,6 +98,7 @@ namespace Holdem
         readonly VisualElement[] blindTags;
 
         public bool IsDeal => cue.Deal;
+        public bool RevealsHands => cue.Reveal;
         public float Duration => duration;
         public bool Opening => IsDeal && first == -1;
         public int Bettor => cue.Deal || cue.Chips == ChipSound.None ? -1 : cue.Speaker;
@@ -106,7 +108,8 @@ namespace Holdem
 
         public static TableMotion Create(TableView after, HandCue transition, int pace, bool quick)
         {
-            if (transition.Deal || (!quick && (transition.Chips != ChipSound.None || transition.Voice == Announcement.Fold)))
+            if (transition.Deal || transition.Reveal ||
+                (!quick && (transition.Chips != ChipSound.None || transition.Voice == Announcement.Fold)))
                 return new TableMotion(after, transition, pace, quick);
             return null;
         }
@@ -118,7 +121,12 @@ namespace Holdem
             quick = skip;
             first = after.Board.Length == 0 ? -1 : after.Board.Length == 3 ? 0 : after.Board.Length - 1;
             float speed = skip ? .48f : pace == 0 ? 1.20f : pace == 2 ? .73f : 1f;
-            if (Opening)
+            if (RevealsHands)
+            {
+                paper = new Paper[view.Seats.Length * 2];
+                duration = HandCue.RevealMs * .001f * speed;
+            }
+            else if (Opening)
             {
                 duration = (.57f + view.Seats.Length * .045f) * speed;
                 blindTags = new VisualElement[2];
@@ -133,9 +141,21 @@ namespace Holdem
             else if (Bettor == index) balanceTag = label;
         }
 
-        public void Attach(VisualElement table, TableSpots layout)
+        // Only the opponent faces drawn by SeatDisc participate. The local pair stays put.
+        public void BindReveal(VisualElement table, int slot, CardSpot face, int value)
+        {
+            paper[slot] = new Paper(table, face, value);
+        }
+
+        public void Attach(VisualElement table, TableSpots layout, bool hidePocket)
         {
             spots = layout;
+            coverPocket = hidePocket;
+            if (RevealsHands)
+            {
+                Render(Progress);
+                return;
+            }
             if (Opening)
             {
                 // Post the two blinds during the first lap without delaying the deal.
@@ -148,7 +168,7 @@ namespace Holdem
                 {
                     int i = (view.Button + 1 + k) % n;
                     int lap = k / n;
-                    int value = i == 0 ? (lap == 0 ? view.Seats[0].First : view.Seats[0].Second) : Cards.Hidden;
+                    int value = i == 0 && !coverPocket ? (lap == 0 ? view.Seats[0].First : view.Seats[0].Second) : Cards.Hidden;
                     paper[k] = new Paper(table, spots.Holes[2 * i + lap], value);
                 }
             }
@@ -164,7 +184,7 @@ namespace Holdem
                 for (int k = 0; k < 2; k++)
                 {
                     var previous = spots.Holes[2 * Folding + k];
-                    int value = k == 0 ? view.Seats[Folding].First : view.Seats[Folding].Second;
+                    int value = coverPocket ? Cards.Hidden : k == 0 ? view.Seats[Folding].First : view.Seats[Folding].Second;
                     paper[k] = new Paper(table, previous, value);
                 }
             }
@@ -199,7 +219,8 @@ namespace Holdem
             if (!released && t >= (Opening ? .77f : .08f))
             {
                 released = true;
-                if (IsDeal) audio.TurnCard(quick);
+                if (RevealsHands) audio.Showdown();
+                else if (IsDeal) audio.TurnCard(quick);
             }
             if (!landed && t >= (IsDeal ? .51f : .58f))
             {
@@ -217,10 +238,25 @@ namespace Holdem
         void Render(float t)
         {
             if (spots == null) return;
-            if (Opening) Pitch(t);
+            if (RevealsHands) TurnHands(t);
+            else if (Opening) Pitch(t);
             else if (IsDeal) Uncover(t);
             else if (Folding >= 0) Muck(t);
             else Push(t);
+        }
+
+        void TurnHands(float t)
+        {
+            float u = Ease(t);
+            for (int slot = 2; slot < paper.Length; slot++)
+            {
+                var card = paper[slot];
+                if (card == null) continue;
+                var back = spots.Holes[slot];
+                var face = card.Spot;
+                card.Pose(Vector2.Lerp(back.Center, face.Center, u), Mathf.Lerp(back.Angle, face.Angle, u),
+                    u, Mathf.Sin(u * Mathf.PI) * .7f, Mathf.Lerp(back.Width / face.Width, 1, u));
+            }
         }
 
         void Pitch(float t)
@@ -244,7 +280,7 @@ namespace Holdem
                 float lift = Mathf.Sin(u * Mathf.PI);
                 Vector2 p = Vector2.Lerp(spot.Center, spots.Deck, flight);
                 p.x += lift * spot.Width * .36f;
-                bool player = (view.Button + 1 + k) % view.Seats.Length == 0;
+                bool player = !coverPocket && (view.Button + 1 + k) % view.Seats.Length == 0;
                 c.Pose(p, spot.Angle - 18 * flight, player ? flip : 0,
                     lift, Mathf.Lerp(Mathf.Clamp(23 / spot.Width, .4f, 1.35f), 1, u), Mathf.Clamp01(u * 7));
             }
@@ -280,7 +316,7 @@ namespace Holdem
                 var c = paper[i];
                 float u = Ease(Mathf.Clamp01((t - i * .04f) / .96f));
                 Vector2 p = Vector2.Lerp(c.Spot.Center, spots.Deck, u * .63f);
-                c.Pose(p, c.Spot.Angle - 20 * u, Folding == 0 ? Mathf.Clamp01(1 - u * 3) : 0,
+                c.Pose(p, c.Spot.Angle - 20 * u, Folding == 0 && !coverPocket ? Mathf.Clamp01(1 - u * 3) : 0,
                     .24f, 1 - .48f * u, 1 - Mathf.SmoothStep(0, 1, u));
             }
         }

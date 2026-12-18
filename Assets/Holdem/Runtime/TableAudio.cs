@@ -77,7 +77,7 @@ namespace Holdem
         public void Place(ChipSound chips) => Fx(chips.ToString(), chips == ChipSound.Push ? .53f : .47f);
         public void Gather() => Fx("Gather", .46f);
 
-        public void Receipt(bool refund, bool personalWin)
+        public void Receipt(bool refund, WinSound victory)
         {
             // Closely spaced split-pot awards share a clatter instead of summing nine loud clips.
             float now = Time.unscaledTime;
@@ -86,7 +86,8 @@ namespace Holdem
                 Fx(refund ? "Return" : "Sweep", .53f);
                 lastReceipt = now;
             }
-            if (personalWin) Fx("Win", .105f);
+            if (victory == WinSound.Applause) Fx("Applause", .44f);
+            else if (victory == WinSound.Win) Fx("Win", .105f);
         }
 
         public void Preview(bool allIn)

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Holdem.FlatUI;
@@ -10,7 +11,7 @@ namespace Holdem
     public sealed partial class PracticeGame : MonoBehaviour
     {
         enum Window { None, Pause, Leave, Actions, Ranks, History, Erase, ReviewDetails, Audio, AllIn, Keypad, Credits,
-            RoomEntry, Invite, RoomLeave }
+            Invite, RoomLeave, RoomPin }
 
         UIDocument document;
         PanelSettings runtimePanel;
@@ -62,9 +63,44 @@ namespace Holdem
             (!OnlineTable || CanSendMove);
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-        [System.Runtime.InteropServices.DllImport("__Internal")]
+        [DllImport("__Internal")]
         static extern float HoldemPixelRatio();
 #endif
+
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr FindWindowEx(IntPtr parent, IntPtr previous, string className, string title);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern bool SetWindowText(IntPtr window, string text);
+
+        // Set only our own player window, even if another copy has focus. Renaming
+        // the Unity product instead would change the path of existing hand histories.
+        static void UpdateWindowTitle()
+        {
+            if (Application.isBatchMode) return;
+            using (var process = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                var window = IntPtr.Zero;
+                while ((window = FindWindowEx(IntPtr.Zero, window, "UnityWndClass", null)) != IntPtr.Zero)
+                {
+                    GetWindowThreadProcessId(window, out uint id);
+                    if (id != process.Id) continue;
+                    SetWindowText(window, Application.productName + " v" + Application.version);
+                    break;
+                }
+            }
+        }
+#endif
+
+        void OnApplicationFocus(bool focused)
+        {
+            if (!focused) EndPeek();
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            else UpdateWindowTitle();
+#endif
+        }
 
         void Start()
         {
@@ -82,6 +118,10 @@ namespace Holdem
             storage = new PracticeStorage();
             audioCues = new TableAudio(GetComponent<AudioSource>(), Options);
             InitOnline();
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            UpdateWindowTitle();
+            if (!Application.isBatchMode) Application.wantsToQuit += ConfirmWindowQuit;
+#endif
             Layout();
             Draw();
             if (storage.Temporary) Notify("存储受限，牌谱可能只在本次有效");
@@ -89,7 +129,13 @@ namespace Holdem
 
         void OnDestroy()
         {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            Application.wantsToQuit -= ConfirmWindowQuit;
+#endif
+            onlinePage = false;
+            directoryWire?.Close(false);
             DisconnectRoom(false);
+            SyncBrowserFields();
             audioCues?.Release();
             if (runtimePanel != null) Destroy(runtimePanel);
         }
@@ -105,6 +151,7 @@ namespace Holdem
 
         void Layout()
         {
+            EndPeek();
             lastW = Screen.width;
             lastH = Screen.height;
             safeArea = Screen.safeArea;
@@ -128,8 +175,13 @@ namespace Holdem
         void Update()
         {
             if (lastW != Screen.width || lastH != Screen.height || safeArea != Screen.safeArea) Layout();
-            if (onlinePage) PumpRoom();
-            if (!DealLocked && !webEditing && Input.GetKeyDown(KeyCode.Escape)) BackAction();
+            if (onlinePage)
+            {
+                if (BrowsingRooms) PumpDirectory();
+                else PumpRoom();
+            }
+            UpdatePocketInput();
+            if ((!DealLocked || OnlineTable) && Input.GetKeyDown(KeyCode.Escape)) BackAction();
             else if (Application.isFocused && modal == Window.None && CanActNow &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
@@ -251,6 +303,8 @@ namespace Holdem
         void Draw()
         {
             dirty = false;
+            directoryRoot = null;
+            if (View == null) { pocketRecord = null; peekFolded = false; }
             root.Clear();
             elapsedLabel = dealLabel = null;
             lastClockValue = lastDealValue = -1;
@@ -258,6 +312,8 @@ namespace Holdem
             if (onlinePage && View == null) OnlineScreen();
             else if (View == null) Menu();
             else Table(View);
+            SyncBrowserFields();
+            if (JoinRequestVisible) AdmissionBanner();
             if (modal != Window.None) Overlay();
             if (noticeLife > 0) DrawToast();
         }
@@ -279,7 +335,8 @@ namespace Holdem
 
         void Open(Window next)
         {
-            if (DealLocked && next != Window.None) return;
+            if (DealLocked && next != Window.None && !(OnlineTable && next == Window.RoomLeave)) return;
+            if (next != Window.None) EndPeek();
             clock.Sample(Time.realtimeSinceStartupAsDouble, Timing);
             if (next == Window.Pause || next == Window.History || modal == Window.Audio) audioCues.Stop();
             modal = next;
@@ -287,14 +344,19 @@ namespace Holdem
             dirty = true;
         }
 
-        void Close() => Open(Window.None);
+        void Close()
+        {
+            if (modal == Window.RoomLeave) quitAfterLeave = false;
+            Open(Window.None);
+        }
 
         void BackAction()
         {
-            if (DealLocked) return;
+            if (DealLocked && !OnlineTable) return;
             if (onlinePage)
             {
-                if (modal != Window.None) Close();
+                if (modal == Window.RoomPin) CancelPin();
+                else if (modal != Window.None) Close();
                 else if (showRaise) { showRaise = false; dirty = true; }
                 else ExitOnline();
                 return;
@@ -356,7 +418,8 @@ namespace Holdem
                 // Wagers travel during the previous player's announcement, not as an extra wait.
                 float delay = cue.Deal ? pace * .54f : Mathf.Max(spoken + .025f, pace);
                 if (liveMotion != null && !cue.Deal) delay -= liveMotion.Duration;
-                untilNext = skipping ? .085f : Mathf.Max(.025f, delay);
+                // Even on fast tables, leave the exposed cards visible before the next street.
+                untilNext = skipping ? .085f : Mathf.Max(cue.Reveal ? .24f : .025f, delay);
             }
             clock.Reset(Time.realtimeSinceStartupAsDouble);
             dirty = true;

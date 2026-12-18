@@ -41,21 +41,38 @@
 .holdem .selected:hover { background-color: #317260; }
 .holdem Button:disabled { opacity: 0.45; }
 /* A native desktop input shares the table palette. The web client uses a DOM input. */
-.holdem #room-input {
+.holdem .room-input {
     margin: 0;
     -unity-font-definition: url("PracticeSans.ttf");
 }
-.holdem #room-input .unity-base-field__input {
+.holdem .room-input .unity-base-field__input {
+    margin: 0;
     background-image: none;
-    background-color: #0c2724;
+    background-color: #194239;
     color: #fffdf5;
-    border-color: #6edbaa;
+    border-width: 1px;
+    border-color: #487165;
     border-radius: 9px;
     padding: 8px 12px;
     --unity-cursor-color: #fffdf5;
     --unity-selection-color: rgba(86, 194, 152, .42);
 }
-.holdem #room-input TextElement { color: #fffdf5; }
+.holdem .room-input TextElement, .holdem .room-input .unity-base-popup-field__text {
+    color: #fffdf5;
+    -unity-font-definition: url("PracticeSans.ttf");
+    -unity-text-align: middle-left;
+}
+.holdem .room-input .unity-base-field__input:focus { border-color: #8cdbc2; }
+.holdem .room-input .unity-base-popup-field__arrow { -unity-background-image-tint-color: #f2d292; }
+/* The runtime dropdown is placed on the root of the panel outside the game canvas. */
+.unity-base-dropdown__container-outer { background-color: #143830; border-color: #6c988b; }
+.unity-base-dropdown__item { min-height: 34px; }
+.unity-base-dropdown__item:hover { background-color: #27594d; }
+.unity-base-dropdown__item Label {
+    -unity-font-definition: url("PracticeSans.ttf");
+    font-size: 16px;
+    color: #fffdf5;
+}
 .holdem .line { background-color: #305148; }
 .holdem #amount .unity-base-slider__tracker {
     background-color: #45685f;

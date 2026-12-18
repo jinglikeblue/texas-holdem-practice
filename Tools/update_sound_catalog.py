@@ -9,9 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 AUDIO = ROOT / "Assets/Holdem/Resources/Audio"
 PAGE = ROOT / "Documents/德州扑克音效清单.html"
+PREVIEWS = PAGE.parent / "Audio"
 
 # Match TableAudio's resource keys. A shared clip gets one row even if several actions use it.
 TABLE = [
+    ("Applause", "提示", "获胜掌声", "你全下后净赢，或单手净赢至少 30 个大盲（300 筹码），派彩到账时播放一次"),
     ("Blinds", "筹码", "下盲注", "每手开始时投入小盲注和大盲注"),
     ("PitchA", "纸牌", "发底牌 A", "发底牌的第一声，随后与 B 交替"),
     ("PitchB", "纸牌", "发底牌 B", "发底牌的第二声，随后与 A 交替"),
@@ -27,7 +29,7 @@ TABLE = [
     ("Deal", "纸牌", "摊开公共牌", "翻牌圈的三张公共牌向右摊开"),
     ("Sweep", "筹码", "派彩到账", "底池筹码到达赢家座位"),
     ("Return", "筹码", "退回筹码", "退回无人跟注的部分"),
-    ("Win", "提示", "净赢提示", "本手有净盈利时，派彩到账响起两声"),
+    ("Win", "提示", "净赢提示", "普通净赢时响起两声，触发掌声时不叠加"),
     ("Clear", "纸牌", "收牌", "结算后收起桌上的牌"),
     ("Refill", "筹码", "补充筹码（已停用）", "仅保留试听样本，单机练习不再自动补码"),
 ]
@@ -46,8 +48,7 @@ def entries():
             yield f"{voice}/{action}", category, line, f"{seats}报出「{line}」"
 
 
-def encode(key, category, name, scene):
-    path = AUDIO / (key + ".wav")
+def encode(path, key, category, name, scene):
     with wave.open(str(path), "rb") as wav:
         if wav.getsampwidth() != 2:
             raise ValueError(f"{key}: expected 16-bit PCM")
@@ -70,14 +71,23 @@ def encode(key, category, name, scene):
 def main():
     rows = list(entries())
     keys = {row[0] for row in rows}
-    files = {p.relative_to(AUDIO).with_suffix("").as_posix() for p in AUDIO.rglob("*.wav")}
-    if len(rows) != len(keys) or keys != files:
-        raise ValueError(f"Check duplicate keys, missing WAVs {keys - files} or unlisted WAVs {files - keys}")
+    files = {}
+    for root in (AUDIO, PREVIEWS):
+        for path in root.rglob("*.wav"):
+            key = path.relative_to(root).with_suffix("").as_posix()
+            if key in files:
+                # Retain the original audition copy, but embed the runtime clip only once.
+                if key == "Table/Applause" and path.read_bytes() == files[key].read_bytes():
+                    continue
+                raise ValueError(f"Duplicate audio key {key} in {root} and {files[key]}")
+            files[key] = path
+    if len(rows) != len(keys) or keys != files.keys():
+        raise ValueError(f"Check duplicate keys, missing WAVs {keys - files.keys()} or unlisted WAVs {files.keys() - keys}")
     page = PAGE.read_text(encoding="utf-8")
     marker = '<script id="clips" type="application/json">'
     start = page.index(marker) + len(marker)
     end = page.index("</script>", start)
-    data = ",\n".join(json.dumps(encode(*row), ensure_ascii=False) for row in rows)
+    data = ",\n".join(json.dumps(encode(files[row[0]], *row), ensure_ascii=False) for row in rows)
     PAGE.write_bytes((page[:start] + "\n[\n" + data + "\n]\n" + page[end:]).encode("utf-8"))
     print(f"Updated sound catalog with {len(rows)} clips.")
 

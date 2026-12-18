@@ -13,6 +13,8 @@ source = Path(sys.argv[1] if len(sys.argv) > 1 else "C:/Windows/Fonts/NotoSansSC
 font = TTFont(source)
 assert font["name"].getDebugName(1) == "Noto Sans SC"
 chars = set("".join(chr(c) for c in range(32, 127)) + "，。！：？…·—–−×÷（）　、％～→←✓♠♥♣♦")
+# Player names are entered at runtime. Keep the full basic Han range accepted by RoomProtocol.
+chars.update(chr(c) for c in range(0x4e00, 0x9ff0))
 # Room errors are rendered by the Unity client too. Exclude generated server files.
 for filename in [*root.rglob("*.cs"), *(root.parents[1] / "Server").glob("*.cs")]:
     chars.update(c for c in filename.read_text(encoding="utf-8") if ord(c) > 127 and c != "\ufeff")

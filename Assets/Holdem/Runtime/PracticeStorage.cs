@@ -15,6 +15,8 @@ namespace Holdem
         public int Pace = 1;
         public bool Hints = true;
         public bool Sound = true;
+        // Opt in to always showing private online cards. Older profiles default to covered.
+        public bool ShowOnlineCards;
         public int VoiceLevel = 85;
         public int EffectLevel = 72;
     }
@@ -154,10 +156,18 @@ namespace Holdem
                     view.Board.Length > 5 || view.Actor >= count || view.Button < 0 || view.Button >= count) return false;
                 ulong used = 0;
                 foreach (int card in view.Board) if (!Unique(ref used, card)) return false;
+                // A player may leave after all-in exposure. That can end a hand
+                // before the river, but never permits a reveal while bets are live.
+                if (view.AllInRevealed)
+                {
+                    if (!log.Last.AllInRevealed || view.Actor != -1 || view.CollectBets) return false;
+                    if (!view.Settled && !TableView.BettingLocked(view.Seats) &&
+                        Array.FindAll(view.Seats, s => !s.Folded).Length != 1) return false;
+                }
                 for (int i = 0; i < count; i++)
                 {
                     var seat = view.Seats[i];
-                    bool reveal = i == 0 || (view.Settled && view.Showdown && !seat.Folded);
+                    bool reveal = i == 0 || (!seat.Folded && (view.AllInRevealed || (view.Settled && view.Showdown)));
                     if (reveal && (!Unique(ref used, seat.First) || !Unique(ref used, seat.Second))) return false;
                     if (!reveal && (seat.First != Cards.Hidden || seat.Second != Cards.Hidden)) return false;
                 }

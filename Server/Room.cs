@@ -21,6 +21,9 @@ internal sealed class Room
     readonly int capacity;
     readonly string pin;
     readonly List<Player> people = new();
+    // Waiting sockets have no seat or private room data until the host approves them.
+    sealed record Admission(string Id, string Nick, Peer Peer, long Until);
+    readonly List<Admission> waitingForHost = new();
     Player host;
     Player[] order = Array.Empty<Player>();
     Hand hand;
@@ -28,8 +31,13 @@ internal sealed class Room
     string handKey;
     long changed, canAct, nextStep;
     string notice = "";
-    public bool Empty => people.All(p => p.Left);
+    public bool Empty => people.Count == 0;
     public bool Matches(string entered) => pin == (entered ?? "");
+
+    // Discovery never serializes a room, a member list or any part of a hand.
+    public RoomListing Listing() => new() {
+        Code = Code, HostName = host.Name, Count = people.Count, Capacity = capacity, Playing = hand != null
+    };
 
     public Room(string code, int seats, string password)
     {
@@ -38,25 +46,81 @@ internal sealed class Room
         pin = password ?? "";
     }
 
-    public string Add(Peer peer, string nick, long now)
+    public string Add(Peer peer, string nick, long now, bool autoNick)
     {
         if (people.Count >= capacity) return "房间已满";
-        if (string.IsNullOrEmpty(nick))
+        if (string.IsNullOrEmpty(nick) || (autoNick && Taken(nick)))
         {
             var available = TableView.NamePool.Where(n => !Taken(n)).ToArray();
             nick = available[RandomNumberGenerator.GetInt32(available.Length)];
         }
-        if (!RoomProtocol.ValidName(nick)) return "昵称请用 1～5 个英文字母";
+        if (!RoomProtocol.ValidName(nick)) return "昵称请用 1～5 个汉字或英文字母";
         if (Taken(nick)) return "昵称已被使用";
-        int id = Enumerable.Range(1, capacity).First(i => people.All(m => m.Id != i));
-        var p = new Player { Id = id, Name = nick, Ready = host == null };
-        people.Add(p);
-        host ??= p;
-        Attach(p, peer, now);
+        // The hub already verified the PIN. Only an ongoing game needs moderation,
+        // including the result hold between two hands.
+        if (hand == null) Seat(peer, nick, now);
+        else
+        {
+            if (waitingForHost.Count >= 16) return "申请过多，请稍后再试";
+            waitingForHost.Add(new Admission(Guid.NewGuid().ToString("N"), nick, peer, now + RoomProtocol.RequestMs));
+            peer.PendingRoom = this;
+            peer.Send(new RoomMessage { Type = "pending", Code = Code });
+            Broadcast(now, hostOnly:true);
+        }
         return null;
     }
 
-    bool Taken(string name) => people.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+    void Seat(Peer peer, string nick, long now)
+    {
+        int id = Enumerable.Range(1, capacity).First(i => people.All(m => m.Id != i));
+        var p = new Player { Id = id, Name = nick, Ready = true };
+        people.Add(p);
+        host ??= p;
+        if (people.Count == capacity) FinishPending("房间已满");
+        Attach(p, peer, now);
+    }
+
+    bool Taken(string name) => people.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)) ||
+        waitingForHost.Any(r => string.Equals(r.Nick, name, StringComparison.OrdinalIgnoreCase));
+
+    void FinishPending(string error)
+    {
+        foreach (var r in waitingForHost)
+        {
+            r.Peer.PendingRoom = null;
+            r.Peer.Error(error);
+        }
+        waitingForHost.Clear();
+    }
+
+    public void Withdraw(Peer peer, long now)
+    {
+        peer.PendingRoom = null;
+        if (waitingForHost.RemoveAll(r => r.Peer == peer) > 0) Broadcast(now, hostOnly:true);
+    }
+
+    string Decide(Player p, RoomCommand cmd, long now)
+    {
+        if (p != host) return "只有房主可以处理申请";
+        var r = waitingForHost.FirstOrDefault();
+        if (r == null || r.Id != cmd.Id) return "该申请已失效";
+        CompleteAdmission(r, cmd.Op == "approve", now);
+        return null;
+    }
+
+    void CompleteAdmission(Admission r, bool approve, long now)
+    {
+        waitingForHost.RemoveAt(0);
+        r.Peer.PendingRoom = null;
+        if (approve && r.Until > now && people.Count < capacity)
+            Seat(r.Peer, r.Nick, now);
+        else
+        {
+            r.Peer.Error(r.Until <= now ? "申请超时，请重新申请" :
+                !approve ? "房主拒绝了本次申请" : "房间已满");
+            Broadcast(now, hostOnly:true);
+        }
+    }
 
     public string Resume(Peer peer, string token, long now)
     {
@@ -81,7 +145,7 @@ internal sealed class Room
         peer.Room = this;
         p.Link = peer;
         p.Deadline = 0;
-        peer.Welcome(Code, p.Secret);
+        peer.Welcome(Code, p.Secret, pin);
         Broadcast(now, p);
     }
 
@@ -93,25 +157,40 @@ internal sealed class Room
         p.Deadline = now + RoomProtocol.ReconnectMs;
         peer.Room = null;
         peer.Player = null;
-        if (leave) Retire(p);
+        if (leave)
+        {
+            Retire(p);
+            // The active hand keeps its old seat objects. A replacement can reserve that
+            // physical seat immediately, but cannot see or participate in this hand.
+            int index = Array.IndexOf(order, p);
+            if (!Empty && index >= 0 && hand.FoldForExit(index))
+            {
+                Record(now, 0);
+                return;
+            }
+        }
         if (!Empty) Broadcast(now);
     }
 
-    // An absent player keeps their investment and any all-in eligibility through settlement.
+    // A dropped connection is distinct from explicit leave. Only the latter folds immediately.
     void Retire(Player p)
     {
         p.Left = true;
         p.Ready = false;
         p.Secret = null;
-        if (!order.Contains(p)) people.Remove(p);
+        people.Remove(p);
         if (host == p) host = people.FirstOrDefault(m => !m.Left && m.Link != null)
                              ?? people.FirstOrDefault(m => !m.Left);
+        if (Empty) FinishPending("房间已关闭");
     }
 
     public string Execute(Player p, RoomCommand cmd, long now)
     {
         switch (cmd.Op)
         {
+            case "approve":
+            case "reject":
+                return Decide(p, cmd, now);
             case "ready":
                 if (order.Contains(p) || p.Out) return "请等待本桌结束";
                 p.Ready = cmd.Ready;
@@ -184,10 +263,13 @@ internal sealed class Room
         var cue = HandCue.From(history.Count == 1 ? null : history[^2], state);
         // Use the same presentation beats on all clients. Connected turns have no deadline.
         int duration = history.Count == 1 ? 570 + 45 * order.Length :
+            cue.Reveal ? HandCue.RevealMs :
             cue.Deal ? (state.Board.Length == 3 ? 610 : 365) :
             cue.Voice == Announcement.Fold ? 260 :
             cue.Chips == ChipSound.Push ? 310 : cue.Chips == ChipSound.None ? 0 : 235;
-        canAct = now + duration;
+        // A fold out of turn must not reset the current player's elapsed time.
+        if (history.Count == 1 || state.Actor < 0 || history[^2].Actor != state.Actor)
+            canAct = now + duration;
         if (hand.Settled)
         {
             nextStep = now + PayoutTiming.TotalMs(state);
@@ -199,6 +281,12 @@ internal sealed class Room
 
     public void Tick(long now)
     {
+        while (waitingForHost.Count > 0 && waitingForHost[0].Until <= now)
+        {
+            var peer = waitingForHost[0].Peer;
+            Withdraw(peer, now);
+            peer.Error("申请超时，请重新申请");
+        }
         bool expired = false;
         foreach (var m in people.ToArray())
             if (!m.Left && m.Link == null && now >= m.Deadline) { Retire(m); expired = true; }
@@ -233,7 +321,6 @@ internal sealed class Room
         int anchor = survivors.Count + waiting.Length == 2 ? last.Big : last.Button;
         int next = order.Take(anchor + 1).Count(m => !m.Out && !m.Left);
         survivors.AddRange(waiting);
-        people.RemoveAll(m => m.Left);
         foreach (var m in people) m.Frames.Clear();
         if (survivors.Count >= 2 && survivors.Any(m => order.Contains(m)))
         {
@@ -246,11 +333,14 @@ internal sealed class Room
             order = Array.Empty<Player>();
             hand = null;
             foreach (var m in people) { m.Out = false; m.Ready = false; }
+            // These players already submitted the correct PIN during the last hand.
+            // Re-evaluate the queue when the room returns to its idle state.
+            while (waitingForHost.Count > 0) CompleteAdmission(waitingForHost[0], true, now);
             Broadcast(now);
         }
     }
 
-    void Broadcast(long now, Player catchup = null)
+    void Broadcast(long now, Player catchup = null, bool hostOnly = false)
     {
         var members = people.Select(m => new RoomMember {
             Id = m.Id, Nick = m.Name, Stack = m.Stack, Connected = m.Link != null,
@@ -258,7 +348,7 @@ internal sealed class Room
         }).ToArray();
         foreach (var p in people)
         {
-            if (p.Link == null) continue;
+            if (p.Link == null || (hostOnly && p != host)) continue;
             bool playing = hand != null && order.Contains(p);
             var state = new RoomMessage {
                 Type = "state", Code = Code, Capacity = capacity, Private = pin.Length > 0,
@@ -267,6 +357,12 @@ internal sealed class Room
                 AgeMs = (int)Math.Min(now - changed, int.MaxValue),
                 TurnMs = (int)Math.Clamp(now - canAct, 0, int.MaxValue)
             };
+            if (hand != null && p == host && waitingForHost.Count > 0)
+            {
+                state.RequestId = waitingForHost[0].Id;
+                state.Applicant = waitingForHost[0].Nick;
+                state.PendingCount = waitingForHost.Count;
+            }
             if (playing)
             {
                 var view = p.Frames[^1];
