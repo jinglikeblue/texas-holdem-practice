@@ -35,10 +35,38 @@
 .holdem .bare:active { background-color: #2c5a50; }
 .holdem .danger { background-color: #9d463b; border-color: #c57968; }
 .holdem .danger:hover { background-color: #b45143; }
+/* A destructive action is visually and spatially separate from connection status. */
+.holdem .member-remove {
+    color: #ffddd3;
+    background-color: #572e29;
+    border-width: 1px;
+    border-color: #e18d79;
+    border-radius: 8px;
+    -unity-font-style: bold;
+}
+.holdem .member-remove:hover, .holdem .member-remove:focus { background-color: #813f33; border-color: #ffb59f; }
+.holdem .member-remove:active { background-color: #963e31; }
+.holdem .face-hit, .holdem .face-hit:hover, .holdem .face-hit:active {
+    background-color: rgba(0,0,0,0);
+    border-width: 0;
+}
+.holdem .reaction-cancel { background-color: rgba(0,0,0,0); border-width: 0; }
+.holdem .reaction-cancel:hover { background-color: #e2ede7; }
+.holdem .reaction-choice { background-color: #eaf3eb; border-color: #d9e8de; border-radius: 10px; }
+.holdem .reaction-choice:hover, .holdem .reaction-choice:focus { background-color: #cee9db; border-color: #30926f; }
+.holdem .reaction-choice:active { background-color: #afd7c7; }
 .holdem .fold { background-color: #152f2c; border-color: #607b73; }
 .holdem .fold:hover { background-color: #633c35; border-color: #c98670; }
 .holdem .selected { border-color: #8cdbc2; background-color: #26574a; color: #e3fff2; }
 .holdem .selected:hover { background-color: #317260; }
+.holdem .wait-exit { background-color: #175343; border-color: #659e8b; border-width: 2px; -unity-font-style: bold; }
+.holdem .wait-exit:hover { background-color: #216852; border-color: #97d4bd; }
+.holdem .wait-exit:active { background-color: #123d32; }
+.holdem .reference { background-color: #215347; border-color: #709c8e; -unity-font-style: bold; }
+.holdem .reference:hover { background-color: #2a6656; border-color: #ace1cc; }
+.holdem .learn { background-color: #224839; border-color: #ceb675; color: #ffdc96; -unity-font-style: bold; }
+.holdem .learn:hover { background-color: #345b42; border-color: #ffdc96; }
+.holdem .reference:active, .holdem .learn:active { background-color: #0f3028; }
 .holdem Button:disabled { opacity: 0.45; }
 /* A native desktop input shares the table palette. The web client uses a DOM input. */
 .holdem .room-input {
@@ -57,22 +85,12 @@
     --unity-cursor-color: #fffdf5;
     --unity-selection-color: rgba(86, 194, 152, .42);
 }
-.holdem .room-input TextElement, .holdem .room-input .unity-base-popup-field__text {
+.holdem .room-input TextElement {
     color: #fffdf5;
     -unity-font-definition: url("PracticeSans.ttf");
     -unity-text-align: middle-left;
 }
 .holdem .room-input .unity-base-field__input:focus { border-color: #8cdbc2; }
-.holdem .room-input .unity-base-popup-field__arrow { -unity-background-image-tint-color: #f2d292; }
-/* The runtime dropdown is placed on the root of the panel outside the game canvas. */
-.unity-base-dropdown__container-outer { background-color: #143830; border-color: #6c988b; }
-.unity-base-dropdown__item { min-height: 34px; }
-.unity-base-dropdown__item:hover { background-color: #27594d; }
-.unity-base-dropdown__item Label {
-    -unity-font-definition: url("PracticeSans.ttf");
-    font-size: 16px;
-    color: #fffdf5;
-}
 .holdem .line { background-color: #305148; }
 .holdem #amount .unity-base-slider__tracker {
     background-color: #45685f;

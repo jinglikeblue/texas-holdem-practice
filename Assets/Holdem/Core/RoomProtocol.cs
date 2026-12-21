@@ -6,9 +6,79 @@ namespace Holdem
     // Neither the deck nor the server's player objects are part of the wire format.
     public static class RoomProtocol
     {
-        public const int Version = 2, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
+        public const int Version = 5, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
+        public const int InviteBytes = 16, MaxAddressLength = 320;
+        // Coexist only with known versions on this machine. A failed or unknown
+        // connection must never direct a user's PIN or invitation to a different host.
+        public const int LastLocalPort = DefaultPort + 2;
+        public static bool OlderService(RoomMessage reply) => reply != null &&
+            (reply.Protocol == 2 || reply.Protocol == 3 || reply.Protocol == 4) &&
+            reply.Type == "error" && reply.Message == "版本不一致，请更新客户端";
+        public static bool ForceAllowed(long activeMs) => activeMs > ForceAwayMs;
+
+        // Seat numbers are physical, one-based and clockwise. Empty slots are never compressed.
+        public static int DisplaySlot(int physical, int viewer) =>
+            (physical - viewer + MaxSeats) % MaxSeats;
+
+        // Maximise the nearest distance, then the next nearest, retaining the smaller seat on a tie.
+        public static int AvailableSeat(int occupied)
+        {
+            // The room limit constrains the number of players, not the ring.
+            // A two-player room uses positions 1 and 5 just like a partial nine.
+            const int capacity = MaxSeats;
+            int best = 0;
+            long bestScore = -1;
+            var distances = new int[capacity];
+            for (int i = 0; i < capacity; i++)
+            {
+                if ((occupied & (1 << i)) != 0) continue;
+                int count = 0;
+                for (int j = 0; j < capacity; j++)
+                {
+                    if ((occupied & (1 << j)) == 0) continue;
+                    int d = Math.Abs(i - j);
+                    distances[count++] = Math.Min(d, capacity - d);
+                }
+                Array.Sort(distances, 0, count);
+                long score = 0;
+                for (int j = 0; j < count; j++) score = score * (capacity + 1) + distances[j];
+                if (score > bestScore) { bestScore = score; best = i + 1; }
+            }
+            return best;
+        }
         public static string LocalAddress => "127.0.0.1:" + DefaultPort;
-        public const int ReconnectMs = 30000, HoldMs = 5000, RequestMs = 120000;
+        // Only an explicit local, plain-WS creation may bring up the bundled LAN listener.
+        // Never resolve a user-supplied hostname to decide whether to host on this machine.
+        public static bool IsLocalHost(string endpoint) =>
+            endpoint == "ws://" + LocalAddress + "/ws" || endpoint == "ws://localhost:" + DefaultPort + "/ws";
+
+        // A launch link always opens the public home page. Never present an invitation,
+        // PIN, session secret or non-web scheme as a generic game link.
+        public static bool IsWebHome(string url) =>
+            !string.IsNullOrEmpty(url) && url.Length <= 221 &&
+            Uri.TryCreate(url, UriKind.Absolute, out var site) &&
+            (site.Scheme == "http" || site.Scheme == "https") &&
+            site.Host.Length > 0 && site.UserInfo.Length == 0 && site.Port > 0 &&
+            site.PathAndQuery == "/" && site.Fragment.Length == 0;
+
+        // Keep the deployment directory (including an IIS subfolder), never the
+        // invitation fragment, query parameters or a user/password component.
+        public static string PublicPageUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var page) || page.UserInfo.Length != 0 ||
+                (page.Scheme != "http" && page.Scheme != "https") || string.IsNullOrEmpty(page.Host)) return null;
+            string path = page.GetLeftPart(UriPartial.Path);
+            return path.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase)
+                ? path.Substring(0, path.Length - "index.html".Length) : path;
+        }
+
+        public const int ReconnectMs = 30000, HoldMs = 5000, RequestMs = 120000, ForceAwayMs = 60000;
+
+        public static string Duration(long ms)
+        {
+            long s = Math.Max(0L, ms / 1000L);
+            return (s / 3600).ToString("D2") + ":" + (s / 60 % 60).ToString("D2") + ":" + (s % 60).ToString("D2");
+        }
 
         public static string PickName(Random random) => TableView.NamePool[random.Next(TableView.NamePool.Length)];
         public static bool ValidPin(string pin) => Digits(pin, 4, 4);
@@ -37,25 +107,46 @@ namespace Holdem
             return true;
         }
 
-        // A bare IP address points at the room server's default port. Links may carry a
-        // room number in the fragment, but never a password or a reconnect credential.
-        public static bool ParseAddress(string input, out string endpoint, out string code)
+        public static bool ValidInviteKey(string key)
         {
-            endpoint = code = "";
+            if (key == null || key.Length != InviteBytes * 2) return false;
+            foreach (char c in key)
+                if (!(c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f')) return false;
+            return true;
+        }
+
+        // A legacy room-number link opens the PIN form. A second segment is a
+        // room-scoped invitation, distinct from both the PIN and any private seat token.
+        public static bool ParseInvitation(string fragment, out string code, out string key)
+        {
+            code = key = "";
+            const string prefix = "#/room/";
+            if (string.IsNullOrEmpty(fragment) || fragment.Length > MaxAddressLength ||
+                !fragment.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var parts = fragment.Substring(prefix.Length).Split('/');
+            if (parts.Length > 2 || !Digits(parts[0], 6, 6) || (parts.Length == 2 && !ValidInviteKey(parts[1])))
+                return false;
+            code = parts[0];
+            if (parts.Length == 2) key = parts[1];
+            return true;
+        }
+
+        public static bool ParseAddress(string input, out string endpoint, out string code) =>
+            ParseAddress(input, out endpoint, out code, out _);
+
+        // A bare IP address points at the room server's default port.
+        public static bool ParseAddress(string input, out string endpoint, out string code, out string key)
+        {
+            endpoint = code = key = "";
             string raw = (input ?? "").Trim();
-            if (raw.Length == 0 || raw.Length > 256) return false;
+            if (raw.Length == 0 || raw.Length > MaxAddressLength) return false;
             bool bare = !raw.Contains("://");
             if (!Uri.TryCreate(bare ? "http://" + raw : raw, UriKind.Absolute, out Uri address) ||
                 string.IsNullOrEmpty(address.Host) || address.UserInfo.Length != 0 || address.Query.Length != 0 ||
                 (address.AbsolutePath != "/" && address.AbsolutePath != "/ws")) return false;
             if (address.Scheme != "http" && address.Scheme != "https" && address.Scheme != "ws" && address.Scheme != "wss")
                 return false;
-            if (address.Fragment.StartsWith("#/room/", StringComparison.Ordinal))
-            {
-                code = address.Fragment.Substring(7);
-                if (!Digits(code, 6, 6)) return false;
-            }
-            else if (address.Fragment.Length != 0) return false;
+            if (address.Fragment.Length != 0 && !ParseInvitation(address.Fragment, out code, out key)) return false;
             // Keep an explicit :80 even if it is followed by a room fragment or /ws.
             string authority = raw.Split('/', '#')[0];
             int port = bare && address.IsDefaultPort && !authority.EndsWith(":80", StringComparison.Ordinal)
@@ -75,31 +166,45 @@ namespace Holdem
         public static float Delay(int count) => Math.Min(.19f, .47f / Math.Max(1, count - 1));
         public static int Tokens(int amount) => amount < 25 ? 3 : amount < 150 ? 4 : 6;
 
-        public static int TotalMs(TableView state)
+        public static int PaidMs(TableView state)
         {
             int count = 0;
-            foreach (var p in state.Seats) count += (p.Refund > 0 ? 1 : 0) + (p.Award > 0 ? 1 : 0);
+            foreach (var p in state.Seats) if (p.Refund > 0) count++;
+            if (state.Pots != null)
+                foreach (var pot in state.Pots)
+                    foreach (int share in pot.Shares) if (share > 0) count++;
             // Reserve enough time for the longest final route at every viewing angle.
             float seconds = Reveal(state.NeedsShowdownFlip) + (count - 1) * Delay(count) + Flight + Stagger * 5 + Clear;
-            return RoomProtocol.HoldMs + (int)Math.Ceiling(seconds * 1000);
+            return (int)Math.Ceiling(seconds * 1000) - (int)Math.Round(Clear * 1000);
         }
+
+        // Score time ends when chips arrive, before the five second hold and cleanup.
+        public static int TotalMs(TableView state) => PaidMs(state) + RoomProtocol.HoldMs + (int)Math.Round(Clear * 1000);
     }
+
+    // Only these four signals are transmitted. No free-form text or card data.
+    public enum TableReaction { None, Hurry, Clap, Approve, Tease }
 
     [Serializable]
     public sealed class RoomCommand
     {
         public int Protocol;
-        public string Op, Code, Nick, Pin, Token, Id;
+        public string Op, Code, Nick, Pin, Token, Id, InviteKey;
         public int Capacity, Hand, Revision, Action, Target;
-        public bool Ready, AutoNick;
+        // One-based public card position. The server rejects the default zero.
+        public int BoardSlot;
+        // TargetVisit never refers to a reusable seat number. TurnId belongs to one decision.
+        public int TargetVisit, TurnId, RosterVersion;
+        public TableReaction Reaction;
+        public bool Away, AutoNick;
     }
 
     [Serializable]
     public sealed class RoomMember
     {
-        public int Id, Stack;
+        public int Id, Visit, Stack;
         public string Nick;
-        public bool Connected, Ready, Seated, Out, Left;
+        public bool Connected, Waiting, Seated, Out, Left, Away, KickPending, Spectating;
     }
 
     [Serializable]
@@ -114,17 +219,40 @@ namespace Holdem
     public sealed class RoomMessage
     {
         public int Protocol = RoomProtocol.Version;
-        public string Type, Message, Code, Token, Invite, Qr, HandKey;
+        public string Type, Message, Code, Token, Invite, Qr, HandKey, WebVersion;
         // Only a successful welcome contains the PIN. Only the host receives join requests.
         public string Pin, RequestId, Applicant;
         public int PendingCount;
         public int You, Host, Capacity, Hand, Revision, AgeMs, TurnMs;
-        public bool Playing, Private, HasHand;
+        public int YouVisit, TurnId, RosterVersion, ActingVisit, TurnDelayMs;
+        public TableReaction Reaction;
+        public int SenderVisit, TargetVisit;
+        // -1 while a decision is active, 0 while stopped, positive through the last payout flight.
+        public long GameMs;
+        public int RunForMs;
+        public bool Playing, Private, HasHand, Watching, BetweenHands, AllAway, CanStart;
+        // Only the recipient's own admission status is exposed. A reserved spectator
+        // has no private hand until the service actually includes them in a deal.
+        public bool Applying, Reserved, CanApply, CanScore;
+        public PotLayer[] Pools;
+        public CardPreview Preview;
+        public RoomMember[] Observers;
+        public int[] Visits;
         public RoomMember[] Members;
         public RoomListing[] Rooms;
         public string[] Names;
         public int[] Slots;
         public TableView Frame;
         public TableView[] Earlier;
+        // Returned only to a room member who has requested a score snapshot.
+        public RoomBuyIn[] BuyIns;
+        public bool MoreScores;
+    }
+
+    // Only the private response to an individual click can carry this object.
+    [Serializable]
+    public sealed class CardPreview
+    {
+        public int Slot, Card;
     }
 }

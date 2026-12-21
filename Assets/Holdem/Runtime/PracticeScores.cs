@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using UnityEngine.UIElements;
+using static Holdem.FlatUI;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
+
+namespace Holdem
+{
+    // Request the room's virtual chip ledger only while viewing it. Paging and
+    // export share one completed server snapshot.
+    public sealed partial class PracticeGame
+    {
+        RoomScores scores;
+        readonly List<RoomBuyIn> scoreParts = new List<RoomBuyIn>();
+        // Selection follows a visit, not a row index. Joining or leaving can reorder the list.
+        int? scoreDetail;
+        int scorePage, detailPage;
+        bool fetchingScores, refreshAfterScores;
+        double scoresDeadline;
+        string exportFolder, scoreRequestId;
+        Label scoreTime;
+        long shownSecond;
+        bool buildingImage;
+
+        // The room clock belongs only to the live panel, never the exported rows.
+        void UpdateScoreTime()
+        {
+            if (scoreTime == null || room == null || modal != Window.Scores) return;
+            long ms = RoomPlayMs;
+            if (shownSecond == ms / 1000) return;
+            shownSecond = ms / 1000;
+            scoreTime.text = "累计牌局时长  " + RoomProtocol.Duration(ms);
+        }
+
+        void ClearScores()
+        {
+            scoreRequestId = null;
+            scoreDetail = null;
+            scorePage = detailPage = 0;
+            scores = null;
+            scoreParts.Clear();
+            fetchingScores = refreshAfterScores = false;
+            exportFolder = null;
+        }
+
+        void OpenScores()
+        {
+            if (room == null || !room.CanScore || retrying || WaitingForSeat) return;
+            ClearScores();
+            Open(Window.Scores);
+            RefreshScores();
+        }
+
+        void RefreshScores()
+        {
+            if (modal != Window.Scores || room == null || retrying) return;
+            if (fetchingScores) { refreshAfterScores = true; return; }
+            fetchingScores = true;
+            scoresDeadline = Now + 8;
+            scoreParts.Clear();
+            dirty = true;
+            scoreRequestId = Guid.NewGuid().ToString("N");
+            SendRoom(new RoomCommand { Op = "scores", Id = scoreRequestId });
+        }
+
+        void ReceiveScores(RoomMessage packet)
+        {
+            if (modal != Window.Scores || !fetchingScores || room == null || packet.Code != room.Code || packet.RequestId != scoreRequestId) return;
+            if (packet.BuyIns != null) scoreParts.AddRange(packet.BuyIns);
+            if (packet.MoreScores) return;
+            fetchingScores = false;
+            scores = new RoomScores(packet.Code, packet.Hand, scoreParts.ToArray(), room.Members, room.Observers);
+            scoreParts.Clear();
+            dirty = true;
+            if (refreshAfterScores)
+            {
+                refreshAfterScores = false;
+                RefreshScores();
+            }
+        }
+
+        void ShowScoreSummary()
+        {
+            scoreDetail = null;
+            dirty = true;
+        }
+
+        void ScoreRequestFailed()
+        {
+            fetchingScores = refreshAfterScores = false;
+            scoreParts.Clear();
+            scores = null;
+            dirty = true;
+        }
+
+        static string SignedScore(long value) => (value > 0 ? "+" : "") + value.ToString("N0");
+        static Color ScoreColor(long value) => value > 0 ? Profit : value < 0 ? Loss : White;
+
+        void ScorePanel()
+        {
+            bool small = portrait || compact;
+            var selected = scoreDetail.HasValue ? scores?.Players.Find(p => p.Visit == scoreDetail.Value) : null;
+            bool details = selected != null;
+            if (!details) scoreDetail = null;
+            PlayerScore totals = selected ?? scores?.Total;
+            string title = details ? totals.DisplayName + " · 带入明细" : "房间积分 · " + room.Code;
+            Dialog(portrait ? 552 : compact ? 866 : 1030, portrait ? 798 : compact ? 470 : 682, "", Close);
+            float titleWidth = portrait ? pw - 2 * Pad - 49 : pw * .55f;
+            var heading = Left(panel, title, Pad, portrait ? 1 : 0, titleWidth, portrait ? 34 : TitleH,
+                portrait ? 18 : Font + 4, White, true);
+            heading.style.overflow = Overflow.Hidden;
+            heading.style.textOverflow = TextOverflow.Ellipsis;
+            scoreTime = portrait ? Left(panel, "", Pad, 31, titleWidth, 27, 14, Mint) :
+                Right(panel, "", pw * .51f, 0, pw * .49f - 71, TitleH, compact ? 14 : 17, Mint);
+            scoreTime.name = "room-duration";
+            shownSecond = -1;
+            UpdateScoreTime();
+            float w = pw - 2 * Pad, fs = compact ? 14 : portrait ? 15 : 18;
+            if (scores == null)
+            {
+                Text(panel, fetchingScores ? "正在读取房间积分…" : "积分读取失败，请检查服务版本或重试",
+                    Pad, ph / 2 - 43, w, 50, Font, Muted);
+                if (!fetchingScores)
+                    Tap(panel, "score-retry", "重试", pw / 2 - 72, ph / 2 + 24, 144, 47, Font, RefreshScores);
+                return;
+            }
+
+            float bandH = compact ? 53 : portrait ? 67 : 82;
+            float headH = compact ? 29 : portrait ? 38 : 44;
+            float bandY = TitleH + (compact ? 6 : 10);
+            var band = Box(panel, Pad, bandY, w, bandH, Back, 10);
+            string[] labels = { "累计带入", "已带出", "在桌余额", "本手已投" };
+            long[] counts = { totals.BuyIn, totals.CashOut, totals.Balance, totals.Pending };
+            float part = w / labels.Length;
+            for (int k = 0; k < counts.Length; k++)
+            {
+                if (k > 0) Box(band, k * part, bandH * .19f, 1, bandH * .62f, Line);
+                Text(band, labels[k], part * k, 1, part, bandH * .46f, fs - 2, Muted);
+                string value = counts[k].ToString("N0");
+                Text(band, value, part * k, bandH * .43f, part, bandH * .49f,
+                    Mathf.Min(fs + 4, (part - 6) / value.Length * 1.54f),
+                    k == 0 ? Gold : White, TextAnchor.MiddleCenter, true);
+            }
+
+            float btnH = compact ? 43 : portrait ? 49 : 53;
+            float bottomY = ph - btnH - (compact ? 10 : 18);
+            float noteH = compact ? 40 : portrait ? 107 : 48;
+            float top = bandY + bandH + 4;
+            float rowY = top + headH, areaH = bottomY - noteH - rowY;
+            int count = details ? totals.Entries.Count : scores.Players.Count;
+            int capacity = Mathf.Max(1, Mathf.FloorToInt(areaH / (portrait ? 52 : 37)));
+            int pages = Mathf.Max(1, (count + capacity - 1) / capacity);
+            int page = Mathf.Clamp(details ? detailPage : scorePage, 0, pages - 1);
+            float step = Mathf.Min(areaH / capacity, portrait ? 75 : compact ? 46 : 58);
+            string[] columns = portrait ?
+                new[] { details ? "带入明细" : "玩家 #序号", "带入", "带出", "净盈亏" } :
+                new[] { details ? "时间 · 座位" : "玩家 #序号", details ? "参与手次" : "状态",
+                    details ? "类型" : "笔数", "手数", "带入", "带出", "余额", "已投", "净盈亏" };
+            ScoreCells(panel, Pad, top, w, headH, columns, 0, fs - 1, true);
+            Box(panel, Pad, rowY - 1, w, 1, Line);
+            if (count == 0)
+            {
+                Text(panel, "还没有玩家带入筹码", Pad, rowY + areaH * .32f, w, 32, fs + 2, White, TextAnchor.MiddleCenter, true);
+                Text(panel, "首次发牌时记入带入金额", Pad, rowY + areaH * .32f + 32, w, 27, fs, Muted);
+            }
+            for (int i = 0; i < capacity; i++)
+            {
+                int index = page * capacity + i;
+                if (index >= count) break;
+                float y = rowY + i * step;
+                VisualElement row;
+                string name, status, info, countLabel;
+                long amount, outflow, balance, pendingBet, profit;
+                int hands;
+                if (details)
+                {
+                    int ordinal = count - index;
+                    var entry = totals.Entries[ordinal - 1];
+                    row = Box(panel, Pad, y, w, step, Clear);
+                    string time = RoomScores.LocalTime(entry.StartedAt, "HH:mm");
+                    string range = entry.FirstHand == entry.LastHand ? "第 " + entry.FirstHand + " 手" :
+                        entry.FirstHand + "–" + entry.LastHand + " 手";
+                    name = time + " · " + entry.Seat + "号";
+                    status = range;
+                    countLabel = entry.Late ? "中途" : "开桌";
+                    info = range + " · " + countLabel + " · " + entry.StatusText;
+                    amount = entry.Amount; outflow = entry.CashOut; balance = entry.Balance;
+                    pendingBet = entry.Pending; profit = entry.Net; hands = entry.Hands;
+                }
+                else
+                {
+                    var person = scores.Players[index];
+                    row = Tap(panel, "score-player-" + index, "", Pad, y, w, step, 1, () => {
+                        scoreDetail = person.Visit;
+                        detailPage = 0;
+                        dirty = true;
+                    }, "bare");
+                    name = person.DisplayName;
+                    status = person.Status;
+                    countLabel = person.Entries.Count.ToString();
+                    hands = person.Hands;
+                    info = status + " · " + countLabel + " 笔 · " + hands + " 手";
+                    amount = person.BuyIn; outflow = person.CashOut; balance = person.Balance;
+                    pendingBet = person.Pending; profit = person.Net;
+                    Icon(row, "forward", w - (small ? 16 : 20), (step - 16) / 2, 16, Muted);
+                }
+                string[] cells = portrait ? new[] { name, amount.ToString("N0"), outflow.ToString("N0"), SignedScore(profit) } :
+                    new[] { name, status, countLabel, hands.ToString(), amount.ToString("N0"), outflow.ToString("N0"),
+                        balance.ToString("N0"), pendingBet.ToString("N0"), SignedScore(profit) };
+                ScoreCells(row, 0, 0, w, portrait ? step * .55f : step, cells, profit, fs, false);
+                if (portrait)
+                {
+                    string sub = info + " · 余额 " + balance + " · 已投 " + pendingBet;
+                    Left(row, sub, 4, step * .5f, w - 18, step * .43f, 12, Muted);
+                }
+                Box(row, 0, step - 1, w, 1, Line);
+            }
+
+            string summary = details ? totals.Entries.Count + " 笔 · 净盈亏 " + SignedScore(totals.Net) :
+                count + " 人次 · " + totals.Entries.Count + " 笔 · 点玩家看明细";
+            string hint = OnlineTable && View.YourTurn ? "轮到你行动" : "第 " + scores.Hand + " 手";
+            Text(panel, summary + (portrait ? "\n" : "    ") + (scores.Hand == 0 ? "尚未发牌" : hint) + " · 只计已结算盈亏",
+                Pad, bottomY - noteH, w, portrait ? 55 : noteH, small ? 13 : 16, OnlineTable && View.YourTurn ? Gold : Muted);
+
+            float backW = portrait ? w * .28f : compact ? 96 : 132;
+            float csvW = portrait ? w * .28f : compact ? 98 : 120;
+            float pngW = portrait ? w - backW - csvW - 12 : compact ? 116 : 164;
+            string leftTitle = details ? "返回汇总" : exportFolder != null ? "打开目录" : "刷新";
+            Tap(panel, "score-left", leftTitle, Pad, bottomY, backW, btnH, fs, () => {
+                if (details) ShowScoreSummary();
+                else if (exportFolder != null) Application.OpenURL(new Uri(exportFolder).AbsoluteUri);
+                else RefreshScores();
+            });
+            float middle = portrait ? pw / 2 : Pad + backW + (w - backW - csvW - pngW - 8) / 2;
+            float arrow = portrait ? 42 : btnH, pageY = portrait ? bottomY - 48 : bottomY;
+            Symbol(panel, "score-prev", "back", middle - arrow - 43, pageY, arrow,
+                () => { if (details) detailPage--; else scorePage--; dirty = true; }).SetEnabled(page > 0);
+            Text(panel, (page + 1) + "/" + pages, middle - 43, pageY, 86, arrow, small ? 14 : 17, White);
+            Symbol(panel, "score-next", "forward", middle + 43, pageY, arrow,
+                () => { if (details) detailPage++; else scorePage++; dirty = true; }).SetEnabled(page + 1 < pages);
+            bool canExport = scores.Players.Count > 0 && !fetchingScores;
+            Tap(panel, "score-export", "导出 CSV", pw - Pad - csvW - pngW - (portrait ? 6 : 8),
+                bottomY, csvW, btnH, fs, ExportScores).SetEnabled(canExport);
+            var image = Tap(panel, "score-png", buildingImage ? "生成中…" : "导出图片", pw - Pad - pngW,
+                bottomY, pngW, btnH, fs, ExportImage, "primary");
+            image.tooltip = details ? "合并该玩家全部带入明细" : "合并所有分页，导出房间汇总长图";
+            image.SetEnabled(canExport && !buildingImage);
+        }
+
+        void ScoreCells(VisualElement parent, float x, float y, float width, float h, string[] cells, long net, float fs, bool heading)
+        {
+            float[] sizes = portrait ? new[] { .30f, .22f, .22f, .26f } :
+                new[] { .165f, .145f, .08f, .075f, .11f, .11f, .105f, .09f, .12f };
+            width -= portrait || compact ? 18 : 23;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                float col = width * sizes[i];
+                bool last = i == cells.Length - 1;
+                Color color = heading ? Muted : last ? ScoreColor(net) : i == 1 && !portrait ?
+                    (cells[i] == "在桌" ? Mint : cells[i] == "掉线" ? Gold : Muted) : White;
+                float units = 0;
+                foreach (char glyph in cells[i]) units += glyph > 255 ? 1f : glyph == ' ' ? .3f : .63f;
+                float maxSize = (col - 6) / Mathf.Max(1, units);
+                Text(parent, cells[i], x + 3, y, col - 6, h, Mathf.Min(fs, maxSize), color,
+                    i == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight, !heading && (last || i == 0));
+                x += col;
+            }
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern int HoldemDownloadScores(string name, string csv);
+#endif
+        string ScoresDirectory()
+        {
+            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return Path.Combine(string.IsNullOrEmpty(docs) ? Application.persistentDataPath : docs, "德州扑克练习室", "积分");
+        }
+
+        void ExportScores()
+        {
+            if (scores == null || fetchingScores || scores.Players.Count == 0) return;
+            try
+            {
+                int? visit = scoreDetail;
+                string name = "Holdem-" + scores.Code + (visit.HasValue ? "-P" + visit.Value : "") +
+                    "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".csv";
+                string csv = scores.ToCsv(visit);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                Notify(HoldemDownloadScores(name, csv) == 1 ? "积分表已提交下载" : "下载失败，请检查浏览器权限");
+#else
+                exportFolder = ScoresDirectory();
+                Directory.CreateDirectory(exportFolder);
+                using (var stream = new FileStream(Path.Combine(exportFolder, name), FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(true))) writer.Write(csv);
+                Notify(visit.HasValue ? "已导出该玩家积分，可从汇总页打开目录" : "已导出房间积分，可打开目录查看");
+#endif
+            }
+            catch (Exception)
+            {
+                exportFolder = null;
+                Notify("导出失败，请检查文件写入权限");
+            }
+        }
+    }
+}

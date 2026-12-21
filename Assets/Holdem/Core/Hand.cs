@@ -22,6 +22,15 @@ namespace Holdem
 
         public int Actor { get; private set; }
         public bool Settled { get; private set; }
+        // Read one undealt card from the original layout without advancing the hand.
+        // Burn offsets after the two private rounds are 0, 4 and 6.
+        public bool TryPreview(int slot, out int card)
+        {
+            card = Cards.Hidden;
+            if (!Settled || showdown || slot <= board.Count || slot > 5) return false;
+            card = deck[Count * 2 + slot + (slot > 3 ? slot - 3 : 0)];
+            return true;
+        }
         int Count => players.Length;
         int Next(int index) => (index + 1) % Count;
 
@@ -136,6 +145,15 @@ namespace Holdem
         public TableView ViewFor(int player)
         {
             if ((uint)player >= Count) throw new ArgumentOutOfRangeException(nameof(player));
+            return Snapshot(player);
+        }
+
+        // An observer owns no pocket. Redact at the same source as player snapshots,
+        // before any roster rotation, history or serialization can see the cards.
+        public TableView PublicView() => Snapshot(-1);
+
+        TableView Snapshot(int player)
+        {
             var visible = (Seat[])players.Clone();
             for (int i = 0; i < Count; i++)
             {
@@ -144,7 +162,7 @@ namespace Holdem
             }
             return new TableView {
                 Button = button, Actor = Actor, Street = street, Seats = visible, Board = board.ToArray(),
-                Pot = pot, Price = price, Increment = increment, CanRaise = RaiseAllowed(),
+                Pot = pot, Price = price, Increment = increment, CanRaise = player >= 0 && RaiseAllowed(), Spectating = player < 0,
                 Settled = Settled, Showdown = showdown, AllInRevealed = allInRevealed,
                 Pots = prizes, Event = message, Roster = roster,
                 StartingSeats = startingSeats
@@ -220,6 +238,20 @@ namespace Holdem
             Put(Actor, spend, action.Move);
             message = roster[Actor] + " " + text;
             lastPrice[Actor] = price;
+            FindActor(player);
+            return true;
+        }
+
+        // Only the server can take this path, including a big blind entitled to check.
+        // An all-in seat has no decision and must keep its right to every pot.
+        public bool FoldForAway(int player)
+        {
+            if (Settled || player != Actor || (uint)player >= Count || !players[player].InPlay || Remaining() <= 1)
+                return false;
+            players[player].Folded = true;
+            Put(player, 0, Move.Fold);
+            lastPrice[player] = price;
+            message = roster[player] + " 暂离弃牌";
             FindActor(player);
             return true;
         }

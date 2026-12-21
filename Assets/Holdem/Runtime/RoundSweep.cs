@@ -11,14 +11,13 @@ namespace Holdem
     {
         struct Stack
         {
-            public Vector2 Start;
+            public Vector2 Start, Destination;
             public VisualElement[] Chips;
             public float Offset;
         }
 
         readonly List<Stack> stacks = new List<Stack>();
         readonly float duration;
-        Vector2 center;
         float elapsed;
         bool sounded;
 
@@ -29,19 +28,39 @@ namespace Holdem
 
         public void Attach(VisualElement table, TableView frame, TableSpots spots)
         {
-            center = spots.Pot;
             stacks.Clear();
-            float diameter = spots.ChipSize;
             for (int i = 0; i < frame.Seats.Length; i++)
             {
-                int amount = frame.Seats[i].Round;
-                if (amount <= 0) continue;
-                var chips = new VisualElement[amount < Hand.BigBlind ? 1 : amount < 100 ? 2 : 3];
-                for (int j = 0; j < chips.Length; j++)
-                    chips[j] = FlyingChip(table, diameter, j == 0 && amount < 100 ? Hex(0xCC6854) : Hex(0xE5AD4C));
-                stacks.Add(new Stack { Start = spots.Bets[i], Chips = chips, Offset = (i % 3) * .023f });
+                var p = frame.Seats[i];
+                if (p.Round <= 0) continue;
+                int banked = p.Paid - p.Round;
+                int remaining = p.Round;
+                for (int k = 0; k < spots.Layers.Length; k++)
+                {
+                    var layer = spots.Layers[k];
+                    int portion = layer.Contribution(p.Paid) - layer.Contribution(banked);
+                    remaining -= portion;
+                    if (portion > 0) Add(table, spots, i, portion, spots.Pools[k]);
+                }
+                // Folded surplus stays in the top pot. An uncalled bet returns
+                // along its own path at payout and cannot create a one-seat pot.
+                if (remaining > 0)
+                {
+                    Vector2 to = p.Folded && spots.Layers.Length > 0 ?
+                        spots.Pools[spots.Layers.Length - 1] : spots.Pot;
+                    Add(table, spots, i, remaining, to);
+                }
             }
             Render();
+        }
+
+        void Add(VisualElement table, TableSpots spots, int seat, int amount, Vector2 destination)
+        {
+            var chips = new VisualElement[amount < Hand.BigBlind ? 1 : amount < 100 ? 2 : 3];
+            for (int j = 0; j < chips.Length; j++)
+                chips[j] = FlyingChip(table, spots.ChipSize, j == 0 && amount < 100 ? Hex(0xCC6854) : Hex(0xE5AD4C));
+            stacks.Add(new Stack { Start = spots.Bets[seat], Destination = destination,
+                Chips = chips, Offset = (seat % 3) * .023f });
         }
 
         public bool Advance(float delta, TableAudio sound)
@@ -64,7 +83,7 @@ namespace Holdem
                 {
                     float t = Mathf.Clamp01((elapsed / duration - stack.Offset - .056f * j) / .797f);
                     float s = t * t * (3 - 2 * t);
-                    Vector2 pos = Vector2.Lerp(stack.Start, center, s);
+                    Vector2 pos = Vector2.Lerp(stack.Start, stack.Destination, s);
                     pos.x += (j - 1) * 5 * Mathf.Sin(t * Mathf.PI);
                     pos.y -= (1 - s) * j * 2 + 4 * Mathf.Sin(t * Mathf.PI);
                     stack.Chips[j].style.translate = new Translate(pos.x, pos.y);

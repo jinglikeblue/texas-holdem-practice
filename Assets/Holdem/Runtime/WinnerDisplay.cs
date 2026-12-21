@@ -59,6 +59,7 @@ namespace Holdem
             bool small = portrait || compact;
             bool dense = small && spots.Count >= 7;
             var used = new List<Rect>();
+            if (spots.HeroResult.width > 0 && HasLabel(0)) used.Add(spots.HeroResult);
             foreach (int seat in labelled)
             {
                 var category = categories[seat];
@@ -66,10 +67,14 @@ namespace Holdem
                 string delta = net.ToString("+#,0;-#,0;0");
                 bool focus = InFocus(seat);
                 string label = dense && net != 0 ? delta : (net > 0 ? "净赢 " : net < 0 ? "净亏 " : "持平 ") + delta;
-                var slot = dense ? MobileSlot(spots, seat, w, h, portrait, category.Length, delta.Length, net == 0) :
-                    Position(spots, seat, w, h, small, used, category.Length, delta.Length);
+                // The personal result occupies the now-empty wager area. Other
+                // labels follow their actual seat rather than a contiguous index.
+                var slot = seat == 0 && spots.HeroResult.width > 0 ?
+                    new Slot { Area = spots.HeroResult, Stacked = true, Size = small ? 13 : 17 } :
+                    Position(spots, seat, w, h, small, used, category.Length, delta.Length, dense && net != 0);
                 var bounds = slot.Area;
                 used.Add(bounds);
+                spots.Results[seat] = bounds;
                 // Sign determines the colour, independent of who took the main or a side pot.
                 Color accent = net > 0 ? Profit : net < 0 ? Loss : White;
                 Color fill = net > 0 ? Hex(0x0B3926) : net < 0 ? Hex(0x401D23) : Hex(0x243634);
@@ -112,58 +117,21 @@ namespace Holdem
             public bool Stacked;
         }
 
-        // A full phone table has a reserved row against each seat. Keep those rows aligned
-        // even when a different player wins, or the highlight moves between two side pots.
-        static Slot MobileSlot(TableSpots spots, int seat, float w, float h, bool portrait,
-            int categoryLength, int amountLength, bool even)
-        {
-            var center = spots.Centers[seat];
-            float radius = spots.Radii[seat];
-            bool north = center.y < h * .15f;
-            bool lowerSide = seat != 0 && center.y > h * .6f;
-            bool stacked = north || (portrait
-                ? seat == 0 || center.y < h * .32f || (lowerSide && h >= 490)
-                : lowerSide || (spots.Count == 7 && center.y < h * .32f));
-            float number = even ? 3 : amountLength * .65f;
-            // Leave room next to the tilted hole cards even for a royal flush and a four-digit gain.
-            float size = stacked ? 13 : portrait && lowerSide && categoryLength + number > 8 ? 11 : 12;
-            float width = Mathf.Ceil(size * (stacked ? Mathf.Max(categoryLength, number) + 1 :
-                categoryLength + number + 1.9f));
-            float height = stacked ? 37 : portrait ? 24 : 22;
-            float gap = portrait ? 6 : 4;
-            float x = center.x - width / 2;
-            float y = center.y - radius - gap - height;
-            if (portrait && seat == 0)
-            {
-                x = center.x + radius + 7;
-                y = center.y - height / 2;
-            }
-            else if (north || (!portrait && lowerSide))
-                y = center.y + radius + gap;
-            else if (seat == 0)
-                x = Mathf.Max(x, spots.Centers[1].x + spots.Radii[1] + 7);
-            return new Slot
-            {
-                Area = new Rect(Mathf.Clamp(x, 2, w - width - 2), Mathf.Clamp(y, 2, h - height - 2), width, height),
-                Size = size, Stacked = stacked
-            };
-        }
-
         // Prefer the seat's old wager position. Search around its rim for a free spot when
         // a neighbouring seat, another prize, a card or the pot caption would cover the label.
         static Slot Position(TableSpots spots, int seat, float w, float h, bool small, List<Rect> used,
-            int categoryLength, int amountLength)
+            int categoryLength, int amountLength, bool brief)
         {
             Vector2 at = spots.Centers[seat], preferred = spots.Wagers[seat];
             float best = float.MaxValue, radius = spots.Radii[seat];
             Slot chosen = default;
-            for (int variant = 0; variant < 4; variant++)
+            for (int variant = 0; variant < (small ? 6 : 4); variant++)
             {
                 bool stacked = (variant % 2 == 0) == small;
-                float size = (small ? 13 : 17) - (variant >= 2 ? 2 : 0);
-                float number = 2.5f + amountLength * .64f;
+                float size = (small ? 13 : 17) - 1.6f * (variant / 2);
+                float number = (brief ? 0 : 2.5f) + amountLength * .64f;
                 float tw = Mathf.Ceil(size * (stacked ? Mathf.Max(categoryLength, number) + .94f : categoryLength + number + 2.4f));
-                float th = Mathf.Ceil(size * (stacked ? 2.52f : 1.56f) + 6);
+                float th = Mathf.Ceil(size * (stacked ? 2.42f : 1.25f) + (small ? 4 : 6));
                 var half = new Vector2(tw / 2, th / 2);
                 // A second and third ring reach the gaps between seats on short portrait panels.
                 for (int k = 0; k < 72; k++)
@@ -197,8 +165,13 @@ namespace Holdem
             if (rect.Overlaps(spots.PotLabel) || rect.Overlaps(spots.HandLabel)) cost += 100;
             if (rect.Overlaps(spots.Holes[0].Bounds) || rect.Overlaps(spots.Holes[1].Bounds)) cost += 500;
             foreach (var card in spots.Board) if (rect.Overlaps(card.Bounds)) cost += 500;
+            bool small = spots.ChipSize < 16;
+            if (rect.Overlaps(new Rect(0, 0, small ? 55 : 99, small ? 50 : 60)) ||
+                rect.Overlaps(new Rect(spots.Board[2].Center.x * 2 - (small ? 54 : 74), 0,
+                    small ? 54 : 74, small ? 100 : 115))) cost += 500;
             for (int i = 0; i < spots.Count; i++)
             {
+                if (rect.Overlaps(spots.Exposed[i])) cost += 500;
                 Vector2 p = spots.Centers[i];
                 var nearest = new Vector2(Mathf.Clamp(p.x, rect.xMin, rect.xMax), Mathf.Clamp(p.y, rect.yMin, rect.yMax));
                 float overlap = spots.Radii[i] + 4 - (p - nearest).magnitude;

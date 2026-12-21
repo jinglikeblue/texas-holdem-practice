@@ -2,7 +2,7 @@
   <!-- Only the independent server needs ASP.NET and a QR encoder. Unity supplies the rules. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>0.9.1</Version>
+    <Version>0.9.11</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>

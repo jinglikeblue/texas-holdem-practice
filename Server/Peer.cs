@@ -6,7 +6,7 @@ using QRCoder;
 
 namespace Holdem.Server;
 
-internal sealed class Peer(WebSocket ws, string address, string inviteBase)
+internal sealed class Peer(WebSocket ws, string address, string inviteBase, Func<string> webVersion)
 {
     // Use explicitly declared fields only. Helper properties on TableView are local computations.
     internal static readonly JsonSerializerOptions Json = new()
@@ -20,13 +20,27 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase)
     public string Address => address;
     public Room Room, PendingRoom;
     public Player Player;
+    public bool SharingWeb { get; private set; }
 
     public void Error(string text) => Send(new RoomMessage { Type = "error", Message = text });
-    public void Welcome(string code, string secret, string pin) =>
+    public void Welcome(string code, string secret, string pin, string inviteKey) =>
         Send(new RoomMessage { Type = "welcome", Token = secret, Code = code, Pin = pin,
-            Invite = inviteBase + "/#/room/" + code });
+            Invite = inviteBase + "/#/room/" + code + "/" + inviteKey });
 
     public void Abort() => ws.Abort();
+
+    // The desktop link is distinct from a seat. File checks and QR generation
+    // run outside the room lock, and no room number is issued for this socket.
+    void ShareWeb(RoomHub hub)
+    {
+        if (webVersion == null || Room != null || PendingRoom != null || SharingWeb)
+            { Error("仅本机客户端可以开启网页共享"); return; }
+        string version = webVersion();
+        if (string.IsNullOrEmpty(version)) { Error("服务未包含同版本网页，请检查发布包"); return; }
+        if (!hub.BeginSharing(this)) { Error("服务正在关闭，请稍后重试"); return; }
+        SharingWeb = true;
+        Send(new RoomMessage { Type = "web", Invite = inviteBase + "/", WebVersion = version });
+    }
 
     public void Send(RoomMessage message)
     {
@@ -39,14 +53,28 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase)
         {
             await foreach (var message in output.Reader.ReadAllAsync(stop))
             {
-                // Only the public invitation is encoded. Never encode a PIN or a resume token.
-                if (message.Type == "welcome")
+                // The QR matches Copy Link. Never embed the PIN or a player's private resume token.
+                if (message.Invite != null && message.Type is ("welcome" or "web"))
                 {
                     using var qr = QRCodeGenerator.GenerateQrCode(message.Invite, QRCodeGenerator.ECCLevel.M);
                     message.Qr = string.Concat(qr.ModuleMatrix.SelectMany(row => row.Cast<bool>()).Select(b => b ? '1' : '0'));
                 }
-                byte[] payload = JsonSerializer.SerializeToUtf8Bytes(message, Json);
-                await ws.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, stop);
+                // Keep an entire report consistent while sending long room histories
+                // as consecutive packets below the client's per-message limit.
+                const int pageSize = 512;
+                var entries = message.BuyIns;
+                int count = entries?.Length ?? 0;
+                for (int offset = 0; ; offset += pageSize)
+                {
+                    if (count > pageSize)
+                    {
+                        message.MoreScores = offset + pageSize < count;
+                        message.BuyIns = entries[offset..Math.Min(offset + pageSize, count)];
+                    }
+                    byte[] payload = JsonSerializer.SerializeToUtf8Bytes(message, Json);
+                    await ws.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, stop);
+                    if (!message.MoreScores) break;
+                }
             }
         }
         catch { Abort(); throw; }
@@ -77,8 +105,10 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase)
                 if (++count > 32) break;
                 var cmd = JsonSerializer.Deserialize<RoomCommand>(buffer.AsSpan(0, used), Json);
                 used = 0;
-                hub.Dispatch(this, cmd);
-                if (Room != null) timeout.CancelAfter(Timeout.Infinite);
+                if (cmd?.Op == "web" && cmd.Protocol == RoomProtocol.Version) ShareWeb(hub);
+                else if (SharingWeb && cmd?.Op != "ping") break;
+                else hub.Dispatch(this, cmd);
+                if (Room != null || SharingWeb) timeout.CancelAfter(Timeout.Infinite);
                 else if (PendingRoom != null) timeout.CancelAfter(RoomProtocol.RequestMs + 5000);
                 if (cmd?.Op == "leave") break;
             }

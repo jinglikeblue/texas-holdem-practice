@@ -6,11 +6,14 @@ using UnityEngine.UIElements;
 
 namespace SAOEditor
 {
-    /// <summary>在播放控件左侧显示 MCP 连接状态和项目目录入口。</summary>
+    /// <summary>在播放控件左侧显示 MCP 和项目目录，在 Step 右侧启动已发布的 PC 游戏。</summary>
     [InitializeOnLoad]
     internal static class McpToolbarButton
     {
         private const string ButtonName = "mcp-for-unity-shortcut";
+        private const string LaunchName = "holdem-launch-windows";
+        private static readonly string Player = Path.Combine(Directory.GetParent(Application.dataPath).FullName,
+            "Builds", "HoldemPractice.exe");
         private static readonly Rect ButtonRect = new Rect(0, 0, 30, 20);
         private static readonly Rect FolderRect = new Rect(ButtonRect.xMax + 3f, 0, ButtonRect.width, ButtonRect.height);
         private static readonly GUIContent Content = new GUIContent();
@@ -22,6 +25,7 @@ namespace SAOEditor
             BindingFlags.NonPublic | BindingFlags.Instance);
 
         private static IMGUIContainer _button;
+        private static UnityEditor.Toolbars.EditorToolbarButton _launcher;
         private static Texture _icon;
         private static string _packagePath;
         private static bool _connected;
@@ -35,7 +39,11 @@ namespace SAOEditor
             }
 
             EditorApplication.update += Update;
-            AssemblyReloadEvents.beforeAssemblyReload += () => _button?.RemoveFromHierarchy();
+            AssemblyReloadEvents.beforeAssemblyReload += () =>
+            {
+                _button?.RemoveFromHierarchy();
+                _launcher?.RemoveFromHierarchy();
+            };
         }
 
         /// <summary>切换布局后工具栏可能重建，只在按钮脱离面板时重新查找。</summary>
@@ -45,7 +53,8 @@ namespace SAOEditor
             {
                 var root = RootField.GetValue(toolbar) as VisualElement;
                 var zone = root?.Q("ToolbarZoneLeftAlign");
-                if (zone?.panel == null)
+                var right = root?.Q("ToolbarZoneRightAlign");
+                if (zone?.panel == null || right?.panel == null)
                 {
                     continue;
                 }
@@ -58,6 +67,16 @@ namespace SAOEditor
                 _button.style.marginLeft = StyleKeyword.Auto;
                 _button.style.marginRight = 6;
                 zone.Add(_button);
+
+                // 右侧区域为逆序排列。自动外边距将游戏图标贴到 Step 旁，保持播放控件居中。
+                right.Q(LaunchName)?.RemoveFromHierarchy();
+                var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Holdem/HoldemIcon.png");
+                _launcher = new UnityEditor.Toolbars.EditorToolbarButton(icon, LaunchPlayer) { name = LaunchName };
+                _launcher.style.width = 32;
+                _launcher.style.height = 20;
+                _launcher.style.alignSelf = Align.Center;
+                _launcher.style.marginRight = StyleKeyword.Auto;
+                right.Add(_launcher);
                 return;
             }
         }
@@ -72,9 +91,15 @@ namespace SAOEditor
             }
 
             _nextCheck = now + 0.25;
-            if (_button?.panel == null)
+            if (_button?.panel == null || _launcher?.panel == null)
             {
                 Attach();
+            }
+            if (_launcher != null)
+            {
+                bool available = File.Exists(Player) && !BuildPipeline.isBuildingPlayer;
+                _launcher.SetEnabled(available);
+                _launcher.tooltip = available ? "启动 PC 版 · Builds/HoldemPractice.exe" : "请先完成 Windows 版发布";
             }
 
             var connected = McpToolbarShortcut.HasActiveSession();
@@ -95,6 +120,22 @@ namespace SAOEditor
                 _icon = null;
             }
             _button?.MarkDirtyRepaint();
+        }
+
+        // 始终从发布入口启动，保持 Unity 当前场景和 Play 状态不变。
+        private static void LaunchPlayer()
+        {
+            if (!File.Exists(Player) || BuildPipeline.isBuildingPlayer) return;
+            try
+            {
+                using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                    FileName = Player, WorkingDirectory = Path.GetDirectoryName(Player), UseShellExecute = true
+                })) { }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("无法启动 PC 版 " + Player + "\n" + ex.Message);
+            }
         }
 
         // 编辑器中的 dataPath 指向 Assets，取其父目录以适配项目移动或更名。

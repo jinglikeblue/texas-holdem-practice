@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Holdem.FlatUI;
@@ -30,8 +29,9 @@ namespace Holdem
 
         void RandomRoomDefaults()
         {
-            nickname = RoomProtocol.PickName(nameRandom);
-            automaticName = true;
+            // A failed PIN attempt or pending application must not replace the last admitted name.
+            automaticName = !RoomProtocol.ValidName(Options.LastNickname);
+            nickname = automaticName ? RoomProtocol.PickName(nameRandom) : Options.LastNickname;
 #if UNITY_WEBGL && !UNITY_EDITOR
             int pin = HoldemNewPin();
 #else
@@ -58,7 +58,7 @@ namespace Holdem
             float y, float width, float step, float font)
         {
             float lw = compact ? 78 : portrait ? 78 : 116;
-            float copy = key == "capacity" ? 0 : compact || portrait ? 56 : 76;
+            float copy = compact || portrait ? 56 : 76;
             float fieldW = width - lw - copy, height = step - 6;
             Left(form, title, 0, y, lw, height, font, Muted);
             float size = key == "address" ? font - 2 : font + 1;
@@ -72,30 +72,17 @@ namespace Holdem
                 HoldemRoomField(key, title, value, limit, r.x * dx, r.y * dy, r.width * dx, r.height * dy, size * dy);
             });
 #else
-            VisualElement field;
-            if (key == "capacity")
-            {
-                var choices = new List<string>();
-                for (int i = RoomProtocol.MinSeats; i <= RoomProtocol.MaxSeats; i++) choices.Add(i + " 人");
-                var menu = new DropdownField(choices, capacity - RoomProtocol.MinSeats);
-                menu.RegisterValueChangedCallback(e => capacity = choices.IndexOf(e.newValue) + RoomProtocol.MinSeats);
-                field = menu;
-            }
-            else
-            {
-                var input = new TextField { maxLength = limit, isPasswordField = false, value = value };
-                input.RegisterValueChangedCallback(e => ChangeRoomField(key, e.newValue));
-                input.RegisterCallback<KeyDownEvent>(e => {
-                    if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) input.Blur();
-                });
-                field = input;
-            }
+            var field = new TextField { maxLength = limit, isPasswordField = false, value = value };
+            field.RegisterValueChangedCallback(e => ChangeRoomField(key, e.newValue));
+            field.RegisterCallback<KeyDownEvent>(e => {
+                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) field.Blur();
+            });
             field.name = "field-" + key;
             At(form, field, lw, y, fieldW, height);
             field.AddToClassList("room-input");
             field.style.fontSize = size;
 #endif
-            if (copy > 0) Tap(form, "copy-" + key, "复制", width - copy + 6, y, copy - 6, height,
+            Tap(form, "copy-" + key, "复制", width - copy + 6, y, copy - 6, height,
                 font - 2, () => CopyRoomValue(RoomValue(key)));
         }
 
@@ -119,10 +106,11 @@ namespace Holdem
             {
                 case "address":
                     serverAddress = value;
-                    if (RoomProtocol.ParseAddress(value, out _, out var invite) && invite.Length > 0)
+                    if (RoomProtocol.ParseAddress(value, out _, out var invite, out var inviteKey) && invite.Length > 0)
                     {
                         serverAddress = value.Trim().Split('#')[0].TrimEnd('/');
-                        ChooseRoom(invite);
+                        JoinInvitation(invite, inviteKey);
+                        return;
                     }
                     else if (BrowsingRooms) ResetDirectory();
                     break;
@@ -139,9 +127,6 @@ namespace Holdem
                         root.Q<TextField>("field-pin")?.SetValueWithoutNotify("");
                     }
                     roomCode = value;
-                    break;
-                case "capacity":
-                    if (int.TryParse(value, out int n) && n >= RoomProtocol.MinSeats && n <= RoomProtocol.MaxSeats) capacity = n;
                     break;
             }
             if (modal == Window.RoomPin) UpdateJoinButtons();

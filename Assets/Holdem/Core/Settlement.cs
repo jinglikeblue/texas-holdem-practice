@@ -3,6 +3,79 @@ using System.Collections.Generic;
 
 namespace Holdem
 {
+    // Bit i refers to seat i in this recipient's hand, never a reusable room id.
+    [Serializable]
+    public struct PotLayer
+    {
+        public int Amount, Floor, Ceiling, Eligible;
+        public bool Includes(int i) => (Eligible & (1 << i)) != 0;
+        public int Contribution(int paid) => Math.Max(0, Math.Min(paid, Ceiling) - Floor);
+        public static int ChipCount(int amount) => amount <= 0 ? 0 : amount < 50 ? 1 :
+            amount < 100 ? 3 : amount < 250 ? 5 : amount < 500 ? 8 :
+            amount < 1000 ? 12 : amount < 2000 ? 16 : 20;
+
+        // During betting, only show money already swept. Never infer a refund
+        // from a bet that can still be called or raised.
+        public static PotLayer[] From(TableView view, bool collecting = false)
+        {
+            int n = view.Seats.Length;
+            var paid = new int[n];
+            var folded = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                var p = view.Seats[i];
+                paid[i] = p.Paid - (view.Settled || collecting ? 0 : p.Round);
+                folded[i] = p.Folded;
+            }
+            // Once the last decision is over, an unmatched excess is on its
+            // way back to the bettor. Do not count it in a contestable pool.
+            bool final = view.Settled || view.AllInRevealed || (collecting && view.Actor < 0);
+            return Divide(paid, folded, final ? new int[n] : null);
+        }
+
+        // Folded contributions do not introduce extra tiers. An unmatched
+        // excess is returned only at settlement, not while actions are pending.
+        internal static PotLayer[] Divide(int[] paid, bool[] folded, int[] refunds)
+        {
+            int count = paid.Length;
+            var layers = new List<PotLayer>();
+            int highest = 0, second = 0, topSeat = 0, liveCeiling = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (!folded[i]) liveCeiling = Math.Max(liveCeiling, paid[i]);
+                if (paid[i] > highest)
+                {
+                    second = highest;
+                    highest = paid[i];
+                    topSeat = i;
+                }
+                else second = Math.Max(second, paid[i]);
+            }
+            if (highest == 0) return Array.Empty<PotLayer>();
+            int refund = refunds != null && !folded[topSeat] ? highest - second : 0;
+            if (refunds != null) refunds[topSeat] = refund;
+            int limit = Math.Min(second, liveCeiling);
+            int dead = -refund;
+            foreach (int amount in paid) dead += Math.Max(0, amount - limit);
+            int floor = 0;
+            do
+            {
+                int ceiling = limit;
+                for (int i = 0; i < count; i++)
+                    if (!folded[i] && paid[i] > floor) ceiling = Math.Min(ceiling, paid[i]);
+                var layer = new PotLayer { Floor = floor, Ceiling = ceiling, Amount = ceiling == limit ? dead : 0 };
+                for (int i = 0; i < count; i++)
+                {
+                    layer.Amount += layer.Contribution(paid[i]);
+                    if (!folded[i] && paid[i] >= ceiling) layer.Eligible |= 1 << i;
+                }
+                if (layer.Amount > 0) layers.Add(layer);
+                floor = ceiling;
+            } while (floor < limit);
+            return layers.ToArray();
+        }
+    }
+
     public sealed class Settlement
     {
         public int[] Won { get; private set; }
@@ -16,39 +89,14 @@ namespace Holdem
             int count = paid.Length;
             var result = new Settlement { Won = new int[count], Refunded = new int[count] };
             var tiers = new List<Prize>();
-            int highest = 0, second = 0, topSeat = 0, liveCeiling = 0;
-            for (int i = 0; i < count; i++)
+            foreach (var layer in PotLayer.Divide(paid, folded, result.Refunded))
             {
-                if (!folded[i]) liveCeiling = Math.Max(liveCeiling, paid[i]);
-                if (paid[i] > highest)
-                {
-                    second = highest;
-                    highest = paid[i];
-                    topSeat = i;
-                }
-                else second = Math.Max(second, paid[i]);
-            }
-            // A player who deliberately gives up the hand cannot take back a wager.
-            // If every player in an upper tier leaves, its dead money flows to the
-            // highest remaining contested tier, even if the last seat posted no blind.
-            if (!folded[topSeat]) result.Refunded[topSeat] = highest - second;
-            int limit = Math.Min(second, liveCeiling);
-            int dead = -result.Refunded[topSeat];
-            foreach (int amount in paid) dead += Math.Max(0, amount - limit);
-            int floor = 0;
-            do
-            {
-                int ceiling = limit;
-                for (int i = 0; i < count; i++)
-                    if (!folded[i] && paid[i] > floor) ceiling = Math.Min(ceiling, paid[i]);
-
-                int best = -1, size = ceiling == limit ? dead : 0;
+                int best = -1, size = layer.Amount;
                 var winners = new List<int>();
                 for (int offset = 1; offset <= count; offset++)
                 {
                     int i = (button + offset) % count;
-                    size += Math.Max(0, Math.Min(paid[i], ceiling) - floor);
-                    if (folded[i] || paid[i] < ceiling || scores[i] < best) continue;
+                    if (!layer.Includes(i) || scores[i] < best) continue;
                     if (scores[i] > best)
                     {
                         best = scores[i];
@@ -65,8 +113,7 @@ namespace Holdem
                     result.Won[winners[i]] += shares[i];
                 }
                 tiers.Add(new Prize { Amount = size, Winners = winners.ToArray(), Shares = shares });
-                floor = ceiling;
-            } while (floor < limit);
+            }
             result.Pots = tiers.ToArray();
             return result;
         }

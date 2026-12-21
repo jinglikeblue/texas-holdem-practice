@@ -21,6 +21,10 @@ namespace Holdem
             previous = now;
         }
 
+        // A full cycle progresses from 2s to 1.5s to 1s, never faster.
+        public static float PulseSeconds(int elapsedMs) =>
+            2f - Math.Min(40000, Math.Max(0, elapsedMs)) / 40000f;
+
         public static string Format(int milliseconds)
         {
             // Keep accurate samples in old and new records. Only whole seconds reach the UI.

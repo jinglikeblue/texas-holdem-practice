@@ -63,6 +63,7 @@ namespace Holdem
                 try
                 {
                     var packet = JsonUtility.FromJson<RoomMessage>(text);
+                    if (TryParallelSite(packet)) { ResetDirectory(); nextList = Now; return; }
                     if (packet == null || packet.Protocol != RoomProtocol.Version || packet.Type != "rooms")
                         DirectoryResult(null, "房间服务版本不匹配");
                     else DirectoryResult(packet.Rooms, "暂无房间，可创建新房间");
@@ -188,7 +189,7 @@ namespace Holdem
             RoomField(fields, "nick", "昵称", nickname, 5, step, width, step, Font);
             RoomField(fields, "pin", "口令", joinPin, 4, 2 * step, width, step, Font);
             float bottom = ph - (compact ? 62 : 80);
-            string hint = selectedPlaying == false ? "输入 4 位口令，入座后自动准备" :
+            string hint = selectedPlaying == false ? "输入 4 位口令，入座后等待房主发牌" :
                 selectedPlaying == true ? "对局中，输入 4 位口令后等待房主同意" : "请输入 4 位口令，已开局时需房主同意";
             var tip = Left(panel, failure ?? hint, Pad, TitleH + 9 + 3 * step,
                 width, bottom - TitleH - 9 - 3 * step, compact ? 14 : 15, failure == null ? Muted : Loss);

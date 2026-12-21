@@ -1,0 +1,142 @@
+using UnityEngine;
+
+namespace Holdem
+{
+    // All values are local to the safe playing field. The betting rail never
+    // participates in centring, and a vacant seat keeps its point on the ring.
+    internal sealed class TableLayout
+    {
+        public readonly Vector2[] Points = new Vector2[Practice.Maximum];
+        public readonly Vector2 Hand, Board, Wager;
+        public readonly float Diameter, Hero, Pocket, Card, RankHeight, ClockHeight, WagerHeight;
+        public readonly float MaxWagerWidth;
+        readonly int poolCount, columns;
+        readonly float poolGap, poolWidth, poolHeight;
+        public readonly Rect PoolBounds;
+        public const float ToolMargin = 8, SmallTool = 44;
+
+        public static float Scale(float width, float height, float pixelRatio, out bool portrait, out bool compact)
+        {
+            portrait = width / height < 1.18f;
+            compact = !portrait && (height / pixelRatio < 550 || width / pixelRatio < 940);
+            float baseWidth = portrait ? 390 : compact ? 682 : 1200;
+            float baseHeight = portrait ? 680 : compact ? 375 : 720;
+            return Mathf.Max(.1f, Mathf.Min(width / baseWidth, height / baseHeight));
+        }
+
+        public static float Header(bool portrait, bool compact) => portrait ? 66 : compact ? 51 : 76;
+
+        public static Rect Field(float width, float height, bool portrait, bool compact, out float lane)
+        {
+            lane = compact ? Mathf.Clamp(width * .232f, 184, 242) : 0;
+            float y = Header(portrait, compact);
+            float h = height - y - (compact ? 0 : portrait ? 200 : 128);
+            float w = Mathf.Min(width - lane, portrait ? 610 : h * 2.64f);
+            return new Rect((width - lane - w) / 2, y, w, h);
+        }
+
+        public TableLayout(float w, float h, bool portrait, bool compact, int layers)
+        {
+            bool small = portrait || compact;
+            float d = Diameter = portrait ? Mathf.Min(w * .183f, Mathf.Max(44, (h - 96) / 5.72f), 96) :
+                Mathf.Min(w * .111f, h * .196f, compact ? 80 : 118);
+            float hd = Hero = d * (portrait ? 1.068f : 1.07f);
+            float cw = Pocket = Mathf.Min(hd * .735f, w * (portrait ? .128f : .064f), h * (portrait ? .101f : .149f));
+            RankHeight = Mathf.Clamp(cw * .342f, 14, 33);
+            float heroY = h - Mathf.Max(hd * .61f, cw * 1.36f * .54f + RankHeight +
+                Mathf.Max(portrait && h > 400 ? 12 : 7, cw * .14f));
+            float timer = ClockHeight = Mathf.Max(d < 53 ? 15.5f : 17, hd * .243f);
+            float north = portrait ? Mathf.Max(h * .105f, d * .5f + timer + 3) :
+                Mathf.Max(h * .147f, d * .5f + timer + 2);
+            float belowTools = (small ? 5 + SmallTool * 2 : 10 + 48 * 2) + 10 + d * .45f + timer;
+            bool shortPhone = portrait && h < 466;
+            float shoulder = ToolMargin + SmallTool + d * .705f + 6;
+            float upper = shortPhone ? north + d * .975f + timer + 3 : Mathf.Max(h * .254f, belowTools);
+            float lower = Mathf.Min(h * .723f, heroY - hd * .45f - timer - d * .54f - 6);
+            float mid = portrait ? (upper + lower) / 2 : Mathf.Max(h * .49f, belowTools);
+            Points[1] = portrait ? new Vector2(.125f * w, lower) : new Vector2(.166f * w, h * .812f);
+            Points[2] = new Vector2((portrait ? .125f : .092f) * w, mid);
+            Points[3] = portrait ? new Vector2(shortPhone ? shoulder : w * .125f, upper) : new Vector2(.202f * w, north);
+            Points[4] = new Vector2((portrait ? .363f : .396f) * w, north);
+            Points[5] = new Vector2((portrait ? .637f : .604f) * w, north);
+            Points[6] = portrait ? new Vector2(shortPhone ? w - shoulder : w * .854f, upper) : new Vector2(.798f * w, north);
+            Points[7] = new Vector2((portrait ? .854f : .905f) * w, mid);
+            Points[8] = portrait ? new Vector2(.854f * w, lower) : new Vector2(.842f * w, h * .812f);
+
+            // Include the halo and the rotated outer edge of the pocket in the span.
+            float anchor = (Points[1].x + Points[8].x) * .5f;
+            float halfHead = hd * .54f, halfPair = cw * 1.138f, gap = Mathf.Max(10, d * .15f);
+            Points[0] = new Vector2(anchor - halfPair - gap * .5f, heroY);
+            Hand = new Vector2(anchor + halfHead + gap * .5f, heroY + cw * .017f);
+            WagerHeight = Mathf.Clamp(hd * .257f, 20, 42);
+            MaxWagerWidth = 2 * (gap + halfPair - 5);
+            Wager = new Vector2(Hand.x, Hand.y - cw * .718f - Mathf.Clamp(d * .075f, 5, 14) - WagerHeight * .5f);
+            float boardY = portrait ? mid : h * (compact ? .455f : .435f);
+            float nominal = Mathf.Min(w * (portrait ? .083f : .082f), h * (compact ? .161f : .15f));
+            // Multiple side pots may need several rows. Reserve that space without
+            // moving any seats, the private cards or the action area.
+            int rows = portrait && layers > 3 ? (layers + 2) / 3 : compact && layers > 4 ? 2 : 1;
+            float reserve = rows * (portrait ? (shortPhone ? 30 : 34) : compact ? 28 : 40) + 6;
+            float bottom = Wager.y - WagerHeight / 2 - reserve;
+            float top = north + d / 2 + (small ? 26 : 40);
+            // Inset upper seats on short portrait screens can project over the
+            // first board column. Allow their tilted backs the full lower rim.
+            if (shortPhone) top = Mathf.Max(top, upper + d * .45f + 3);
+            Card = Mathf.Min(nominal, Mathf.Max(28, (bottom - top) / 1.36f));
+            Board = new Vector2(w / 2, Mathf.Min(boardY, bottom - Card * .68f));
+
+            // Centre each row separately and reserve the entire chip group for
+            // hit testing. The empty pot still provides a stable motion origin.
+            poolCount = layers;
+            poolGap = small ? 3 : 5;
+            float start = Board.y + Card * .68f + poolGap;
+            float space = Wager.y - WagerHeight * .5f - poolGap - start;
+            if (layers == 0)
+            {
+                PoolBounds = new Rect(w / 2, start + space / 2, 0, 0);
+                return;
+            }
+            columns = (layers + rows - 1) / rows;
+            float limit = portrait ? w * .708f - d * 1.25f - 7 : w * .516f;
+            poolWidth = Mathf.Min(small ? 138 : 188, (limit - (columns - 1) * poolGap) / columns);
+            poolHeight = Mathf.Min(small ? 42 : 54, (space - (rows - 1) * poolGap) / rows);
+            float totalW = columns * (poolWidth + poolGap) - poolGap;
+            float totalH = rows * (poolHeight + poolGap) - poolGap;
+            start += Mathf.Min((space - totalH) * .5f, poolGap * 1.5f);
+            PoolBounds = new Rect((w - totalW) / 2, start, totalW, totalH);
+        }
+
+        public Rect PoolAt(int index)
+        {
+            int row = index / columns, col = index % columns;
+            int across = Mathf.Min(columns, poolCount - row * columns);
+            float cx = Board.x + (col - (across - 1) * .5f) * (poolWidth + poolGap);
+            return new Rect(cx - poolWidth / 2, PoolBounds.y + row * (poolHeight + poolGap), poolWidth, poolHeight);
+        }
+
+        // Normal displacement changes only arc height, never progress along the path.
+        internal static Vector2 ReactionPoint(Vector2 a, Vector2 b, float t, float w, float h, float size)
+        {
+            float u = Mathf.SmoothStep(0, 1, t);
+            Vector2 mid = (a + b) * .5f;
+            Vector2 normal = Vector2.Perpendicular(b - a).normalized;
+            if (Mathf.Abs(normal.y) > .45f ? normal.y > 0 : (mid.x - w * .5f) * normal.x > 0)
+                normal = -normal;
+            float rise = Mathf.Min(48, Vector2.Distance(a, b) * .10f);
+            // Keep the control point inside the field to avoid clipping at the top.
+            var control = mid + normal * (2 * rise);
+            if (control.y < size / 2 || control.y > h - size / 2 || control.x < size / 2 || control.x > w - size / 2)
+                normal = -normal;
+            return Vector2.Lerp(a, b, u) + normal * (4 * rise * u * (1 - u));
+        }
+
+        public Vector2 Position(TableView view, int index, bool online)
+        {
+            int slot = online ? RoomProtocol.DisplaySlot(view.StartingSeat(index), view.Spectating ? 0 : view.StartingSeat(0)) :
+                Mathf.RoundToInt(index * (float)Practice.Maximum / view.Seats.Length);
+            if (view.Spectating && slot == 0) return new Vector2(Board.x, Points[0].y);
+            if (!online && index * 2 == view.Seats.Length) return new Vector2(Board.x, Points[4].y);
+            return Points[slot];
+        }
+    }
+}

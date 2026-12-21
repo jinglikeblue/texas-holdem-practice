@@ -88,7 +88,10 @@ namespace Holdem.Editor
             File.WriteAllText(Path.Combine(path, "PracticeOptions.json"), "{\"Count\":9,\"Sound\":true,\"AutoTopUp\":true}");
             var migrated = new PracticeStorage(path);
             Require(migrated.History.Count == 105 && migrated.Options.VoiceLevel > 0 &&
-                    migrated.Options.EffectLevel > 0, "Profile migration");
+                    migrated.Options.EffectLevel > 0 && !migrated.Options.DisableTurnAlerts, "Profile migration");
+            migrated.Options.DisableTurnAlerts = true;
+            migrated.SaveOptions();
+            Require(new PracticeStorage(path).Options.DisableTurnAlerts, "Turn reminder setting lost");
             Require(restored.Clear() && new PracticeStorage(path).History.Count == 0, "Clear records");
             Require(new PracticeStorage(path).Options.Count == 9, "Clearing history reset options");
             File.Delete(Path.Combine(path, "PracticeOptions.json"));

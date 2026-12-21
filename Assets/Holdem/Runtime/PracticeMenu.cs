@@ -8,30 +8,98 @@ namespace Holdem
     {
         static readonly string[] Speeds = { "慢速", "标准", "快速" };
 
+        // Only the two play modes navigate. Help and web sharing open over the
+        // current screen, and the solo form stays on its own page.
+        enum MenuPage { Home, Solo, Online }
+        MenuPage menuPage;
+        bool OnlinePage => menuPage == MenuPage.Online && !Reviewing;
+
         void Menu()
+        {
+            if (menuPage == MenuPage.Solo) { PracticeSetup(); return; }
+            if (OnlinePage) { OnlineScreen(); return; }
+
+            var field = FeltBackdrop("mode-menu");
+            float logInset = portrait || compact ? 12 : 26;
+            var releases = Tap(field, "release-notes", "版本日志", logInset, logInset,
+                portrait || compact ? 113 : 143, portrait || compact ? 42 : 49,
+                portrait || compact ? 15 : 18, () => Open(Window.ReleaseNotes));
+            releases.style.paddingLeft = 24;
+            Icon(releases, "log", 12, portrait || compact ? 12 : 13, portrait || compact ? 17 : 21, Mint);
+            float s = portrait ? Mathf.Min(W / 390, H / 705) : Mathf.Min(W / 1080, H / 720);
+            // Short landscape screens need room for both the URL and version footer.
+            float art = (portrait ? 200 : compact ? 184 : 218) * s;
+            float title = (portrait ? 36 : 52) * s;
+            float gap = (portrait ? 12 : 18) * s;
+            float w = (portrait ? 350 : 337) * s;
+            if (compact) w = Mathf.Max(222, w);
+            float h = Mathf.Max(51, (portrait ? 68 : 86) * s);
+            float actions = portrait ? h * 2 + gap : h;
+            float width = portrait ? w : w * 2 + gap;
+            float helpH = Mathf.Max(43, (portrait ? 51 : 58) * s);
+            float webH = Mathf.Max(42, (portrait ? 48 : 54) * s);
+            float above = 12 * s, below = 30 * s, webGap = 22 * s;
+            float total = art + above + title * 1.5f + below + actions + gap + helpH + webGap + webH;
+            float y = (H - total) * .5f - 16 * s;
+            Hero(field, W / 2, y + art / 2, art);
+            y += art + above;
+            Text(field, "德州扑克练习室", 0, y, W, title * 1.5f, title, White, TextAnchor.MiddleCenter, true);
+            y += title * 1.5f + below;
+            float firstX = portrait ? (W - w) / 2 : W / 2 - w - gap / 2;
+            ModeButton(field, true, firstX, y, w, h);
+            ModeButton(field, false, portrait ? firstX : W / 2 + gap / 2, portrait ? y + h + gap : y, w, h);
+            // Reserve the web row even while the local server starts to avoid layout jumps.
+            y += actions + gap;
+            LearningButtons(W / 2, y, width, helpH, gap);
+            WebShareBar((W - width) / 2, y + helpH + webGap, width, webH);
+            Text(field, "v" + Application.version, 0, H - (compact ? 31 : 49), W, compact ? 22 : 30,
+                compact ? 12 : portrait ? 13 : 15, Muted).name = "app-version";
+        }
+
+        void ModeButton(VisualElement parent, bool solo, float x, float y, float w, float h)
+        {
+            var b = Tap(parent, solo ? "solo" : "online", solo ? "单机练习" : "联机对战",
+                x, y, w, h, h * .36f, () => {
+                    if (solo) { menuPage = MenuPage.Solo; Close(); }
+                    else OpenOnline();
+                }, solo ? "primary" : "accent");
+            Round(b, h * .18f);
+            b.style.unityFontStyleAndWeight = FontStyle.Bold;
+            b.style.paddingLeft = h * .58f;
+            Icon(b, solo ? "player" : "players", (w - 2.03f * h) / 2, h * .27f, h * .46f, solo ? Ink : White);
+        }
+
+        void BackToModes()
+        {
+            menuPage = MenuPage.Home;
+            Close();
+        }
+
+        // Share the same sound and history controls on both second-level screens.
+        float MenuTools(float right, float header)
+        {
+            float buttonW = portrait || compact ? 78 : 123;
+            float bh = portrait || compact ? 46 : 50;
+            float soundW = portrait ? 91 : compact ? 100 : 132;
+            float x = right - buttonW - soundW - 9;
+            SwitchRow(canvas, "menu-sound", "声音", Options.Sound, x, (header - bh) / 2,
+                soundW, bh, portrait || compact ? 13 : 17, ToggleSound);
+            Tap(canvas, "history", "历史牌局", right - buttonW, (header - bh) / 2, buttonW, bh,
+                compact || portrait ? 16 : 18, OpenHistory);
+            return x;
+        }
+
+        void PracticeSetup()
         {
             float left = portrait ? 0 : W * (compact ? .36f : .43f);
             float header = compact ? 56 : portrait ? 68 : 94;
             float inset = portrait ? 16 : compact ? 18 : 38;
             if (!portrait) Box(canvas, 0, 0, left, H, Hex(0x123D34));
-            float logo = portrait ? 34 : compact ? 30 : 44;
-            Chip(canvas, inset + logo / 2, header / 2, logo, Gold, true);
-            // Stack the version below the title on phones so both header buttons stay clear.
-            float titleX = inset + logo + 10;
-            bool stacked = portrait || compact;
-            Left(canvas, "德州扑克练习室", titleX, stacked ? 4 : 0, stacked ? 163 : 190,
-                stacked ? header * .55f : header, portrait ? 20 : compact ? 18 : 26, White, true);
-            Left(canvas, "v" + Application.version, stacked ? titleX : titleX + 198,
-                stacked ? header * .57f : 2, 109, stacked ? header * .36f : header,
-                stacked ? 13 : 17, Muted).name = "app-version";
-
-            float buttonW = portrait || compact ? 86 : 123;
-            float bh = portrait ? 49 : compact ? 48 : 50;
-            Symbol(canvas, "menu-sound", Options.Sound ? "sound" : "mute",
-                W - inset - buttonW - bh - 6, (header - bh) / 2, bh, ToggleSound);
-            Tap(canvas, "history", "历史牌局", W - inset - buttonW, (header - bh) / 2, buttonW, bh,
-                compact || portrait ? 16 : 18, OpenHistory);
-
+            float size = portrait || compact ? 46 : 52;
+            Symbol(canvas, "solo-back", "back", inset - 8, (header - size) / 2, size, BackToModes);
+            Left(canvas, "德州扑克练习室", inset + size - 3, 0, 200, header,
+                portrait ? 17 : compact ? 18 : 26, White, true);
+            MenuTools(W - inset, header);
             if (portrait)
             {
                 float formH = Mathf.Min(534, H * .625f);
@@ -39,7 +107,7 @@ namespace Holdem
                 Hero(canvas, W / 2, header + artH * .5f, Mathf.Min(artH * .94f, W * .59f));
                 float formW = Mathf.Min(W - 34, 536);
                 Form((W - formW) / 2, header + artH, formW, formH);
-                Tap(canvas, "rules", "玩法与牌型", W / 2 - 80, H - 60, 160, 52, 16, () => Open(Window.Ranks), "bare");
+                LearningButtons(W / 2, H - 58, formW, 50);
             }
             else
             {
@@ -47,9 +115,17 @@ namespace Holdem
                 float formW = Mathf.Min(W - left - (compact ? 42 : 130), compact ? 550 : 710);
                 float formH = Mathf.Min(H - header - (compact ? 16 : 54), compact ? 395 : 556);
                 Form(left + (W - left - formW) / 2, header + (H - header - formH) * .38f, formW, formH);
-                Tap(canvas, "rules", "玩法与牌型", left / 2 - 95, H - (compact ? 61 : 94), 190, compact ? 50 : 54,
-                    compact ? 16 : 18, () => Open(Window.Ranks), "bare");
+                LearningButtons(left / 2, H - (compact ? 61 : 94), Mathf.Min(398, left - (compact ? 20 : 52)), compact ? 49 : 56);
             }
+        }
+
+        // Keep the reference and guided hand adjacent, with two distinct tap targets.
+        void LearningButtons(float cx, float y, float width, float height, float spacing = 0)
+        {
+            float gap = spacing > 0 ? spacing : compact ? 7 : 12, w = (width - gap) * .5f;
+            float font = compact ? 15 : portrait ? 16 : spacing > 0 ? 21 : 19;
+            Tap(canvas, "rules", "玩法与牌型", cx - w - gap / 2, y, w, height, font, () => Open(Window.Ranks), "reference");
+            Tap(canvas, "tutorial", "新手引导", cx + gap / 2, y, w, height, font, StartTutorial, "learn");
         }
 
         // A small hand-drawn vector mark built out of the same cards and chips used at the table.
@@ -103,8 +179,8 @@ namespace Holdem
                 // A short landscape screen places the two quick settings on the same row.
                 Tap(form, "speed", "速度  " + Speeds[Options.Pace], 0, h * .568f, w * .49f, 49, fs,
                     () => SetOptions(() => Options.Pace = (Options.Pace + 1) % 3));
-                Tap(form, "hints", "提示  " + (Options.Hints ? "开" : "关"), w * .51f, h * .568f, w * .49f, 49,
-                    fs, ToggleHints, Options.Hints ? "selected" : "");
+                SwitchRow(form, "hints", "练习提示", Options.Hints, w * .51f + 6, h * .568f, w * .49f - 6,
+                    49, fs, ToggleHints);
             }
             else
             {
@@ -114,10 +190,7 @@ namespace Holdem
                     Mathf.Max(48, h * .10f), fs, ToggleHints);
             }
             float startH = Mathf.Max(54, h * .137f);
-            float singleW = (w - 10) * .54f;
-            Tap(form, "start", "开始练习", 0, h - startH, singleW, startH, fs + 2, StartPractice, "primary");
-            Tap(form, "online", "好友联机", singleW + 10, h - startH, w - singleW - 10, startH, fs + 2,
-                OpenOnline, "accent");
+            Tap(form, "start", "开始练习", 0, h - startH, w, startH, fs + 2, StartPractice, "primary");
         }
 
         void ToggleHints() => SetOptions(() => Options.Hints = !Options.Hints);
@@ -135,14 +208,29 @@ namespace Holdem
             }
         }
 
-        void SwitchRow(VisualElement parent, string id, string title, bool on, float x, float y, float width, float height,
-                       float font, System.Action action)
+        // One tap target for the title, value and rail. The same state drives
+        // both the text and the thumb, including compact table headers.
+        Button SwitchRow(VisualElement parent, string id, string title, bool on, float x, float y, float width, float height,
+                         float font, System.Action action, float labelInset = 1)
         {
-            var b = Tap(parent, id, "", x, y, width, height, font, action, "bare");
-            Left(b, title, 0, 0, width - 106, height, font, White);
-            Right(b, on ? "开" : "关", width - 110, 0, 45, height, font - 2, on ? Mint : Muted);
-            Box(b, width - 53, (height - 30) / 2, 52, 30, on ? Hex(0x228765) : Line, 15);
-            Box(b, width - (on ? 30 : 49), (height - 22) / 2, 22, 22, White, 11);
+            var button = Tap(parent, id, "", x, y, width, height, font, action, "bare");
+            bool mini = width < 121;
+            float railW = width < 100 ? 37 : mini ? 41 : width < 165 ? 45 : 52;
+            float railH = mini ? 22 : width < 165 ? 25 : 30;
+            float pad = mini ? 3 : 4;
+            float diameter = railH - pad * 2, trackX = width - railW - 2;
+            float valueW = mini ? 18 : 25;
+            float valueX = trackX - valueW - (mini ? 3 : 5);
+            Left(button, title, labelInset, 0, valueX - labelInset - 1, height,
+                Mathf.Min(font, (valueX - labelInset - 2) / title.Length), White);
+            Text(button, on ? "开" : "关", valueX, 0, valueW, height, Mathf.Max(12, font - 1),
+                on ? Mint : Muted).name = id + "-state";
+            var rail = Box(button, trackX, (height - railH) / 2, railW, railH,
+                on ? Hex(0x228765) : Hex(0x536C64), railH / 2);
+            rail.name = id + "-track";
+            Box(rail, on ? railW - pad - diameter : pad, pad, diameter, diameter, White, diameter / 2).name = id + "-thumb";
+            button.tooltip = title + " · " + (on ? "开" : "关");
+            return button;
         }
     }
 }

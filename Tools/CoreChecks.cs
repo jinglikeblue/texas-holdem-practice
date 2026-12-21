@@ -141,12 +141,65 @@ static class CoreChecks
         Console.WriteLine("PASS per-seat winner cards, shared board, odd chips, refunds and signed side-pot net");
     }
 
+    // Teach with the same legal actions, pot math and private information as live play.
+    static void GuidedPractice()
+    {
+        var lesson = GuidedHand.Deal();
+        Require(lesson.Length == 7 && lesson[1].CallCost == 10 && lesson[1].Pot == 15, "lesson blinds");
+        Require(lesson[0].CurrentHand() == "高牌 A", "preflop ace high");
+        Require(lesson[2].Board.Length == 3 && lesson[2].CurrentHand() == "一对 A" &&
+            lesson[2].CallCost == 0 && lesson[2].Pot == 25 && lesson[2].Seats[1].Folded, "flop check");
+        Require(lesson[3].Board.Length == 4 && lesson[3].CurrentHand() == "两对 A 和 K" &&
+            lesson[3].MinTo == 40 && lesson[3].CallCost == 20 && lesson[3].Pot == 45, "turn raise");
+        Require(lesson[4].Board.Length == 5 && lesson[4].Pot == 105 && lesson[4].CallCost == 0, "river check");
+        Require(lesson.Take(5).All(v => v.YourTurn && !v.Seats[2].Visible), "private until showdown");
+        var final = lesson.Last();
+        Require(final.Settled && final.MadeHand(2) == "一对 A" && final.Seats[0].Award == 105 &&
+            final.Seats[0].Paid == 50 && final.Seats[0].Net == 55 && final.Seats.Sum(s => s.Net) == 0, "tutorial result");
+
+        var test = new TableView { Seats = new[] { new Seat { First = 12, Second = 25 } }, Board = new int[0] };
+        Require(test.CurrentHand() == "一对 A", "pocket pair");
+        test.Seats[0].Second = 11;
+        Require(test.CurrentHand() == "高牌 A", "two suited cards are not a flush");
+        test.Board = Parse("Th Jh Qh Kh Ah");
+        Require(test.CurrentHand() == "皇家同花顺", "best five can be the board");
+        test.Seats[0].First = Cards.Hidden;
+        Require(test.CurrentHand() == "", "redacted pocket");
+        Console.WriteLine("PASS seven-step tutorial, visibility, quick ranks and net payout");
+    }
+
     static void NetworkViews()
     {
+        Require(RoomProtocol.PublicPageUrl("http://192.168.1.5:18788/#/room/123456/private") ==
+            "http://192.168.1.5:18788/", "home excludes room invitation");
+        Require(RoomProtocol.PublicPageUrl("https://example.org/Holdem/index.html?token=private#/room/123456") ==
+            "https://example.org/Holdem/", "static homepage preserves the site path only");
+        Require(RoomProtocol.PublicPageUrl("file:///tmp/index.html") == null &&
+            RoomProtocol.PublicPageUrl("https://user@example.org/") == null, "reject non-public page URLs");
+        const string key = "A0123456789BCDEFA0123456789BCDEF";
+        Require(RoomProtocol.ParseAddress("http://192.168.1.7:18788/#/room/031729/" + key,
+            out string socket, out string room, out string grant) && socket == "ws://192.168.1.7:18788/ws" &&
+            room == "031729" && grant == key, "invitation separated from socket address");
+        Require(RoomProtocol.ParseInvitation("#/room/031729", out room, out grant) &&
+            room == "031729" && grant.Length == 0, "a number alone still needs a PIN");
+        foreach (var tail in new[] { "/", "/0123", "/" + key + "0", "/" + key + "/next", "/!" + key.Substring(1) })
+            Require(!RoomProtocol.ParseInvitation("#/room/031729" + tail, out _, out _), "invalid room link");
+        Require(RoomProtocol.IsWebHome("http://192.168.1.20:18788/") &&
+            RoomProtocol.IsWebHome("http://127.0.0.1:18788/") &&
+            RoomProtocol.IsWebHome("https://room.example/"), "desktop home link");
+        foreach (var bad in new[] { "", "file:///game", "ws://localhost:18788/ws", "http://user@example.com/",
+            "http://example.com/?pin=1234", "https://room.example/#/room/672451", "http://example.com/lobby" })
+            Require(!RoomProtocol.IsWebHome(bad), "private or invalid desktop link");
         Require(RoomProtocol.WebServerAddress(new Uri("http://192.168.1.20/play/index.html"))=="http://192.168.1.20:18788" &&
             RoomProtocol.WebServerAddress(new Uri("http://127.0.0.1:18763/"))=="http://127.0.0.1:18763" &&
             RoomProtocol.WebServerAddress(new Uri("https://room.example/play/"))=="https://room.example",
             "PC, IIS and bundled WebGL use the expected room endpoint");
+        Require(RoomProtocol.ParseAddress(RoomProtocol.LocalAddress, out string local, out _) &&
+            RoomProtocol.IsLocalHost(local) && RoomProtocol.IsLocalHost("ws://localhost:18788/ws") &&
+            !RoomProtocol.IsLocalHost("wss://localhost:18788/ws") &&
+            !RoomProtocol.IsLocalHost("ws://localhost:18888/ws") &&
+            !RoomProtocol.IsLocalHost("ws://127.0.0.1.example.com:18788/ws") &&
+            !RoomProtocol.IsLocalHost("ws://192.168.1.20:18788/ws"), "only default local endpoint can start LAN");
         Require(RoomProtocol.ParseAddress("192.168.1.20", out string ws, out _) &&
             ws == "ws://192.168.1.20:18788/ws", "bare LAN address");
         Require(RoomProtocol.ParseAddress("192.168.1.20:8080", out ws, out _) &&
@@ -697,8 +750,146 @@ static class CoreChecks
         Console.WriteLine($"PASS 3-9 seats, {eliminations} eliminations, {multi} multiple busts, {duels} duels, {busts} exits, {wins} wins");
     }
 
+    static void RoomAccounting()
+    {
+        // A fresh stack during one visit adds to that visit. A later visit with
+        // the same nickname and seat is a new, independent score.
+        var rows = new[] {
+            new RoomBuyIn { Visit = 1, Nick = "Jack", Seat = 1, FirstHand = 1, LastHand = 2,
+                Amount = 1000, CashOut = 1300, Hands = 2, StartedAt = 1234567890, ClosedAt = 1234567910, Status = BuyInStatus.TableEnded },
+            new RoomBuyIn { Visit = 2, Nick = "小雨", Seat = 2, FirstHand = 1, LastHand = 2,
+                Amount = 1000, CashOut = 700, Hands = 2, Status = BuyInStatus.Left },
+            new RoomBuyIn { Visit = 1, Nick = "Jack", Seat = 1, FirstHand = 3, LastHand = 3,
+                Amount = 1000, Balance = 995, Pending = 5 },
+            new RoomBuyIn { Visit = 3, Nick = "小雨", Seat = 2, FirstHand = 3, LastHand = 3,
+                Amount = 1000, Balance = 990, Pending = 10 }
+        };
+        var sheet = new RoomScores("123456", 3, rows);
+        Require(sheet.Players.Count == 3 && sheet.Total.Entries.Count == 4 && sheet.Total.BuyIn == 4000 &&
+            sheet.Total.Net == 0 && sheet.Total.Pending == 15 && sheet.Total.CashOut == 2000, "room totals");
+        Require(sheet.Players[0].Net == 300 && sheet.Players[1].Net == -300 &&
+            sheet.Players[0].BuyIn == 2000 && sheet.Players[0].Hands == 2 && sheet.Players[2].Net == 0 &&
+            sheet.Players[1].DisplayName != sheet.Players[2].DisplayName, "separate visits and multiple stacks");
+        string[] lines = sheet.ToCsv().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+        Require(lines.Length == 9 && lines.All(line => line.Split(',').Length == 19) &&
+            lines[2].Contains("1,Jack,在桌,2,2000,1300,995,5,300,2") && lines.Last().Contains("3,小雨,在桌"),
+            "score export columns and values");
+        string individual = sheet.ToCsv(3);
+        Require(individual.Contains("3,小雨,在桌") && !individual.Contains("2,小雨,已离桌") &&
+            !individual.Contains("Jack") && individual.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries).Length == 3,
+            "individual report excludes all other visits, including the same nickname");
+        Console.WriteLine("PASS room balances, pending bets, same-name visits and 19-column CSV");
+    }
+
+    // Spectators cannot inherit a private hand, local action permissions, or applause.
+    static void ObserverAndTiming()
+    {
+        var blind = new Hand(new[]{100,100}, 0, Cards.Shuffle(new Random(735)));
+        Require(!blind.FoldForAway(1), "away cannot act out of turn");
+        Require(blind.Act(0, new Decision(Move.Call)), "blind call");
+        Require(!blind.Act(1, new Decision(Move.Fold)), "manual free fold still illegal");
+        Require(blind.FoldForAway(1) && !blind.FoldForAway(1), "away free fold once");
+        Require(blind.Advance() && blind.Settled && blind.PublicView().Seats.All(p=>!p.Visible), "uncontested privacy");
+        Require(RoomProtocol.Duration(125000)=="00:02:05" && RoomProtocol.Duration(90123000)=="25:02:03", "room time");
+        Require(DecisionClock.PulseSeconds(0)==2 && DecisionClock.PulseSeconds(20000)==1.5f &&
+            DecisionClock.PulseSeconds(40000)==1 && DecisionClock.PulseSeconds(600000)==1, "pulse curve");
+        Require(!RoomProtocol.ForceAllowed(59999) && !RoomProtocol.ForceAllowed(60000) &&
+            RoomProtocol.ForceAllowed(60001), "strict one-minute host boundary");
+        Require(RoomProtocol.OlderService(new RoomMessage {Protocol=2, Type="error", Message="版本不一致，请更新客户端"}) &&
+            RoomProtocol.OlderService(new RoomMessage {Protocol=3, Type="error", Message="版本不一致，请更新客户端"}) &&
+            RoomProtocol.OlderService(new RoomMessage {Protocol=4, Type="error", Message="版本不一致，请更新客户端"}) &&
+            !RoomProtocol.OlderService(new RoomMessage {Protocol=5, Type="error", Message="版本不一致，请更新客户端"}) &&
+            !RoomProtocol.OlderService(new RoomMessage {Protocol=2, Type="pong"}), "only the legacy mismatch selects fallback");
+        var locked = new Hand(new[]{10,10}, 0, Cards.Shuffle(new Random(780)));
+        Require(!locked.FoldForAway(1) && locked.Act(0,new Decision(Move.Call)), "all-in blind protected");
+        Require(!locked.PublicView().Seats.Any(p=>p.Visible), "no public disclosure before reveal");
+        Require(locked.Advance() && locked.PublicView().AllInRevealed && locked.PublicView().Seats.All(p=>p.Visible),
+            "both hands public on runout");
+        int hands=0;
+        for(int seed=1;seed<=150;seed++)
+        {
+            var game = new Practice(6,seed,true);
+            if (!game.View.YourTurn || !game.View.CanRaise) continue;
+            game.Play(Decision.Aggressive(game.View,game.View.MaxTo));
+            game.Skip();
+            if (!game.WillWatch) continue;
+            while (game.NextHand())
+            {
+                Require(!game.View.YourTurn && !game.Play(new Decision(Move.Fold)), "no spectator action");
+                game.Skip();
+                Require(game.View.Settled && game.View.Seats.Sum(s=>s.Chips)==6000, "watch showdown funds");
+                foreach(var frame in game.Record.Frames)
+                {
+                    Require(frame.Spectating && !frame.YourTurn && !frame.CanRaise && frame.CurrentHand()=="", "public controls");
+                    foreach(var p in frame.Seats)
+                        Require(p.Visible==(!p.Folded && (frame.Showdown||frame.AllInRevealed)), "watch redaction");
+                    Require(HandCue.Victory(frame)==WinSound.None && Enumerable.Range(0, frame.Seats.Length).All(i=>frame.StartingSeat(i)!=0), "no local identity");
+                }
+                hands++;
+                Require(game.Record.Number<5000,"finite AI-only table");
+            }
+            Require(game.View.FundedCount==1,"AI table plays until last survivor");
+        }
+        Require(hands>10,"natural post-bust play");
+        Console.WriteLine("PASS public view, immediate away fold, room clock, motion and "+hands+" spectator hands");
+    }
+
+    // The layout and the service share physical seats and the same tier boundaries.
+    static void RoomAndPotChecks()
+    {
+        int mask=0;
+        foreach(int expected in new[]{1,5,7,3,8,2,6,4,9})
+        {
+            Require(RoomProtocol.AvailableSeat(mask)==expected,"dispersed seat "+expected);
+            mask|=1<<(expected-1);
+        }
+        Require(RoomProtocol.AvailableSeat(mask)==0,"full");
+        for(int a=1;a<=9;a++)for(int b=1;b<=9;b++)
+            Require(RoomProtocol.DisplaySlot(a,b)==(a-b+9)%9,"fixed clockwise layout");
+        var cutoffs=new[]{0,1,49,50,99,100,249,250,499,500,999,1000,1999,2000,9000};
+        Require(cutoffs.Select(PotLayer.ChipCount).SequenceEqual(new[]{0,1,1,3,3,5,5,8,8,12,12,16,16,20,20}),"chip tiers");
+        var pools=PotLayer.Divide(new[]{195,350,350,50,25,25},new[]{false,false,false,true,true,true},null);
+        Require(pools.Select(p=>p.Amount).SequenceEqual(new[]{685,310})&&pools[0].Includes(0)&&!pools[1].Includes(0),"995");
+        pools=PotLayer.Divide(new[]{250,350,1000,25,50,1000},new[]{false,false,false,true,false,false},null);
+        Require(pools.Select(p=>p.Amount).SequenceEqual(new[]{275,800,300,1300})&&pools.Where(p=>p.Includes(0)).Sum(p=>p.Amount)==1075,"multi all in");
+        var pending=new TableView {Pot=360,Seats=new[]{new Seat{Paid=80},new Seat{Paid=80,Folded=true},new Seat{Paid=200,Round=120}}};
+        Require(pending.Layers.Single().Amount==240&&pending.TableTotal==360,"current bets not banked");
+        var runout=new TableView {Pot=290,Actor=-1,AllInRevealed=true,
+            Seats=new[]{new Seat{Paid=40},new Seat{Paid=100},new Seat{Paid=150}}};
+        Require(runout.TableTotal==240&&runout.Layers.Select(p=>p.Amount).SequenceEqual(new[]{120,120}),"return 50 without a third pot");
+        var called=new TableView {Pot=480,Actor=-1,Seats=new[]{new Seat{Paid=200,Round=120},new Seat{Paid=80,Folded=true},new Seat{Paid=200,Round=120}}};
+        Require(called.Layers.Single().Amount==240&&PotLayer.From(called,true).Single().Amount==480,"sweep both increments once");
+        Require(PotLayer.Divide(new[]{200,50,100,150,250,300,350,400,400},new bool[9],null).Length==8,"eight tiers");
+        for(int dealt=0;dealt<=4;dealt+=dealt==0?3:1)
+        {
+            var deck=Enumerable.Range(0,52).ToArray();
+            var h=new Hand(new[]{1000,1000},0,deck);
+            int value;
+            Require(!h.TryPreview(5,out value),"preview before settlement");
+            while(h.PublicView().Board.Length<dealt)
+            {
+                if(h.Actor<0)h.Advance();else h.Act(h.Actor,Decision.Passive(h.ViewFor(h.Actor)));
+            }
+            if(dealt>0) Require(h.Act(h.Actor,new Decision(Move.Bet,20)),"bet for early finish");
+            Require(h.Act(h.Actor,new Decision(Move.Fold))&&h.Advance()&&h.Settled,"early finish");
+            var before=h.PublicView();
+            foreach(int slot in new[]{5,4,2,1,3,6,0})
+            {
+                bool valid=slot>dealt&&slot<=5;
+                Require(h.TryPreview(slot,out value)==valid,"only undealt slots");
+                if(valid)Require(value==new[]{5,6,7,9,11}[slot-1],"burns and original deck");
+            }
+            Require(before.Board.SequenceEqual(h.PublicView().Board)&&before.Pot==h.PublicView().Pot,"preview never settles twice");
+        }
+        Console.WriteLine("PASS seat spacing, chip tiers, side pots, post-hand previews with burns");
+    }
+
     public static void Main()
     {
+        RoomAndPotChecks();
+        RoomAccounting();
+        ObserverAndTiming();
+        GuidedPractice();
         Rankings();
         Pots();
         WinnerHighlights();

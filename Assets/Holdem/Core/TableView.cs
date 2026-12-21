@@ -48,17 +48,35 @@ namespace Holdem
     {
         public Street Street;
         public int Button, Actor, Pot, Price, Increment;
-        public bool CanRaise, Settled, Showdown, AllInRevealed;
+        public bool CanRaise, Settled, Showdown, AllInRevealed, Spectating;
         public Seat[] Seats;
         public int[] Board;
         public Prize[] Pots;
+        // Online values arrive from the room. Older hand records and solo play
+        // can derive the exact same public tiers from their contribution totals.
+        [NonSerialized] PotLayer[] pools;
+        public PotLayer[] Layers => pools ?? (pools = PotLayer.From(this));
+        public void UseServerPools(PotLayer[] value) => pools = value;
+
+        // While calls remain possible, the total includes all outstanding bets.
+        // During a locked runout an unmatched overbet no longer belongs to a pot.
+        public int TableTotal
+        {
+            get
+            {
+                if (!AllInRevealed || Settled) return Pot;
+                int amount = 0;
+                foreach (var layer in Layers) amount += layer.Amount;
+                return amount;
+            }
+        }
         public string Event;
         // Actual thinking time for the action leading to this frame. Older records have no timing.
         public int ActionMs;
 
         public int Small => Seats.Length == 2 ? Button : (Button + 1) % Seats.Length;
         public int Big => (Small + 1) % Seats.Length;
-        public bool YourTurn => Actor == 0 && !Settled;
+        public bool YourTurn => !Spectating && Actor == 0 && !Settled;
         public string Stage => Settled ? "结算" : StageName(Street);
         public bool NeedsShowdownFlip => Settled && Showdown && !AllInRevealed;
 
@@ -87,7 +105,7 @@ namespace Holdem
                 return count;
             }
         }
-        public bool CanDealAgain => Settled && Seats[0].Chips > 0 && FundedCount >= 2;
+        public bool CanDealAgain => Settled && (Spectating || Seats[0].Chips > 0) && FundedCount >= 2;
 
         // Only fresh bets move. Folded contributions stay on the table, while prior streets
         // have already reached the pot and must not animate again on a check-through.
@@ -142,6 +160,18 @@ namespace Holdem
             if (live != 2) return "";
             string percent = (100f * CallCost / (Pot + CallCost)).ToString("0.#");
             return "跟注持平需 " + percent + "%";
+        }
+
+        // Before the flop two suited cards are not a flush. From the flop onwards
+        // evaluate all five, six or seven available cards, including a board-only hand.
+        public string CurrentHand()
+        {
+            if (Spectating) return "";
+            var me = Seats[0];
+            if (!me.Visible || me.Second == Cards.Hidden) return "";
+            if (Board.Length >= 3) return MadeHand(0);
+            int a = Cards.Rank(me.First), b = Cards.Rank(me.Second);
+            return (a == b ? "一对 " : "高牌 ") + Cards.RankText(System.Math.Max(a, b));
         }
 
         public string MadeHand(int index)

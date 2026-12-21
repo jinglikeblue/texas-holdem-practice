@@ -9,37 +9,79 @@ const live = new Set();
 let seq = 0;
 
 class Client {
+  reactions=[];
+  previews=[];
   async open(command) {
     this.socket = new WebSocket(endpoint);
     live.add(this);
     this.socket.addEventListener("message", e => {
       const data = JSON.parse(e.data);
-      assert.equal(data.Protocol, 2);
-      if (data.Type!=="welcome") assert.ok(!("Pin" in data),"PIN must not be disclosed before admission");
-      if (data.Type === "rooms") this.rooms = data.Rooms;
+      assert.equal(data.Protocol, 5);
+      if (data.Type!=="welcome") assert.ok(!("Pin" in data) && !("Invite" in data) && !("InviteKey" in data),
+        "the PIN and invitation must not be disclosed before admission");
+      if(data.Type==="reaction"){
+        assert.ok(!data.Token&&!data.Frame&&!data.Names&&!data.Members&&!data.Earlier&&!data.Message);
+        this.reactions.push(data);
+      }
+      else if(["reaction-error","apply-error","denied"].includes(data.Type))this.error=data.Message;
+      else if(data.Type==="preview"){
+        assert.ok(!data.Frame&&!data.Names&&!data.Token&&data.Preview.Slot>=1&&data.Preview.Slot<=5);
+        this.previews.push(data.Preview);
+      }
+      else if (data.Type === "pong") this.probed = true;
+      else if (data.Type === "rooms") this.rooms = data.Rooms;
       else if (data.Type === "pending") {
         assert.ok(!data.Token && !data.Members && !data.Frame && !data.Qr && !data.Pin);
         this.pending=true;
       } else if (data.Type === "welcome") {
-        assert.match(data.Pin,/^[0-9]{4}$/);
         this.pending=false;
         this.token = data.Token;
         assert.equal(this.token.length, 64);
-        assert.equal(data.Invite, "http://127.0.0.1:" + port + "/#/room/" + data.Code);
+        if(!data.Invite){
+          assert.ok(!data.Pin&&!data.Qr);
+          this.inviteKey=null;
+          return;
+        }
+        assert.match(data.Pin,/^[0-9]{4}$/);
+        const base = "http://127.0.0.1:" + port + "/#/room/" + data.Code + "/";
+        assert.ok(data.Invite.startsWith(base));
+        this.inviteKey=data.Invite.slice(base.length);
+        assert.match(this.inviteKey,/^[0-9A-F]{32}$/);
         assert.ok(Number.isInteger(Math.sqrt(data.Qr.length)) && /^[01]+$/.test(data.Qr));
+      } else if (data.Type === "scores") {
+        assert.ok(!data.Token && !data.Members && !data.Qr && !data.Names && !data.Frame && !data.Earlier);
+        assert.ok(!/"(First|Second|Secret|Deck|Board|Pin|Invite|Token)"/.test(e.data),"private data in room report");
+        this.parts.push(...data.BuyIns);
+        if(!data.MoreScores)this.rows=this.parts;
       } else if (data.Type === "state") {
+        assert.ok(!data.BuyIns&&!data.Preview,"history and preview replies are separate");
         assert.ok(!data.Token && !e.data.includes('"Pin"') && !e.data.includes('"Secret"') && !e.data.includes('"Deck"'));
         this.state = data;
         if (data.HasHand) {
           const { Seats, Board, Showdown, Settled, AllInRevealed } = data.Frame;
+          const ranked=Seats.slice().sort((a,b)=>b.Paid-a.Paid);
+          const uncalled=AllInRevealed&&!Settled&&!ranked[0].Folded ? ranked[0].Paid-ranked[1].Paid : 0;
+          assert.equal(data.Pools.reduce((a,p)=>a+p.Amount,0),data.Frame.Pot-uncalled-(Settled?0:Seats.reduce((a,p)=>a+p.Round,0)));
+          for(const [n,pool] of data.Pools.entries()){
+            assert.ok(pool.Amount>0&&pool.Eligible>0&&pool.Floor===(n?data.Pools[n-1].Ceiling:0));
+            if(Settled)assert.equal(data.Frame.Pots[n].Amount,pool.Amount,"pool matches payout");
+            for(let j=0;j<Seats.length;j++)if(pool.Eligible&(1<<j))assert.ok(!Seats[j].Folded);
+          }
+          if(Settled)assert.equal(data.Pools.length,data.Frame.Pots.length);
+          assert.ok(!("PublicPools" in data.Frame),"single source of public amounts");
           if (AllInRevealed && !Settled) {
             assert.equal(data.Frame.Actor,-1);
             assert.ok(Seats.filter(s=>!s.Folded && s.Chips>0).length<=1);
             assert.ok(Seats.every(s=>s.Round===0));
           }
-          assert.ok(Seats[0].First >= 0 && Seats[0].Second >= 0);
-          assert.equal(data.Names[0], data.Members.find(m => m.Id === data.You).Nick);
-          for (const p of Seats.slice(1)) {
+          if(data.Watching){
+            assert.equal(data.You,0);assert.ok(data.Frame.Spectating && !data.Frame.CanRaise);
+            assert.ok(!data.Earlier?.length);
+          }else{
+            assert.ok(Seats[0].First >= 0 && Seats[0].Second >= 0);
+            assert.equal(data.Names[0], data.Members.find(m => m.Id === data.You).Nick);
+          }
+          for (const p of Seats.slice(data.Watching?0:1)) {
             const visible = (AllInRevealed || (Settled && Showdown)) && !p.Folded;
             assert.equal(p.First >= 0, visible);
             assert.equal(p.Second >= 0, visible);
@@ -47,15 +89,16 @@ class Client {
           assert.ok([0, 3, 4, 5].includes(Board.length));
         }
       } else if (data.Type === "error") this.error = data.Message;
+      else if (data.Type === "removed") this.removed=data.Message;
     });
     await once(this.socket, "open");
     this.send(command);
-    await wait(() => this.error || this.pending || this.rooms || this.state, "handshake");
+    await wait(() => this.error || this.pending || this.rooms || this.state || this.probed, "handshake");
     return this;
   }
   send(data) {
     this.error = null;
-    this.socket.send(JSON.stringify({ Protocol: 2, Id: String(++seq), ...(data.Op==="create"?{Pin:"0427"}:{}), ...data }));
+    this.socket.send(JSON.stringify({ Protocol: 5, Id: String(++seq), ...(data.Op==="create"?{Pin:"0427"}:{}), ...data }));
   }
   act(Action,Target=0) {
     const {Hand,Revision} = this.state;
@@ -67,6 +110,14 @@ class Client {
     this.send(data);
     await wait(() => this.error, "rejection");
     assert.match(this.error, expected);
+  }
+  async scores() {
+    this.parts=[];this.rows=null;
+    this.send({Op:"scores"});
+    await wait(()=>this.rows||this.error,"score snapshot");
+    assert.ok(this.rows,this.error);
+    assert.equal(this.rows.reduce((n,r)=>n+r.Balance+r.CashOut+r.Pending-r.Amount,0),0,"room chips conserved");
+    return this.rows;
   }
   close(leave=false) {
     if (leave && this.socket.readyState === WebSocket.OPEN) this.send({Op:"leave"});
@@ -109,14 +160,14 @@ async function join(code,Nick,Pin="0427") {
   if (!host.state.Playing) {
     const guest=await connect({Op:"join",Code:code,Nick,Pin});
     assert.ok(!guest.pending && guest.token && !guest.state.Playing);
-    assert.ok(guest.state.Members.find(m=>m.Id===guest.state.You).Ready, "new seat should be ready");
+    assert.ok(guest.state.Members.every(m=>!("Ready" in m)), "no ready flag in lobby");
     await wait(()=>host.state.Members.some(m=>m.Id===guest.state.You),"idle admission");
     assert.ok(!host.state.RequestId && !host.state.PendingCount);
     return guest;
   }
   const guest=await apply(code,Nick,Pin);
   await decide(host,guest,Nick);
-  assert.ok(guest.state.Members.find(m=>m.Id===guest.state.You).Ready,"late seat should be ready");
+  assert.ok(guest.state.Members.find(m=>m.Id===guest.state.You).Waiting,"approval reserves a seat");
   return guest;
 }
 async function list() {
@@ -128,6 +179,28 @@ async function list() {
   c.close(); return rows;
 }
 
+// Match the Windows client's probe and single create on the same socket. Use a
+// disposable, loopback-only --embedded process so other tables never affect this test.
+async function embeddedChecks(){
+  const host=await new Client().open({Op:"ping"});
+  assert.ok(host.probed && !host.state && !host.token);
+  assert.deepEqual(await list(),[]);
+  host.send({Op:"create",Capacity:4,Nick:"Lake"});
+  await wait(()=>host.state,"create after probe");
+  const code=host.state.Code, next=await join(code,"Rain");
+  host.close(true);
+  await wait(()=>next.state.Host===next.state.You,"inherited table survives original client");
+  const token=next.token;
+  next.close();
+  // A single disconnected player has 30 seconds to return, longer than the idle limit.
+  await delay(16500);
+  const resumed=await connect({Op:"resume",Code:code,Token:token});
+  assert.equal(resumed.state.Members.length,1);
+  assert.equal(resumed.state.You,resumed.state.Host);
+  resumed.close(true);
+  console.log("PASS embedded probe, one create, host handoff and reconnect after 16.5s");
+}
+
 async function admissionChecks(){
   for (const Pin of ["","123","12345","十二三四","1a34"])
     await deny({Op:"create",Capacity:4,Pin},/口令/);
@@ -137,8 +210,8 @@ async function admissionChecks(){
   for(const Pin of ["","123","12345","123x","0000"])
     await deny({Op:"join",Code:code,Nick:"Jack",Pin},/口令/);
   const group=[owner,await join(code,"Rose")];
-  assert.ok(owner.state.Members.every(m=>m.Ready) && !owner.state.Playing);
-  await ready(group);
+  assert.ok(owner.state.CanStart && !owner.state.Playing);
+  await startGroup(group);
   await deny({Op:"join",Code:code,Nick:"Jack",Pin:"0000"},/口令/);
   assert.ok(!owner.state.RequestId && owner.state.Members.length===2);
   const denied=await apply(code,"小明");
@@ -162,24 +235,26 @@ async function admissionChecks(){
   await decide(owner,last,"九号");group.push(last);
   await wait(()=>extra.error,"full table second applicant refused");
   assert.ok(/满/.test(extra.error)&&!extra.token);extra.close();
+  await last.reject({Op:"ready",Ready:false},/未识别/);
+  assert.ok(!last.state.HasHand && !last.state.Frame, "waiting screen cannot opt out or see the live hand");
   await delay(800);
   group[owner.state.Frame.Actor].act(3);
-  await wait(()=>group.every(p=>p.state.Hand===2 && p.state.HasHand),"auto-ready next hand with nine seats",9500);
+  await wait(()=>group.every(p=>p.state.Hand===2 && p.state.HasHand),"automatic next hand with nine seats",9500);
   const v=owner.state;
   assert.equal(v.Names.length,9);
   validate(group);
-  const turn=group[v.Frame.Actor], other=group.find(c=>c!==turn&&c!==owner);
+  const turn=group.find(c=>c.state.Frame.Actor===0), other=group.find(c=>c!==turn&&c!==owner);
   const slot=other.state.You;
   await delay(1180);
   other.close(true);
   await wait(()=>owner.state.Revision>v.Revision && turn.state.Revision>v.Revision,"out-of-turn departure");
-  assert.ok(turn.state.Frame.Actor===0 && owner.state.Frame.Seats[group.indexOf(other)].Folded);
+  assert.ok(turn.state.Frame.Actor===0 && owner.state.Frame.Seats[owner.state.Visits.indexOf(other.state.YouVisit)].Folded);
   assert.equal(owner.state.Members.length,8);
   assert.ok((await list()).some(r=>r.Code===code && r.Count===8 && r.Playing));
   const departedRevision=owner.state.Revision;
   const late=await join(code,"替补");
   assert.equal(late.state.You,slot);
-  assert.ok(!late.state.HasHand && !late.state.Frame && !late.state.Names && late.state.Members.find(m=>m.Id===slot).Ready);
+  assert.ok(!late.state.HasHand && !late.state.Frame && !late.state.Names && late.state.Members.find(m=>m.Id===slot).Waiting);
   assert.equal(owner.state.Revision,departedRevision);
   await deny({Op:"resume",Code:code,Token:other.token},/保留时间/);
   await wait(()=>turn.state.Revision===departedRevision,"same actor");
@@ -191,7 +266,7 @@ async function admissionChecks(){
   // A new host inherits outstanding applications. A free check is still a fold on voluntary exit.
   const h=await connect({Op:"create",Capacity:3,Nick:"王小明"});
   const g=await join(h.state.Code,"Grace");
-  await ready([h,g]);
+  await startGroup([h,g]);
   const sub=await apply(h.state.Code,"李白");
   await wait(()=>h.state.Applicant==="李白","transferable request");
   h.close(true);
@@ -210,9 +285,201 @@ async function admissionChecks(){
   await wait(()=>small.state.Frame.Settled,"walk paid");
   assert.equal(small.state.Frame.Seats[0].Award,20);
   await wait(()=>carry.state && !carry.state.Playing,"pending join at end of game",8500);
-  assert.ok(carry.state.Members.find(m=>m.Id===carry.state.You).Ready && !carry.state.HasHand);
+  assert.ok(carry.state.Members.find(m=>m.Id===carry.state.You).Connected && !carry.state.HasHand);
+  await wait(()=>!small.state.Playing && small.state.Host===small.state.You,"back to lobby with surviving host");
+  small.send({Op:"start"});
+  await wait(()=>small.state.HasHand && carry.state.HasHand,"host starts next table without ready");
   carry.close(true); small.close(true);
-  console.log("PASS mandatory PIN, direct ready admission when idle, host review in play, end-of-table queue, 9 seats and transfers");
+  console.log("PASS mandatory PIN, direct admission when idle, host review in play, end-of-table queue, 9 seats and transfers");
+}
+
+// Exercise a real room through multiple deals, replacements and a fresh table.
+async function scoreChecks() {
+  const host=await connect({Op:"create",Capacity:9,Nick:"庄家"});
+  const code=host.state.Code;
+  let b=await join(code,"Bob");
+  await deny({Op:"scores",Code:code},/加入房间/);
+  assert.deepEqual(await b.scores(),[],"waiting without cards has no buy-in");
+  await startGroup([host,b]);
+  const first=await host.scores();
+  assert.equal(first.length,2);
+  assert.equal(first.reduce((s,r)=>s+r.Pending,0),15);
+  assert.ok(first.every(r=>r.Amount===1000&&r.Balance+r.Pending===1000&&r.Hands===0));
+  const token=b.token;
+  b.close();
+  await wait(()=>host.state.Members.some(m=>!m.Connected),"offline B");
+  assert.equal((await host.scores())[1].Status,1);
+  b=await connect({Op:"resume",Code:code,Token:token});
+  assert.deepEqual(await b.scores(),first,"reconnect must not rebuy");
+  const late=await apply(code,"Rose");
+  await late.reject({Op:"scores"},/等待房主/);
+  late.error=null;
+  await decide(host,late,"Rose");
+  await late.reject({Op:"scores"},/下一手入座/);
+  late.error=null;
+  assert.equal((await host.scores()).length,2,"approved but not yet dealt");
+  await delay(1000);
+  [host,b][host.state.Frame.Actor].act(3);
+  await wait(()=>host.state.Frame.Settled,"first payout");
+  const result=await host.scores();
+  assert.ok(result.every(r=>r.Hands===1&&!r.Pending));
+  assert.deepEqual(result.map(r=>r.Balance-r.Amount).sort((x,y)=>x-y),[-5,5]);
+  await wait(()=>late.state.HasHand&&host.state.Hand===2,"newcomer gets cards",9400);
+  const second=await host.scores();
+  assert.equal(second.length,3);
+  assert.ok(second[2].Late && second[2].FirstHand===2 && second[2].Amount===1000);
+  await delay(1100);
+  const oldSeat=b.state.You;
+  b.close(true);
+  await wait(()=>host.state.Members.length===2,"B exited");
+  const departed=(await host.scores())[1];
+  assert.equal(departed.Status,2,"cash out awaits settlement");
+  const replacement=await join(code,"May");
+  // With seat 1 and 7 still occupied, seat 4 maximises both distances.
+  assert.equal(oldSeat,5);
+  assert.equal(replacement.state.You,4);
+  assert.equal((await host.scores()).length,3);
+  // The other two players finish the hand; do not charge the pending replacement.
+  for(let n=0;n<12&&!host.state.Frame.Settled;n++){
+    const actor=[host,late].find(p=>p.state.Frame.Actor===0);
+    if(!actor){await delay(380);continue;}
+    const v=actor.state.Frame;
+    if(v.Price>v.Seats[0].Round)actor.act(3);
+    else if(v.CanRaise)actor.act(v.Price?7:6,Math.max(30,v.Price+20));
+    else actor.act(4);
+    await delay(500);
+  }
+  await wait(()=>host.state.Frame.Settled,"settle after B exits");
+  const paid=await host.scores();
+  assert.ok(paid[1].ClosedAt>0 && paid[1].Balance===0 && paid[1].CashOut>0 && paid[1].Hands===2);
+  await wait(()=>host.state.Hand===3&&replacement.state.HasHand,"replacement seated",9600);
+  const swapped=await replacement.scores();
+  assert.equal(swapped.length,4);
+  assert.equal(swapped[1].Nick,"Bob");assert.equal(swapped[3].Nick,"May");
+  assert.equal(swapped[1].Seat,oldSeat);
+  assert.equal(swapped[3].Seat,replacement.state.You);
+  assert.deepEqual(swapped[1],paid[1],"prior participant unchanged after replacement");
+  late.close(true);replacement.close(true);
+  await wait(()=>!host.state.Playing,"lobby after table closed",10000);
+  const ended=await host.scores();
+  assert.ok(ended.every(r=>r.ClosedAt>0&&!r.Pending&&!r.Balance));
+  assert.equal(ended.reduce((n,r)=>n+r.CashOut,0),4000);
+  const returning=await join(code,"Bob");
+  await startGroup([host,returning]);
+  const another=await host.scores();
+  assert.equal(another.length,6);
+  const bob=another.filter(r=>r.Nick==="Bob"), owner=another.filter(r=>r.Nick==="庄家");
+  assert.equal(bob.length,2);assert.notEqual(bob[0].Visit,bob[1].Visit);
+  assert.equal(owner.length,2);assert.equal(owner[0].Visit,owner[1].Visit);
+  assert.ok(bob.every(r=>r.Amount===1000));
+  assert.deepEqual(another.slice(0,4),ended);
+  host.close(true);
+  await wait(()=>returning.state.Host===returning.state.You,"new owner can read history");
+  assert.equal((await returning.scores()).length,6);
+  returning.close(true);
+  console.log("PASS all-time room scores, blind neutrality, disconnect, late entry, replacement, payouts, rebuy and transfer");
+}
+
+// Invitees can watch public play before approval. Only a deal creates a buy-in.
+async function invitationChecks() {
+  const owner=await connect({Op:"create",Capacity:3,Nick:"Tom",Pin:"0010"});
+  const second=await connect({Op:"create",Capacity:2,Nick:"Bea",Pin:"0010"});
+  const link={Op:"join",Code:owner.state.Code,InviteKey:owner.inviteKey};
+  assert.notEqual(owner.inviteKey,second.inviteKey);
+  await deny({...link,Code:second.state.Code,Nick:"Sean"},/失效/);
+  await deny({...link,InviteKey:"invalid",Pin:"0010",Nick:"Sean"},/失效/);
+  await deny({...link,InviteKey:"",Nick:"Sean"},/口令/);
+  // Deliberately trigger a random name. The other fixture names do not appear in the name pool.
+  const early=await connect({...link,Nick:"Tom",AutoNick:true});
+  assert.ok(!early.pending && early.state.Members.every(m=>m.Connected));
+  assert.notEqual(early.state.Members[1].Nick,"Tom");
+  assert.equal(early.state.You,5,"even a smaller room uses the nine physical positions");
+  assert.equal(early.inviteKey,owner.inviteKey);
+  await startGroup([owner,early]);
+  const denied=await connect({...link,Nick:"Jo"});
+  assert.ok(denied.state.Applying && denied.state.Watching && !denied.inviteKey && denied.token);
+  await wait(()=>owner.state.Applicant==="Jo","guest application");
+  owner.send({Op:"reject",Id:owner.state.RequestId});
+  await wait(()=>/拒绝/.test(denied.error),"invited spectator rejected");
+  denied.close();
+  const late=await connect({...link,Nick:"Kara"});
+  assert.ok(late.state.Applying && late.state.HasHand && !late.inviteKey);
+  await late.reject({Op:"scores"},/入座/);
+  await late.reject({Op:"apply",RosterVersion:late.state.RosterVersion},/不能/);
+  const other=await connect({...link,Nick:"Jim"});
+  await wait(()=>owner.state.Applicant==="Kara"&&owner.state.PendingCount===2,"two applications");
+  owner.send({Op:"approve",Id:owner.state.RequestId});
+  await wait(()=>late.state.Reserved&&!other.state.Applying&&!owner.state.RequestId,"only one vacancy");
+  assert.ok(late.state.HasHand && late.state.Watching && late.state.Playing && !late.state.Earlier?.length);
+  assert.ok(other.state.Watching && !other.state.CanApply && !late.state.CanScore && !late.inviteKey);
+  assert.equal((await owner.scores()).length,2);
+  const full=await connect({...link,Nick:"Sean"});
+  assert.ok(full.state.Watching&&!full.state.Applying&&!full.state.CanApply&&!full.state.Reserved);
+  const oldHand=full.state.Hand, oldRevision=full.state.Revision;
+  await full.reject({Op:"act",Hand:oldHand,Revision:oldRevision,Action:3},/观战/);
+  await full.reject({Op:"reaction",TargetVisit:early.state.YouVisit,Hand:oldHand,Reaction:2},/无法/);
+  const viewToken=full.token;full.close();
+  const resumed=await connect({Op:"resume",Code:owner.state.Code,Token:viewToken});
+  assert.ok(resumed.state.Watching&&!resumed.state.Applying&&!resumed.inviteKey);
+  late.close();
+  await wait(()=>owner.state.Members.some(m=>m.Waiting&&!m.Connected),"reserved seat offline");
+  const held=await connect({Op:"resume",Code:owner.state.Code,Token:late.token});
+  assert.ok(held.state.Reserved&&held.state.Watching&&!held.state.CanApply&&!held.inviteKey);
+  await delay(850);
+  [owner,early][owner.state.Frame.Actor].act(3);
+  await wait(()=>owner.state.Frame.Settled,"early settlement");
+  const peek=(c,BoardSlot)=>c.send({Op:"preview",Hand:owner.state.Hand,Revision:owner.state.Revision,BoardSlot});
+  peek(owner,5);
+  await delay(1100);
+  assert.equal(owner.previews.length,0,"not before payout");
+  peek(owner,5);peek(resumed,5);peek(held,4);peek(owner,0);peek(owner,6);
+  await wait(()=>owner.previews.length===1,"only the requested river");
+  peek(owner,4);peek(owner,5);
+  await wait(()=>owner.previews.length===3,"turn and repeat");
+  assert.equal(owner.previews[0].Card,owner.previews[2].Card);
+  assert.notEqual(owner.previews[0].Card,owner.previews[1].Card);
+  assert.ok([early,resumed,other,held].every(c=>!c.previews.length));
+  owner.send({Op:"reaction",Hand:1,TargetVisit:early.state.YouVisit,Reaction:2});
+  await wait(()=>[early,resumed,other,held].every(c=>c.reactions.length===1),"settled reactions to public guests");
+  await wait(()=>held.state.HasHand && !held.state.Watching&&held.state.Hand===2,"invited player enters next deal",9700);
+  assert.equal(held.state.Members.length,3);
+  assert.ok(held.inviteKey && held.state.CanScore && !held.state.Reserved);
+  assert.equal((await held.scores()).length,3);
+  held.close(true);
+  await wait(()=>resumed.state.CanApply&&other.state.CanApply,"vacancy offered to spectators");
+  assert.ok(!owner.state.Applicant&&!resumed.state.Applying);
+  resumed.send({Op:"apply",RosterVersion:resumed.state.RosterVersion});
+  await wait(()=>resumed.state.Applying&&owner.state.Applicant==="Sean","manual application");
+  await resumed.reject({Op:"apply",RosterVersion:resumed.state.RosterVersion},/不能/);
+  assert.equal(owner.state.PendingCount,1);
+  resumed.close();
+  await wait(()=>!owner.state.Applicant,"pending disconnect withdraws");
+  for(const c of [owner,early,other,second])c.close(true);
+  await delay(160);
+  await deny({...link,Nick:"Sean"},/不存在|关闭/);
+  console.log("PASS private preview, public invite, approval, manual vacancy, competition, reconnect, rejection, next hand, full and closed rooms");
+}
+
+// A new host inherits authority immediately, without any readiness handshake.
+async function hostChecks() {
+  const owner=await connect({Op:"create", Capacity:9, Nick:"Will"});
+  await owner.reject({Op:"start"},/至少.*两人/);
+  await owner.reject({Op:"ready",Ready:false},/未识别/);
+  const code=owner.state.Code;
+  const next=await join(code,"Eve"), guest=await join(code,"Jay");
+  await wait(()=>owner.state.CanStart && !next.state.CanStart,"host-only deal");
+  owner.close(true);
+  await wait(()=>next.state.Host===next.state.You,"transfer to online guest");
+  next.send({Op:"start"});
+  await wait(()=>next.state.HasHand&&guest.state.HasHand,"new host can deal without ready");
+  const revision=next.state.Revision, token=next.token;
+  next.send({Op:"sync"});
+  await wait(()=>Array.isArray(next.state.Earlier),"targeted catchup");
+  assert.equal(next.state.Revision,revision);
+  assert.equal(next.token,token);
+  assert.ok(!guest.state.Earlier && !guest.state.Frame.Seats[1].Visible);
+  next.close(true); guest.close(true);
+  console.log("PASS no readiness check, handoff and private socket catchup");
 }
 
 async function deny(cmd, expected) {
@@ -222,13 +489,14 @@ async function deny(cmd, expected) {
   assert.equal(c.state, undefined);
   c.close();
 }
-async function ready(group) {
-  await wait(()=>group.every(p=>p.state.Members.length===group.length && p.state.Members.every(m=>m.Ready)), "automatic ready");
+async function startGroup(group) {
+  await wait(()=>group.every(p=>p.state.Members.length===group.length && p.state.Members.every(m=>m.Connected)), "everyone in the lobby");
   group[0].send({Op:"start"});
   await wait(()=>group.every(p=>p.state.HasHand),"start");
 }
 function validate(group) {
   const first = group[0].state;
+  group=first.Visits.map(visit=>group.find(c=>c.state.YouVisit===visit));
   const {Seats, Board, Pot, Actor, Button, Settled, Pots} = first.Frame;
   const n = Seats.length;
   assert.equal(new Set(group.flatMap(p => [p.state.Frame.Seats[0].First, p.state.Frame.Seats[0].Second]).concat(Board)).size,n*2+Board.length);
@@ -238,6 +506,14 @@ function validate(group) {
     assert.equal(v.Button,(Button+n-i)%n);
     assert.equal(v.Pot,Pot);
     assert.deepEqual(v.Board,Board);
+    for(let k=0;k<n;k++){
+      assert.equal(packet.Slots[k],first.Slots[(i+k)%n]);
+      assert.equal(packet.Visits[k],first.Visits[(i+k)%n]);
+    }
+    for(const [idx,pool] of packet.Pools.entries()){
+      assert.equal(pool.Amount,first.Pools[idx].Amount);
+      for(let k=0;k<n;k++)assert.equal((pool.Eligible>>k)&1,(first.Pools[idx].Eligible>>((i+k)%n))&1);
+    }
     for (let j=0;j<n;j++) {
       assert.equal(packet.Names[j],first.Names[(i+j)%n]);
       for (const key of ["Chips","Paid","Round","Award","Refund","Folded"]) assert.equal(v.Seats[j][key],Seats[(i+j)%n][key]);
@@ -247,6 +523,7 @@ function validate(group) {
   }
 }
 async function play(group, raise) {
+  group=group[0].state.Visits.map(visit=>group.find(c=>c.state.YouVisit===visit));
   const num=group[0].state.Hand;
   for(let step=0;step<80;step++) {
     const s=group[0].state, v=s.Frame;
@@ -274,12 +551,398 @@ async function play(group, raise) {
   throw Error("hand loop");
 }
 
+// Test all four emotes on real sockets, including role gating and a recycled seat.
+async function reactionChecks(){
+  const host=await connect({Op:"create",Nick:"Sam",Capacity:5});
+  const code=host.state.Code, leo=await join(code,"Leo"), eva=await join(code,"Eva");
+  const send=(c,to,kind,hand=1)=>({Op:"reaction",Hand:hand,TargetVisit:to.state.YouVisit,Reaction:kind});
+  await host.reject(send(host,eva,1,0),/无法/);
+  await startGroup([host,leo,eva]);
+  const late=await join(code,"Owen");
+  const orig=host.state, first=orig.Revision;
+  await late.reject(send(late,eva,1),/无法/);
+  await host.reject(send(host,late,1),/无法/);
+  await host.reject(send(host,host,2),/无法/);
+  await host.reject(send(host,eva,7),/无法/);
+  await host.reject(send(host,eva,2,0),/无法/);
+  for(let reaction=1;reaction<=4;reaction++){
+    const packet={...send(host,eva,reaction),Id:"emote"+reaction,SenderVisit:999,Nick:"Bogus"};
+    host.send(packet);host.send(packet);
+    await wait(()=>[host,leo,eva].every(c=>c.reactions.length>=reaction),"whole table saw the reaction");
+    for(const c of [host,leo,eva]){
+      const event=c.reactions.at(-1);
+      assert.equal(event.SenderVisit,host.state.YouVisit);
+      assert.equal(event.TargetVisit,eva.state.YouVisit);
+      assert.equal(event.Reaction,reaction);
+      assert.equal(event.Hand,1);
+    }
+    assert.equal(late.reactions.length,0);
+  }
+  host.send({Op:"sync"});
+  await wait(()=>host.state!==orig,"catchup");
+  assert.equal(host.reactions.length,4);assert.equal(host.state.Revision,first);
+  assert.deepEqual(host.state.Frame,orig.Frame);assert.equal(host.state.TurnId,orig.TurnId);
+  const oldVisit=eva.state.YouVisit, secret=eva.token;
+  eva.close();
+  await wait(()=>host.state.Members.some(m=>m.Visit===oldVisit&&!m.Connected),"target offline");
+  await host.reject(send(host,eva,1),/无法/);
+  const back=await connect({Op:"resume",Code:code,Token:secret});
+  assert.equal(back.reactions.length,0);
+  back.close(true);
+  await wait(()=>!host.state.Members.some(m=>m.Visit===oldVisit),"target gone");
+  const replacement=await join(code,"Eva");
+  assert.equal(replacement.state.You,eva.state.You);assert.notEqual(replacement.state.YouVisit,oldVisit);
+  await host.reject(send(host,eva,4),/无法/);
+  assert.equal(replacement.reactions.length,0);
+  await delay(1000);
+  [host,leo].find(c=>c.state.Frame.Actor===0).act(3);
+  await wait(()=>host.state.Frame.Settled,"lock");
+  const closedRevision=host.state.Revision;
+  host.send(send(host,leo,3));
+  await wait(()=>leo.reactions.length===5,"settlement reaction");
+  assert.equal(host.state.Revision,closedRevision);
+  [host,leo,late,replacement].forEach(p=>p.close(true));
+  console.log("PASS 4 reactions, identity, deduplication, offline, observers, late entry, slot reuse, lock, unaffected hand");
+}
+
+// A separate room can run the one-minute decision check while shorter cases execute.
+async function managerChecks() {
+  const owner=await connect({Op:"create",Nick:"Sam",Capacity:9});
+  const code=owner.state.Code;
+  const members=[owner,await join(code,"Luke"),await join(code,"Eva")];
+  await startGroup(members);
+  await delay(1000);
+  if(owner.state.Frame.Actor===0) {
+    owner.act(5);
+    await wait(()=>owner.state.Frame.Actor>0,"guest's turn");
+    await delay(500);
+  }
+  const actor=members.find(c=>c.state.YouVisit===owner.state.ActingVisit);
+  const other=members.find(c=>c!==actor&&c!==owner);
+  const force={Op:"forceAway",Hand:1,TargetVisit:actor.state.YouVisit,TurnId:owner.state.TurnId};
+  await other.reject(force,/房主/);
+  await owner.reject(force,/1 分钟/);
+  const rev=owner.state.Revision;
+  await delay(61000);
+  await wait(()=>owner.state.ActingVisit===actor.state.YouVisit,"never auto-timeout");
+  assert.equal(owner.state.Revision,rev);
+  await owner.reject({...force,TurnId:force.TurnId+1},/变化/);
+  owner.send(force);
+  await wait(()=>actor.state.Frame.Seats[0].Folded,"forced away immediately folds");
+  assert.ok(actor.state.Members.find(m=>m.Visit===force.TargetVisit).Away);
+  assert.notEqual(actor.state.ActingVisit,force.TargetVisit);
+  await owner.reject(force,/变化/);
+  actor.send({Op:"away",Away:false,TargetVisit:force.TargetVisit,Hand:1});
+  await wait(()=>!actor.state.Members.find(m=>m.Visit===force.TargetVisit).Away,"player returns");
+  assert.ok(actor.state.Frame.Seats[0].Folded);
+  members.forEach(p=>p.close(true));
+  console.log("PASS real 61s authority, stale turn, immediate fold, no timeout or unfolding");
+}
+
+// Return is a per-visit preference, not a betting action. The payout clock,
+// the hand revision and a player's folded cards must survive every request.
+async function returnChecks(){
+  const host=await connect({Op:"create",Nick:"Sam",Capacity:3});
+  const code=host.state.Code;
+  let left=await join(code,"Leo"),right=await join(code,"Mia");
+  const member=p=>p.state.Members.find(m=>m.Visit===p.state.YouVisit);
+  const cmd=(p,value)=>({Op:"away",Hand:p.state.Hand,TargetVisit:p.state.YouVisit,Away:value});
+  try{
+    await startGroup([host,left,right]);
+    let seats=[host,left,right];
+    const first=seats.find(p=>p.state.Frame.Actor===0);
+    first.send(cmd(first,true));
+    await wait(()=>first.state.Frame.Seats[0].Folded,"first folded while away");
+    const other=seats.find(p=>p!==first&&p.state.YouVisit===first.state.ActingVisit);
+    await wait(()=>other.state.Frame.Actor===0,"second player deciding");
+    await delay(380);
+    other.send(cmd(other,true));
+    await wait(()=>seats.every(p=>p.state.Frame.Settled),"payout for two away seats");
+    const rev=first.state.Revision,initial=first.state.Hand;
+    const same={...cmd(first,false),Id:"return-at-receipt"};
+    first.send(same);
+    await wait(()=>!member(first).Away,"return at payout");
+    assert.equal(first.state.Revision,rev);
+    assert.ok(first.state.Frame.Seats[0].Folded);
+    await first.reject(same,/处理/);
+    await first.reject(cmd(other,false),/变化/);
+    assert.ok(member(other).Away);
+    await delay(1800);
+    const token=other.token;
+    other.close(false);
+    await wait(()=>first.state.Members.some(m=>!m.Connected),"dropped during hold");
+    const resumed=await connect({Op:"resume",Code:code,Token:token});
+    seats=seats.map(p=>p===other?resumed:p);
+    assert.ok(resumed.state.Frame.Settled&&member(resumed).Away);
+    const age=resumed.state.AgeMs;
+    resumed.send(cmd(resumed,false));
+    await wait(()=>!member(resumed).Away,"return after resume in result hold");
+    assert.equal(resumed.state.Revision,rev);
+    assert.ok(resumed.state.AgeMs>=age&&resumed.state.Frame.Seats[0].Folded);
+    await delay(750);
+    assert.ok(seats.every(p=>p.state.Hand===initial&&p.state.Frame.Settled));
+    await wait(()=>seats.every(p=>p.state.Hand===initial+1),"normal next deal",9500);
+    assert.ok(seats.every(p=>!member(p).Away&&!p.state.Frame.Seats[0].Folded));
+    // Enter and cancel during the opening deal, before an auto-fold is possible.
+    const opener=seats.find(p=>p.state.Frame.Actor===0);
+    opener.send(cmd(opener,true));
+    await wait(()=>member(opener).Away,"away during opening");
+    opener.send(cmd(opener,false));
+    await wait(()=>!member(opener).Away,"return during opening");
+    await delay(1150);
+    assert.equal(opener.state.Frame.Actor,0);
+    assert.ok(!opener.state.Frame.Seats[0].Folded);
+    resumed.close(true);
+    console.log("PASS voluntary return at receipt, locked hold, reconnect, duplicate, opening and no undo");
+  }finally{host.close(true);left.close(true);right.close(true);}
+}
+
+async function lifecycleChecks(){
+  const h=await connect({Op:"create",Nick:"Host",Capacity:3}), code=h.state.Code;
+  let b=await join(code,"B"), c=await join(code,"C");
+  await wait(()=>h.state.Members.length===3,"three in lobby");
+  const kick=(room,p)=>({Op:"kick",TargetVisit:p.state.YouVisit,Hand:room.state.Hand,RosterVersion:room.state.RosterVersion});
+  const away=(p,flag)=>({Op:"away",TargetVisit:p.state.YouVisit,Hand:p.state.Hand,Away:flag});
+  await b.reject(kick(h,c),/房主/);
+  const oldKick=kick(h,c),token=c.token;
+  c.close(false);
+  await wait(()=>h.state.Members.some(p=>!p.Connected),"c offline");
+  assert.ok(h.state.CanStart);
+  h.send({Op:"start"});
+  await wait(()=>h.state.HasHand&&b.state.HasHand,"deal without disconnected guest");
+  assert.equal(h.state.Frame.Seats.length,2);
+  assert.equal((await h.scores()).length,2);
+  await h.reject(oldKick,/手次/);
+  c=await connect({Op:"resume",Code:code,Token:token});
+  assert.ok(!c.state.HasHand && c.state.Members.find(m=>m.Id===c.state.You).Waiting);
+  await delay(800);
+  const actor=h.state.Frame.Actor===0?h:b, big=actor===h?b:h;
+  actor.act(5);
+  await wait(()=>big.state.Frame.Actor===0,"big blind free action");
+  await delay(480);
+  big.send(away(big,true));
+  await wait(()=>big.state.Frame.Seats[0].Folded,"auto-fold even with free check");
+  await wait(()=>big.state.Frame.Settled,"quick fold payout");
+  await delay(1500);
+  const sync=async p=>{
+    const last=p.state; p.send({Op:"sync"});
+    await wait(()=>p.state!==last,"sync");
+    return p.state;
+  };
+  const time=(await sync(h)).GameMs;
+  await delay(1300);
+  assert.equal((await sync(h)).GameMs,time);
+  assert.ok(time>=1200 && time<5500);
+  await wait(()=>c.state.Hand===2&&c.state.HasHand,"reservation admitted");
+  assert.equal((await h.scores()).length,3);
+  big.send(away(big,false));
+  await wait(()=>big.state.Members.every(m=>!m.Away),"resume play");
+  await delay(940);
+  const leaving=kick(h,c);
+  h.send(leaving);
+  await wait(()=>c.state.Members.some(m=>m.KickPending),"deferred removal");
+  while(!h.state.Frame.Settled){
+    const rev=h.state.Revision;
+    const player=[h,b,c].find(p=>p.state.YouVisit===h.state.ActingVisit);
+    await delay(440);
+    if(player)player.act(player.state.Frame.Price>player.state.Frame.Seats[0].Round?3:4);
+    await wait(()=>h.state.Revision!==rev,"end hand");
+  }
+  await wait(()=>c.removed,"removed after hold",9500);
+  await deny({Op:"resume",Code:code,Token:c.token},/保留时间/);
+  const fresh=await join(code,"C");
+  assert.notEqual(fresh.state.YouVisit,leaving.TargetVisit);
+  await h.reject(leaving,/变化|选择/);
+  h.send(kick(h,fresh));
+  await wait(()=>fresh.removed,"remove waiting visitor");
+  await wait(()=>h.state.Members.length===2,"freed reserved seat");
+  const before=h.state.Hand;
+  h.send(away(h,true));b.send(away(b,true));
+  await wait(()=>h.state.AllAway,"everyone away",10500);
+  assert.equal(h.state.Hand,before);
+  const hold=h.state.GameMs;await delay(1300);
+  assert.equal((await sync(h)).GameMs,hold);
+  h.send(away(h,false));
+  await wait(()=>h.state.Hand>before,"continue after return");
+  const restore=h.token;
+  h.close();
+  await wait(()=>b.state.Host===b.state.You,"offline host hands off now");
+  const re=await connect({Op:"resume",Code:code,Token:restore});
+  assert.equal(re.state.Host,b.state.You);
+  re.close(true);b.close(true);c.close();fresh.close();
+  console.log("PASS offline launch, elapsed clock, away, pending kick, all away and handover");
+}
+
+async function viewerChecks() {
+  for(let attempt=0;attempt<4;attempt++){
+    const owner=await connect({Op:"create",Nick:"Fan",Capacity:3});
+    const code=owner.state.Code;
+    const all=[owner,await join(code,"Red"),await join(code,"Sun")];
+    await startGroup(all);await delay(930);
+    const i=owner.state.Frame.Actor;
+    for(const [n,move] of [7,5,3].entries()){
+      const user=all[(i+n)%3];
+      await wait(()=>user.state.Frame.Actor===0,"shove, call, fold");
+      await delay(430);user.act(move,1000);
+    }
+    await wait(()=>all.every(p=>p.state.Hand===2),"after first showdown",16000);
+    const viewer=all.find(p=>p.state.Watching);
+    if(!viewer){all.forEach(p=>p.close(true));continue;} // split pot
+    const host=all.find(p=>p.state.Host===p.state.You);
+    assert.equal(viewer.state.Members.length,2);
+    assert.equal(viewer.state.Observers.length,1);
+    assert.equal((await list()).find(room=>room.Code===code).Count,2);
+    assert.ok(viewer.state.Frame.Seats.every(p=>p.First<0&&p.Second<0));
+    const info=await viewer.scores();assert.equal(info.length,3);
+    const other=all.find(c=>c!==host&&c!==viewer);
+    await viewer.reject({Op:"reaction",TargetVisit:other.state.YouVisit,Hand:2,Reaction:1},/无法/);
+    host.send({Op:"reaction",TargetVisit:other.state.YouVisit,Hand:2,Reaction:2});
+    await wait(()=>viewer.reactions.length===1,"observer receives only");
+    assert.equal(viewer.reactions[0].SenderVisit,host.state.YouVisit);
+    await viewer.reject({Op:"away",Hand:2,TargetVisit:viewer.state.YouVisit,Away:true},/观战/);
+    await viewer.reject({Op:"act",Hand:2,Revision:viewer.state.Revision,Action:3},/观战/);
+    const secret=viewer.token;
+    viewer.close();
+    const watcher=await connect({Op:"resume",Code:code,Token:secret});
+    assert.ok(watcher.state.Watching&&watcher.state.Earlier.length===0);
+    assert.equal(watcher.state.YouVisit,viewer.state.YouVisit);
+    // Rebuy under a fresh visit only on the actual deal. A busted
+    // spectator still has read-only access to their completed buy-in.
+    assert.ok(watcher.state.CanApply&&!watcher.state.Applying&&watcher.state.CanScore);
+    watcher.send({Op:"apply",Hand:2,RosterVersion:watcher.state.RosterVersion});
+    await wait(()=>watcher.state.Applying&&host.state.RequestId,"busted request");
+    host.send({Op:"approve",Id:host.state.RequestId});
+    await wait(()=>watcher.state.Reserved,"busted reservation");
+    assert.notEqual(watcher.state.YouVisit,viewer.state.YouVisit);
+    assert.ok(watcher.state.Watching&&watcher.state.CanScore);
+    assert.equal((await watcher.scores()).length,3);
+    await delay(840);
+    [host,other].find(c=>c.state.Frame.Actor===0).act(3);
+    await wait(()=>watcher.state.Hand===3&&!watcher.state.Watching,"rebuy dealt",9700);
+    const updated=await watcher.scores();
+    const old=info.find(r=>r.Visit===viewer.state.YouVisit);
+    assert.deepEqual(updated.find(r=>r.Visit===viewer.state.YouVisit),old);
+    assert.ok(updated.some(r=>r.Visit===watcher.state.YouVisit&&r.FirstHand===3&&r.Late&&r.Amount===1000));
+    assert.equal(updated.length,4);
+    watcher.close(true);
+    await wait(()=>host.state.Members.length===2,"rebuy left");
+    const newcomer=await join(code,"Fresh");
+    assert.equal(newcomer.state.You,updated.find(x=>x.Visit===watcher.state.YouVisit).Seat);
+    assert.notEqual(watcher.state.YouVisit,newcomer.state.YouVisit);
+    const guest=await connect({Op:"join",Nick:"Jane",Code:code,InviteKey:host.inviteKey});
+    await wait(()=>host.state.Observers.some(m=>m.Visit===guest.state.YouVisit),"guest appeared");
+    host.send({Op:"kick",TargetVisit:guest.state.YouVisit,Hand:3,RosterVersion:host.state.RosterVersion});
+    await wait(()=>guest.removed,"immediate observer exit");
+    guest.close();
+    assert.ok(newcomer.state.Members.some(m=>m.Nick==="Fresh"));
+    for (const p of [...all.filter(p=>p!==viewer),watcher,newcomer])p.close(true);
+    console.log("PASS elimination, private spectator, reconnect, manual rebuy with separate visit, kick and seat replacement");
+    return;
+  }
+  throw Error("four split pots in succession");
+}
+
+// Use actual server clocks so expiry and transfer are covered independently
+// of client animation timing or the browser's handling of a sleeping tab.
+async function guestTimeout(){
+  const a=await connect({Op:"create",Nick:"Ann",Capacity:4});
+  const b=await join(a.state.Code,"Bob");
+  await startGroup([a,b]);
+  const link={Op:"join",Code:a.state.Code,InviteKey:a.inviteKey};
+  const c=await connect({...link,Nick:"Cara"});
+  const started=Date.now();
+  await wait(()=>a.state.RequestId,"timed application");
+  const req=a.state.RequestId;
+  const revision=a.state.Revision;
+  const who=c.state.YouVisit;
+  await wait(()=>c.error, "two-minute guest timeout",125000);
+  assert.match(c.error,/超时/);
+  assert.ok(Date.now()-started>=119000);
+  await wait(()=>!a.state.RequestId&&!a.state.Observers.some(m=>m.Visit===who),"timeout releases viewer");
+  await a.reject({Op:"approve",Id:req},/失效/);
+  await deny({Op:"resume",Code:a.state.Code,Token:c.token},/保留|不存在/);
+  assert.equal(a.state.Revision,revision);
+  assert.ok(a.state.TurnMs>=117000,"same clock during application");
+  a.close(true);b.close(true);c.close();
+  console.log("PASS real 120s guest timeout, session invalidation and continuous decision clock");
+}
+
+async function dealBoundaries(){
+  const a=await connect({Op:"create",Nick:"Anna",Capacity:9});
+  const code=a.state.Code;
+  const b=await join(code,"Ben");
+  await startGroup([a,b]);
+  const link={Op:"join",Code:code,InviteKey:a.inviteKey};
+  const orig=a.state.Slots;
+  assert.deepEqual(orig,[0,4]);
+  await delay(910);
+  const c=await connect({...link,Nick:"Cara"});
+  await wait(()=>a.state.Applicant==="Cara","early automatic request");
+  const req=a.state.RequestId;
+  const key=a.token;
+  a.close();
+  await wait(()=>b.state.Host===b.state.You&&b.state.RequestId===req,"pending to replacement host");
+  const a2=await connect({Op:"resume",Code:code,Token:key});
+  assert.equal(a2.state.Host,b.state.You);
+  assert.ok(!a2.state.RequestId);
+  [a2,b].find(p=>p.state.Frame.Actor===0).act(3);
+  await wait(()=>[a2,b,c].every(p=>p.state.Hand===2),"hand rolls with approval pending",9700);
+  assert.ok(c.state.Applying&&c.state.Watching&&b.state.RequestId===req);
+  assert.equal((await b.scores()).length,2);
+  b.send({Op:"approve",Id:req});
+  await wait(()=>c.state.Reserved&&a2.state.Members.length===3,"next seat held");
+  assert.deepEqual(a2.state.Slots,orig);
+  assert.ok(!c.state.CanScore&&!c.inviteKey);
+  const held=c.token, id=c.state.YouVisit;
+  c.close();
+  await wait(()=>b.state.Members.some(m=>m.Visit===id&&!m.Connected&&m.Waiting),"offline reserved");
+  await delay(1000);
+  [a2,b].find(p=>p.state.Frame.Actor===0).act(3);
+  await wait(()=>b.state.Hand===3,"offline misses deal",9100);
+  assert.equal(b.state.Frame.Seats.length,2);
+  const back=await connect({Op:"resume",Code:code,Token:held});
+  assert.ok(back.state.Watching&&back.state.Reserved&&back.state.HasHand&&!back.state.CanScore);
+  assert.equal((await a2.scores()).length,2);
+  assert.deepEqual(a2.state.Slots,orig);
+  await delay(920);
+  [a2,b].find(p=>p.state.Frame.Actor===0).act(3);
+  await wait(()=>[a2,b,back].every(p=>p.state.Hand===4),"reserved seat finally dealt",9200);
+  assert.ok(!back.state.Watching&&!back.state.Reserved&&back.state.CanScore);
+  assert.equal(back.state.You,7);
+  assert.deepEqual(a2.state.Slots,[0,4,6]);
+  assert.deepEqual(b.state.Slots,[4,6,0]);
+  validate([a2,b,back]);
+  const records=await back.scores();
+  assert.equal(records.length,3);
+  assert.equal(records.find(r=>r.Visit===id).FirstHand,4);
+  const pending=await connect({...link,Nick:"Dan"});
+  await wait(()=>b.state.Applicant==="Dan","reservation before closure");
+  b.send({Op:"approve",Id:b.state.RequestId});
+  await wait(()=>pending.state.Reserved,"public until first deal");
+  const publicOnly=await connect({...link,Nick:"Gia"});
+  assert.ok(publicOnly.state.Watching&&publicOnly.state.Applying);
+  [a2,b,back].forEach(p=>p.close(true));
+  await wait(()=>pending.removed&&publicOnly.removed,"all public sessions end with last player");
+  await deny({Op:"resume",Code:code,Token:pending.token},/不存在|关闭/);
+  await deny({...link,Nick:"Ula"},/不存在|关闭/);
+  pending.close();publicOnly.close();
+  console.log("PASS host handoff, pending across deal, offline reserved skip, restored public view and first actual buy-in");
+}
+
 try {
   const health=await (await fetch("http://127.0.0.1:"+port+"/health")).json();
-  assert.equal(health.protocol,2);
+  assert.equal(health.protocol,5);
+  if (process.argv.includes("--guest-timeout")) await guestTimeout();
+  if (process.argv.includes("--seating")) await dealBoundaries();
+  if (process.argv.includes("--return")) await returnChecks();
+  if (process.argv.includes("--reactions")) await reactionChecks();
+  if (process.argv.includes("--management")) await Promise.all([managerChecks(),lifecycleChecks(),viewerChecks()]);
+  if(process.argv.includes("--scores")) await scoreChecks();
+  if(process.argv.includes("--embedded")) await embeddedChecks();
   await deny({Op:"create",Capacity:1},/人数/);
   await deny({Op:"create",Capacity:10},/人数/);
-  if(process.argv.includes("--lobby")) await admissionChecks();
+  if(process.argv.includes("--links")) await invitationChecks();
+  if(process.argv.includes("--lobby")) { await hostChecks(); await admissionChecks(); }
   await deny({Op:"create",Capacity:3,Nick:"<x>"},/昵称/);
   await deny({Op:"create",Capacity:3,Protocol:99},/版本/);
   const a=await connect({Op:"create",Nick:"Jack",Capacity:3,Pin:"2940"});
@@ -288,11 +951,8 @@ try {
   await deny({Op:"join",Code:code,Pin:"2940",Nick:"jACK"},/昵称/);
   const b=await join(code,"Rose","2940");
   await b.reject({Op:"start"},/房主/);
-  b.send({Op:"ready",Ready:false});
-  await wait(()=>a.state.Members.some(m=>!m.Ready),"cancel automatic ready");
-  await a.reject({Op:"start"},/准备/);
-  b.send({Op:"ready",Ready:true});
-  await ready([a,b]);
+  assert.ok(!("Ready" in b.state.Members[0]));
+  await startGroup([a,b]);
   const outsider=await join(code,"Mia","2940");
   assert.ok(outsider.state.Playing && !outsider.state.HasHand && !outsider.state.Frame);
   await deny({Op:"join",Code:code,Pin:"2940",Nick:"Ivy"},/满/);
@@ -317,7 +977,7 @@ try {
   console.log("PASS three seats, resume, rotated board and pot indices, host transfer");
   const six=[await connect({Op:"create",Capacity:6,Nick:"Kai"})];
   for (const nick of ["Jo","Sue","Mark","Ben","Paul"]) six.push(await join(six[0].state.Code,nick));
-  await ready(six);
+  await startGroup(six);
   await play(six,true);
   console.log("PASS six independent views, isolated rooms, live deal through payout");
   if (process.argv.includes("--long")) {
@@ -340,7 +1000,7 @@ try {
     // folds and must stay hidden, including in a mid-payout reconnect snapshot.
     const dealer=await connect({Op:"create",Capacity:3,Nick:"Ivy"});
     const trio=[dealer,await join(dealer.state.Code,"Al"),await join(dealer.state.Code,"Max")];
-    await ready(trio);
+    await startGroup(trio);
     await delay(950);
     const i=dealer.state.Frame.Actor, [pusher,caller,folder]=[i,(i+1)%3,(i+2)%3].map(k=>trio[k]);
     const key=pusher.state.You, previous=dealer.state.Revision;
@@ -383,7 +1043,7 @@ try {
     assert.deepEqual(back.state.Frame,end);
     await wait(()=>!back.state.Playing || back.state.Hand===2,"next hand or lobby",8500);
     assert.ok(!back.state.Members.some(m=>m.Id===key));
-    if (back.state.HasHand) assert.equal(back.state.Frame.Seats[0].Chips+back.state.Frame.Seats[0].Paid,end.Seats[0].Chips);
+    if (back.state.HasHand && !back.state.Watching) assert.equal(back.state.Frame.Seats[0].Chips+back.state.Frame.Seats[0].Paid,end.Seats[0].Chips);
     back.close(true); folder.close(true);
     console.log("PASS all-in reconnect, early reveal then 3/1/1, folded privacy, mid-payout recovery, remaining stacks");
   }
@@ -391,7 +1051,7 @@ try {
     // Exercise the real inactivity policy, without speeding up time in the server.
     const reserved=await connect({Op:"create",Capacity:2,Nick:"Ash"});
     const friend=await join(reserved.state.Code,"Bea");
-    await ready([reserved,friend]);
+    await startGroup([reserved,friend]);
     const actors=[reserved,friend], gone=actors[reserved.state.Frame.Actor], kept=actors[1-reserved.state.Frame.Actor];
     const expected=six[0].state.Hand+(six[0].state.Frame.Settled ? 1 : 0);
     const id=kept.state.Revision;
@@ -410,4 +1070,14 @@ try {
   }
 } finally {
   for (const c of live) c.close(true);
+}
+
+if (process.argv.includes("--embedded")) {
+  // All explicit leaves drain the table. The service should not require a manual stop.
+  const url="http://127.0.0.1:"+port+"/health";
+  await delay(5000);
+  assert.equal((await fetch(url)).status,200);
+  await delay(14000);
+  await assert.rejects(fetch(url), e=>e.cause?.code==="ECONNREFUSED");
+  console.log("PASS empty embedded service released its port after the idle interval");
 }

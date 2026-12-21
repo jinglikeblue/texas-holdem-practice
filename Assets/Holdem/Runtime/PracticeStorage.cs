@@ -15,8 +15,15 @@ namespace Holdem
         public int Pace = 1;
         public bool Hints = true;
         public bool Sound = true;
+        // Existing profiles receive turn reminders without changing their sound settings.
+        public bool DisableTurnAlerts;
         // Opt in to always showing private online cards. Older profiles default to covered.
         public bool ShowOnlineCards;
+        // Existing installations share the bundled web player unless the user opts out.
+        public bool DisableWebShare;
+        // Remember only a confirmed name. These fields are optional for old profiles.
+        public string LastNickname = "";
+        public bool ReduceMotion;
         public int VoiceLevel = 85;
         public int EffectLevel = 72;
     }

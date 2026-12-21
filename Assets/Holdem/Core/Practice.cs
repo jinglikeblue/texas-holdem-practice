@@ -74,9 +74,23 @@ namespace Holdem
         public TableView View => Record.Last;
         public bool Marked => Record.Marks.Contains(Record.Frames.Count - 1);
 
-        public Practice(int count, int seed)
+        // AI-only hands are ephemeral public views and never become personal hand records.
+        readonly bool watchAfterBust;
+        public bool Watching { get; private set; }
+        // This value belongs to the temporary result UI only. Never append it to a frame.
+        public bool TryPreview(int slot, out int card)
+        {
+            card = Cards.Hidden;
+            return !Watching && hand.TryPreview(slot, out card);
+        }
+        public bool WillWatch => watchAfterBust && View.Settled && View.FundedCount >= 2 &&
+            (Watching || View.Seats[0].Chips == 0);
+        TableView Snapshot() => Watching ? hand.PublicView() : hand.ViewFor(0);
+
+        public Practice(int count, int seed, bool watchAfterBust = false)
         {
             if (count < Minimum || count > Maximum) throw new ArgumentOutOfRangeException(nameof(count));
+            this.watchAfterBust = watchAfterBust;
             dealer = new Random(seed);
             bot = new Opponent(new Random(dealer.Next()));
             // 开桌一次抽取不重复昵称。独立随机流不改变发牌顺序或电脑策略。
@@ -101,7 +115,7 @@ namespace Holdem
                 Number = number, Time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 Names = (string[])roster.Clone(), StartingSeats = slots
             };
-            Record.Frames.Add(hand.ViewFor(0));
+            Record.Frames.Add(Snapshot());
         }
 
         // Only the final balance counts. A player at zero during an all-in can still win
@@ -109,7 +123,8 @@ namespace Holdem
         public bool NextHand()
         {
             var last = View;
-            if (!last.CanDealAgain) return false;
+            if (!last.CanDealAgain && !WillWatch) return false;
+            Watching = WillWatch;
             int remaining = last.FundedCount;
             var chips = new int[remaining];
             var names = new string[remaining];
@@ -147,14 +162,14 @@ namespace Holdem
 
         void Append(int elapsedMs)
         {
-            var next = hand.ViewFor(0);
+            var next = Snapshot();
             next.ActionMs = Math.Max(0, elapsedMs);
             Record.Frames.Add(next);
         }
 
         public void Tick(int elapsedMs = 0)
         {
-            if (hand.Settled || hand.Actor == 0) return;
+            if (hand.Settled || (!Watching && hand.Actor == 0)) return;
             bool automatic = hand.Actor == -1;
             bool success = automatic
                 ? hand.Advance()
@@ -166,7 +181,7 @@ namespace Holdem
         public void Skip()
         {
             // 即使跳过等待，也逐步记录所有动作以备复盘。
-            while (!hand.Settled && hand.Actor != 0) Tick();
+            while (!hand.Settled && (Watching || hand.Actor != 0)) Tick();
         }
     }
 }

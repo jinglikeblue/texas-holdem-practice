@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Unity 德州扑克游戏设计草案，包含 2D UI 设计图、Windows 和 WebGL 发布、手机横竖屏牌桌、单机练习、独立房间服务与云端联机、结算规则与开发验收计划。">
+  <meta name="description" content="Unity 德州扑克游戏设计草案，包含 2D UI 设计图、Windows 和 WebGL 发布、手机横竖屏牌桌、单机练习、PC 内嵌房间服务与云端联机、结算规则与开发验收计划。">
   <title>德州扑克练习室 · 游戏设计草案 v0.13</title>
   <style>
     /* 版面随窗口伸缩，正文用分栏控制行长。 */
@@ -92,6 +92,13 @@
     .seat[data-status=fold] b,.seat[data-status=fold] .stack { color:#b5beba }
     .seat[data-status=bet] { --rim:#d4b1ff; --disc:#403159 }
     .seat[data-status=active],.seat[data-status=win] { --rim:#ffda88; --disc:#514421; outline:1px solid var(--rim); outline-offset:.3cqw }
+    /* 固定牌例用第 12 秒示意角标。弃牌、摊牌或派彩时随行动状态一起收起。 */
+    .seat[data-status=active]::before { display:none }
+    .decision-time { position:absolute; z-index:2; right:0; top:0; transform:translate(28%,-58%); padding:.2em .48em; white-space:nowrap;
+      display:inline-flex; align-items:center; gap:.3em; border:1px solid #173c31; border-radius:1.5em; color:#36290e; background:#ffda8c;
+      font:700 .86em/1.2 "Segoe UI","Microsoft YaHei",sans-serif; font-variant-numeric:tabular-nums; pointer-events:none }
+    .decision-time::before { content:""; border-block:.32em solid transparent; border-left:.46em solid currentColor }
+    .seat:not([data-status=active]) .decision-time { display:none }
     .seat[data-status=show] { --rim:#b9d7cd; --disc:#163630 }
     /* 牌例 12 的最佳五张为两张手牌以及公共牌 Q、8 和 9。 */
     .demo:is([data-outcome=call],[data-outcome=raise]) :is(.pocket .card,.board .card:nth-child(1),.board .card:nth-child(2),.board .card:nth-child(5)) {
@@ -601,7 +608,7 @@
     <section id="overview" aria-labelledby="title">
       <div class="cover">
         <div class="intro">
-          <div class="eyebrow">试玩版 0.9.1 · 设计 v0.13 <time datetime="2026-12-18">2026.12.18</time></div>
+          <div class="eyebrow">试玩版 0.9.10 · 设计 v0.21 <time datetime="2026-12-21">2026.12.21</time></div>
           <h1 id="title">德州扑克<span>练习室</span></h1>
           <p class="lead">在简洁的 2D 牌桌上单机练习，或和好友开一桌。电脑和手机可通过同一房间服务联机。</p>
           <div class="mode-group" role="group" aria-label="切换牌桌示意的游戏模式">
@@ -612,7 +619,7 @@
             </button>
             <button class="mode" type="button" data-mode="lan" aria-pressed="false" aria-controls="demo">
               <span class="mode-mark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="6" rx="1.2"/><rect x="2" y="16" width="7" height="6" rx="1.2"/><rect x="15" y="16" width="7" height="6" rx="1.2"/><path d="M12 8v4m-6.5 4v-4h13v4"/></svg></span>
-              <span><strong>好友联机</strong><small>2～9 人真人桌，选房或扫码，输入口令加入</small></span>
+              <span><strong>联机对战</strong><small>2～9 人真人桌，选房或扫码，输入口令加入</small></span>
               <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
             </button>
           </div>
@@ -659,6 +666,7 @@
               </div>
               <div class="seat south" data-status="active" data-icon="▶">
                 <div><b>Alex</b><span class="stack" id="my-stack">960</span><span class="seat-tag" id="my-status">行动中</span></div>
+                <span class="decision-time" title="本次行动已用时间">12 秒</span>
                 <span class="me-dot">你</span>
                 <span class="dealer" title="庄家位置">D</span>
               </div>
@@ -692,15 +700,15 @@
       <div class="overview-note">
         <h3>简洁的 2D 牌桌</h3>
         <p><strong>布局</strong>　固定俯视，中央显示公共牌与底池，自己始终在下方。圆形座位显示英文昵称和筹码。开桌随机分配，桌内不重名，连续对局和复盘沿用。D 表示庄家，“你”标识自己的座位。</p>
-        <p><strong>操作区</strong>　按局面显示过牌或跟注、下注或加注、弃牌。金额可用滑杆或数字框调整，同时显示“加注到”和“本次支付”。全下需再次确认，提交后锁定按钮直到收到结果。</p>
+        <p><strong>操作区</strong>　按局面显示过牌或跟注、下注或加注、弃牌。打开<a href="牌桌与房间功能开发评审稿.html#amountUI">数字框</a>后可以直接按主键盘或小键盘数字键。回车仅回填加注总额，不提交下注。全下需再次确认，提交后锁定按钮直到收到结果。</p>
       </div>
-      <p class="scope"><strong>试玩范围</strong>　Windows 与 WebGL 均可单机或联机。用<a href="#lan">独立房间服务</a>开桌，手机浏览器支持<a href="#web">横竖屏与触控</a>。<a href="联机使用说明.html">查看开房和部署步骤</a>。仅用虚拟筹码，无抽水、充值或兑换。暂缓原生手机 App、锦标赛、互联网匹配和账号系统。</p>
+      <p class="scope"><strong>试玩范围</strong>　Windows 与 WebGL 均可单机或联机。用<a href="#lan">内嵌或独立房间服务</a>开桌，手机浏览器支持<a href="#web">横竖屏与触控</a>。<a href="联机使用说明.html">查看开房和部署步骤</a>。首页提供单机练习与联机对战，下方可查看玩法与牌型、进入七步新手引导或复制网页版网址。点单机练习后再设置人数、速度与提示。牌桌右上角可打开牌型图解。点击弹框外的遮罩可关闭规则、牌型图解或积分面板。手牌下方自动显示当前最佳牌型，盖牌时隐藏。仅用虚拟筹码，无抽水、充值或兑换。暂缓原生手机 App、锦标赛、互联网匹配和账号系统。</p>
     </section>
 
     <!-- 直接嵌入矢量界面图，打印、离线阅读和放大查看时使用同一份图稿。 -->
     <section class="chapter" id="ui" aria-labelledby="ui-title">
       <div class="heading"><span>01</span><h2 id="ui-title">2D 界面设计图</h2></div>
-      <p class="ui-lead">座位用文字、图标和色环标明状态。蓝色对勾表示过牌，红灰色叉号表示弃牌，绿色弯箭头表示跟注，紫色加号表示下注，橙色双箭头表示加注，红色闪电表示全下。金色双圈突出当前行动者和赢家。<span>点击图片放大。</span></p>
+      <p class="ui-lead">座位用文字、图标和色环标明状态。蓝色对勾表示过牌，红灰色叉号表示弃牌，绿色弯箭头表示跟注，紫色加号表示下注，橙色双箭头表示加注，红色闪电表示全下。金色双圈突出当前行动者和赢家。只有行动者圆圈的右上角显示本次用时。<span>点击图片放大。</span></p>
       <div class="ui-gallery">
         <figure>
           <button type="button" class="open-design" data-art="home" aria-label="放大查看单机开桌设计图" aria-haspopup="dialog">
@@ -710,8 +718,8 @@
               <rect x="0" y="0" width="244" height="432" fill="#194139"/>
               <circle cx="39" cy="42" r="16" fill="#f2d392"/><use href="#spade" x="29" y="31" width="20" height="20" fill="#102e29"/><text x="68" y="50" font-size="22" fill="#fffdf5" font-weight="650">德州扑克练习室</text>
               <g transform="translate(38 124) rotate(-12) scale(1.800)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">Q</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g><g transform="translate(117 96) rotate(10) scale(1.900)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">A</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g>
-              <rect x="20" y="276" width="204" height="54" rx="9" fill="#13634f"/><circle cx="44" cy="303" r="5" fill="#f2d392"/><text x="65" y="310" font-size="21" fill="#fffdf5" font-weight="600">单机练习</text><path d="M196 297l6 6-6 6" fill="none" stroke="#f2d392" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              <circle cx="44" cy="369" r="5" fill="#b8d3c7"/><text x="65" y="376" font-size="20" fill="#b8d3c7">好友联机</text>
+              <rect x="20" y="276" width="204" height="54" rx="9" fill="#13634f"/><circle cx="44" cy="303" r="5" fill="#f2d392"/><text x="65" y="310" font-size="21" fill="#fffdf5" font-weight="600">玩法与牌型</text><path d="M196 297l6 6-6 6" fill="none" stroke="#f2d392" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="44" cy="369" r="5" fill="#b8d3c7"/><text x="65" y="376" font-size="20" fill="#b8d3c7">新手引导</text>
               <text x="284" y="61" font-size="29" fill="#fffdf5" font-weight="700">开一桌练习</text><text x="680" y="57" font-size="18" fill="#b8d3c7" text-anchor="end">历史牌局</text>
               <path d="M284 86H680" fill="none" stroke="#52756a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
               <text x="284" y="131" font-size="20" fill="#fffdf5" font-weight="600">初始人数</text><text x="680" y="131" font-size="18" fill="#b8d3c7" text-anchor="end">你 + 3 名电脑</text>
@@ -757,12 +765,12 @@
                 <text x="418" y="135" fill="#f2d292" font-size="18" font-weight="700">房间号 482631</text><text x="623" y="135" font-size="15">复制</text>
                 <text x="418" y="181" font-size="16" fill="#b8d3c7">昵称</text><rect x="474" y="154" width="131" height="43" rx="8" fill="#204c41"/><text x="486" y="181" font-size="17">小雨</text><text x="623" y="181" font-size="15">复制</text>
                 <text x="418" y="237" font-size="16" fill="#b8d3c7">口令</text><rect x="474" y="210" width="131" height="43" rx="8" fill="#204c41" stroke="#91e6b7"/><text x="486" y="237" font-size="17" fill="#b8d3c7">请输入口令</text><text x="623" y="237" font-size="15">复制</text>
-                <text x="418" y="288" font-size="14" fill="#b8d3c7">输入房主的四位口令，等待同意</text>
+                <text x="418" y="288" font-size="14" fill="#b8d3c7">输入四位口令，开局后须审批</text>
                 <rect x="418" y="311" width="246" height="49" rx="9" fill="#f2d292"/><text x="541" y="342" text-anchor="middle" fill="#102e29" font-size="18" font-weight="700">申请加入</text>
               </g>
             </svg>
           </button>
-          <figcaption><strong>B　手机入桌</strong><span>选择有空位的房间，输入 4 位数字口令。开局前直接入座并自动准备，开局后需房主同意。</span></figcaption>
+          <figcaption><strong>B　手机入桌</strong><span>从列表选房需输入 4 位口令，邀请链接免输口令。开局前直接入座，开局后入座需房主同意。</span></figcaption>
         </figure>
         <figure>
           <button type="button" class="open-design" data-art="raise" aria-label="放大查看河牌加注设计图" aria-haspopup="dialog">
@@ -779,7 +787,9 @@
               <text x="235" y="168" font-size="21" fill="#fffdf5" font-weight="650" text-anchor="middle">底池  150</text>
               <g transform="translate(113 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">Q</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g><g transform="translate(163 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#087044">8</text><use href="#club" x="10" y="31" width="30" height="30" fill="#087044"/></g><g transform="translate(213 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">5</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g><g transform="translate(263 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#165bc0">2</text><use href="#diamond" x="10" y="31" width="30" height="30" fill="#165bc0"/></g><g transform="translate(313 188) rotate(0) scale(0.880)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#be293f">9</text><use href="#heart" x="10" y="31" width="30" height="30" fill="#be293f"/></g>
               <g transform="translate(190 269) rotate(0) scale(0.820)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">A</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g><g transform="translate(238 269) rotate(0) scale(0.820)"><rect x="0" y="0" width="50" height="68" rx="5.5" fill="#fffdf5"/><text x="5" y="25" font-family="Georgia,serif" font-size="26" font-weight="700" fill="#15232a">Q</text><use href="#spade" x="10" y="31" width="30" height="30" fill="#15232a"/></g>
-              <g transform="translate(235 373)" text-anchor="middle" font-size="16" font-weight="600"><circle r="41" fill="#514421" stroke="#ffd37c" stroke-width="2"/><text y="-13" fill="#fffdf5">Alex</text><text y="6" fill="#f2d292">960</text><text y="25" fill="#ffd37c" font-size="14">行动中</text><circle cx="29" cy="-28" r="10" fill="#ffd37c"/><text x="29" y="-23" fill="#102e29" font-size="14">▶</text></g>
+              <g transform="translate(235 373)" text-anchor="middle" font-size="16" font-weight="600"><circle r="41" fill="#514421" stroke="#ffd37c" stroke-width="2"/><text y="-13" fill="#fffdf5">Alex</text><text y="6" fill="#f2d292">960</text><text y="25" fill="#ffd37c" font-size="14">行动中</text>
+                <rect x="20" y="-42" width="56" height="22" rx="11" fill="#ffda8c" stroke="#173c31"/><path d="M28 -36L36 -31 28 -26Z" fill="#36290e"/><text x="54" y="-26" fill="#36290e" font-size="14">12 秒</text>
+              </g>
               <g text-anchor="middle" font-size="15" fill="#152d27" font-weight="700"><circle cx="204" cy="345" r="11" fill="#f2d292"/><text x="204" y="350">D</text><circle cx="204" cy="401" r="11" fill="#fffdf5"/><text x="204" y="406">你</text></g>
               <text x="300" y="379" font-size="17" fill="#b8d3c7">跟注需付 50</text>
               <rect x="470" y="56" width="250" height="376" fill="#194139"/>
@@ -792,7 +802,7 @@
               </g>
             </svg>
           </button>
-          <figcaption><strong>C　河牌加注</strong><span>第 12 手选择加注。右侧调整金额，确认前可取消。</span></figcaption>
+          <figcaption><strong>C　河牌加注</strong><span>Alex 圆圈右上角显示已用 12 秒。右侧调整金额，确认前可取消。</span></figcaption>
         </figure>
         <figure>
           <button type="button" class="open-design" data-art="settle" aria-label="放大查看结算与复盘设计图" aria-haspopup="dialog">
@@ -855,11 +865,11 @@
                 <output for="solo-count" id="solo-seats">你 + 3 名电脑</output>
               </div>
             </li>
-            <li><h4>独立做决定</h4><p>发牌和上一家的动作完成后，才开放本次操作。顶栏以小号灰字显示当前行动者已用的整秒数，不限时。编辑加注金额时牌桌保持原位。点 2×、3× 或按数字键 2、3，按本轮最高下注额预填总额，无人下注时按大盲计算。例如已投 10、对手加到 30，选择 3× 将加到 90，本次支付 80。超出筹码范围的倍数不可选，确认后才提交。窗口失焦继续运行，轮到你时仍等待操作。手动暂停和复盘不计时。轮到你时用柔和的木质轻敲提示。行动语音和牌桌音效可分别调整音量。</p></li>
+            <li><h4>独立做决定</h4><p>发牌和上一家的动作完成后，才开放本次操作。当前玩家圆圈右上角显示本次已用的整秒数，行动不限时。编辑加注金额时牌桌保持原位。点 2×、3× 或按数字键 2、3，按本轮最高下注额预填总额，无人下注时按大盲计算。例如已投 10、对手加到 30，选择 3× 将加到 90，本次支付 80。超出筹码范围的倍数不可选，确认后才提交。窗口失焦后继续运行。轮到你时，Windows 版闪烁任务栏图标，网页版在标签页标题提示。切回游戏后提醒停止，可在齿轮设置中关闭后台提醒。手动暂停和复盘不计时。轮到你时用柔和的木质轻敲提示。行动语音和牌桌音效可分别调整音量。</p></li>
             <li><h4>看清每次下注与发牌</h4><p>第一圈发底牌时同时推出大小盲。下注先从座位向前推出，落定后显示金额。公共牌上方显示含本轮下注的底池总额。每轮结束先将筹码收至公共牌下方，再发牌。翻牌先叠放翻开，随后横向摊成三张。转牌和河牌只翻新牌。全桌过牌时直接发牌。</p></li>
             <li><h4>找到获胜的五张牌</h4><p>结算倒数时，赢家使用的公共牌和底牌带金边，其余亮牌置灰。多位赢家的不同组合在 5 秒内轮流高亮。全桌用同一组公共牌时只高亮这五张。未摊牌获胜时保留暗牌，标注“未摊牌”。</p></li>
             <li><h4>听声辨别动作</h4><p>全下和全下跟注播放英文“All in”，其他行动使用中文。本人全下后净赢或一手净赢至少 30 个大盲时，筹码到账播放一次掌声，普通小赢沿用短音。发底牌、翻面、摊牌和收牌使用不同的短音。筹码先有滑动声，再按投入大小播放碰撞声。整桌同时归池时只播放一次收筹声，派彩到达座位时再响一次。</p></li>
-            <li><h4>连续练习，按需复盘</h4><p>单机弃牌默认收起，点自己的圆形座位可查看灰蓝色底牌，再点收起。只有本人可见。需摊牌时先亮牌，再标出赢家。每位摊牌者旁都显示牌型和本手净额。净额等于各池派彩加退回筹码，再减本手总投入。绿色为净赢、红色为净亏、白色为持平。即使拿到边池，若本手合计亏损，标签仍为红色。如果可以续局，最后一枚筹码到账后保留桌面，倒数 5 秒再收牌、发下一手。期间禁用所有操作，包括暂停和返回。快进或调速不能缩短倒数。翻牌、转牌、河牌前不额外等待。复盘派彩后保留牌面。从“暂停 → 历史牌局”选择任一手回看，查看每步用时和结算明细，再返回原来的决策点。</p></li>
+            <li><h4>连续练习，按需复盘</h4><p>单机弃牌默认收起，点自己的圆形座位可查看灰蓝色底牌，再点收起。只有本人可见。需摊牌时先亮牌，再标出赢家。每位摊牌者旁都显示牌型和本手净额。净额等于各池派彩加退回筹码，再减本手总投入。绿色为净赢、红色为净亏、白色为持平。即使拿到边池，若本手合计亏损，标签仍为红色。如果可以续局，最后一枚筹码到账后保留桌面，倒数 5 秒再收牌、发下一手。期间保持下注和快进锁定。联机可发表情，提前结束时可逐张查看剩余公共牌，均不延长计时。快进或调速不能缩短倒数。翻牌、转牌、河牌前不额外等待。复盘派彩后保留牌面。从“暂停 → 历史牌局”选择任一手回看，查看每步用时和结算明细，再返回原来的决策点。</p></li>
           </ol>
           <div class="aside-note"><strong>电脑如何决策</strong><p>首版采用规则策略。翻牌前按起手牌、位置和跟注代价选择动作，翻牌后考虑成牌、听牌与下注尺度。用入池频率和加注倾向区分紧、松两种风格。电脑只能读取自己的底牌和公开状态。</p></div>
         </div>
@@ -886,24 +896,25 @@
     </section>
 
     <section class="chapter" id="lan" aria-labelledby="lan-title">
-      <div class="heading"><span>03</span><h2 id="lan-title">好友联机与独立房间服务</h2></div>
+      <div class="heading"><span>03</span><h2 id="lan-title">联机对战与房间服务</h2></div>
       <p class="scope"><strong>服务器地址决定连接哪台机器，房间号决定进入哪张桌。</strong>　你和朋友都连接同一个服务。局域网直接连接房主电脑。部署到云端后，换成服务的公网地址即可沿用同一套客户端和协议。</p>
       <div class="flow">
-        <div><h3>启动服务</h3><p>局域网内任选一台电脑运行房间服务。Windows 版提供一键启动入口，服务独立运行。已有服务器时直接连接。</p></div>
-        <div><h3>创建房间</h3><p>下拉选择 2～9 人上限。自动生成英文昵称和 4 位明文数字口令，输入框可直接修改和复制。昵称也可用 1～5 个汉字或英文字母。</p></div>
+        <div><h3>选择开服电脑</h3><p>Windows 版启动时自动共享同版本网页，首页和联机对战页面均显示可复制的首页链接，点“网页版”即可查看二维码。局域网内扫码即可打开游戏，无需先建房。可在链接面板关闭自动共享。</p></div>
+        <div><h3>创建房间</h3><p>每间房最多 9 人，2 人即可开桌。自动生成英文昵称和 4 位明文数字口令，输入框可直接修改和复制。昵称也可用 1～5 个汉字或英文字母。</p></div>
         <div><h3>选房与申请</h3><p>列表显示同一服务器的房号、房主、人数和状态。点有空位的房间弹出口令框。输对口令后提交申请，也可以按房号加入或扫码直达。</p></div>
-        <div><h3>自动准备与开局</h3><p>开局前输对口令直接入座，开局后由房主在顶栏审批。新玩家入座自动准备，可取消。至少两人且全员准备后由房主发牌。中途获批者从下一手开始。</p></div>
+        <div><h3>直接开局</h3><p>优先回填上次成功入房名。开局前，正确口令或有效邀请即可直接入座。至少两人在线入座，房主点击“开牌发牌”。开局后入座须房主同意，当前版本获批后显示“下一手入座”等候页。</p></div>
       </div>
+      <p class="scope"><strong>新需求 · 待评审</strong>　<a href="牌桌与房间待开发需求.html">牌桌与房间待开发需求整合稿</a>汇总九人满桌布局、邀请入座、分池和结算交互。受邀好友直接看到公开牌桌。进房有空位时自动申请并显示“等待下一把”，房主同意后下一把入座。满座时仅观战，后来出现空位时显示“入座”，点击才申请。</p>
 
       <!-- 地址均为文档示例，不发起网络请求。房间号仅负责在该服务内定位牌桌。 -->
       <h3>同一套服务，两种部署方式</h3>
       <div class="split endpoints">
         <div>
           <h4>局域网 · Windows 一键启动</h4>
-          <p>电脑与手机在同一可互访的局域网。Windows 版点击“好友联机 → 启动局域网服务”，保持服务窗口打开。请仅向受信任的本地网段放行所需端口。</p>
+          <p>电脑与手机在同一可互访的局域网。Windows 版点击“联机对战 → 创建房间”，保留默认地址。后台服务就绪后自动开桌，房间内可复制邀请地址或扫码。凭证仅限本房间，关房后失效，请勿公开转发。请仅向受信任的本地网段放行所需端口。</p>
           <dl class="pairs">
             <div><dt>客户端</dt><dd><code>192.168.1.20:18788</code>　房间号 <b>482631</b></dd></div>
-            <div><dt>邀请链接</dt><dd><code>http://192.168.1.20:18788/#/room/482631</code></dd></div>
+            <div><dt>邀请链接</dt><dd><code>http://192.168.1.20:18788/#/room/482631/…</code></dd></div>
           </dl>
           <p class="small">此例用 HTTP 与 WS，仅供可信内网测试，传输未加密。浏览器限制明文连接时改用受信任的 HTTPS 与 WSS。</p>
         </div>
@@ -912,28 +923,36 @@
           <p>选择带公网 IP 的云主机，放行游戏入口 TCP 443。由反向代理提供网页，并将 <code>/ws</code> 的 WebSocket 连接转发到本机房间服务。</p>
           <dl class="pairs">
             <div><dt>客户端</dt><dd><code>https://203.0.113.10</code>　房间号 <b>482631</b></dd></div>
-            <div><dt>邀请链接</dt><dd><code>https://203.0.113.10/#/room/482631</code></dd></div>
+            <div><dt>邀请链接</dt><dd><code>https://203.0.113.10/#/room/482631/…</code></dd></div>
           </dl>
           <p class="small">公网用 HTTPS 与 WSS。直接用 IP 时须配置受信任且匹配该 IP 的证书并自动续期，也可改用域名和对应证书。</p>
         </div>
       </div>
-      <p class="small example-address">以上均为示例地址。两种环境各自建房，房间号只在当前服务内有效。Windows 客户端可填地址，手机浏览器打开邀请链接即可。</p>
+      <p class="small example-address">以上均为示例地址，末尾省略号代表随机邀请凭证。两种环境各自建房，房间号只在当前服务内有效。Windows 客户端可填地址，手机浏览器打开邀请链接即可。</p>
       <div class="split lan-detail">
         <div>
           <h3>房主离桌，牌局仍能继续</h3>
           <dl class="pairs">
-            <div><dt>玩家掉线</dt><dd>正常行动只记录用时，无倒计时。服务检测到掉线后保留座位 30 秒，期间不扣下一手盲注。逾期能过则过，否则弃牌。已全下者保留争池资格。重连时恢复本人视图。</dd></div>
+            <div><dt>玩家掉线</dt><dd>保座 30 秒，跳过期间不收新盲注。过期能过则过，否则弃牌，全下者仍可争池。房主掉线及时移交权限。</dd></div>
+            <div><dt>暂离与管理</dt><dd>暂离期间轮到本人自动弃牌，盲注照扣。正在行动时立即弃牌。同一行动超过 1 分钟后，只有房主等待操作区显示强制暂离。点燃的烟表示正在暂离，结算和等待下一手时仍可点「我回来了」。移出本手参与者须等到本手结算展示完成。</dd></div>
+            <div><dt>入座名单</dt><dd>座号、昵称、身份、在线状态、操作共用五列。房主可点击其他成员行末有底色和边框的「移出」按钮，确认后生效。自己、空位、普通成员视角都保留空操作格，其他列不移动。<a href="牌桌与房间功能开发评审稿.html#lobby">对照两种视角</a>。</dd></div>
             <div><dt>主动离桌</dt><dd>随时可点返回，二次确认后立即释放座位。仍在争池时，离桌者立即弃牌，已投入筹码留在池中。房主离开后移交管理权和待批申请，空房自动释放。</dd></div>
-            <div><dt>服务中断</dt><dd>关闭客户端不停止服务。若服务所在电脑关机或进程退出，所有房间中断。服务在内存中维护房间，未结算手牌作废，已确认的本地牌谱保留。重启后需重新建房。</dd></div>
+            <div><dt>服务中断</dt><dd>仍有房间时，关闭客户端不会停止服务。若开服电脑关机或服务退出，所有房间中断。服务在内存中维护房间，未结算手牌作废，已确认的本地牌谱保留。重启后需重新建房。</dd></div>
           </dl>
         </div>
         <div>
           <h3>每位玩家能看到什么</h3>
           <dl class="pairs">
-            <div><dt>权限</dt><dd>房主负责设置房间、处理入座申请和开始发牌。服务端负责洗牌、发牌、行动校验、计时与结算。房主与其他玩家拥有相同的看牌权限。</dd></div>
-            <div><dt>牌面</dt><dd>全桌同步座位、顺序、公共牌、下注和结算。下注时底牌只发本人。全下后无人能再相互下注时，服务器先向全桌公开仍在争池者的底牌，再逐轮发公共牌。弃牌者一直保密，重连和复盘保留相同顺序。</dd></div>
-            <div><dt>加入验证</dt><dd>创建时随机生成四位数字口令，新申请的输入框始终留空。列表、二维码和邀请链接不含口令、重连令牌或底牌。未开局时凭口令入座，游戏中还需要房主同意。</dd></div>
-            <div><dt>联机防窥</dt><dd>默认显示自己的牌背。鼠标悬停或长按自己的圆形座位、手牌约 0.35 秒即可查看，移开、松手或失焦即收起。正式摊牌按公共规则亮牌。防窥开关只改变本机显示。</dd></div>
+            <div><dt>权限</dt><dd>房主负责设置房间、处理入座申请和发牌。服务端负责洗牌、发牌、行动校验、计时与结算。房主与其他玩家拥有相同的看牌权限。</dd></div>
+            <div><dt>牌面</dt><dd>全桌同步座位、顺序、公共牌、下注和结算。全下后无人能再相互下注时，先公开仍在争池者的底牌，再逐轮发公共牌。<a href="邀请链接局中观战需求设计.html#seatChanges">放大对手亮牌</a>，保留昵称。弃牌者的手牌始终保密。</dd></div>
+            <div><dt>联机座位</dt><dd>本人头像在左、手牌在右，整组对齐左右相邻座位头像中心的水平中点。其他人按实际座号与本人的顺时针座距显示，空位也占一格。玩家进出只更新对应座位，其他人保持原位。新人优先坐到离最近占座者最远的空位，保座席位不可重用。<a href="邀请链接局中观战需求设计.html#fixedSeats">对照两位玩家的视角</a>。</dd></div>
+            <div><dt>联机顶栏</dt><dd>仅显示当前阶段，观战时写「观战」。不显示手数、房号或人数。右侧依次为暂离、成员（房主为管理）、设置，观战时隐藏暂离。房号和人数在成员或管理中查看。</dd></div>
+            <div><dt>底池筹码</dt><dd>各池按已归池金额选择不同数量的筹码。多人全下按投入上限分堆，逐堆显示金额和本人争池资格。<a href="牌桌与房间功能开发评审稿.html#potDemo">查看档位和分池示例</a>。</dd></div>
+            <div><dt>结算预览</dt><dd>提前结束时，剩余公共牌位置显示牌背。<a href="牌桌与房间功能开发评审稿.html#earlyPreview">结算展示的 5 秒内点一张翻一张</a>。仅点牌者可见，保留至收牌，不计入牌型、派彩和牌谱。</dd></div>
+            <div><dt>加入验证</dt><dd>创建时随机生成四位数字口令，手动选房时口令输入框始终留空。列表、二维码和邀请链接不含口令、重连令牌或底牌。邀请链接及房间二维码携带随机凭证，局中可直接观战，入座仍须经房主同意。</dd></div>
+            <div><dt>房间积分</dt><dd>参赛玩家和同次入座的出局观战者可查看、导出积分。离桌重进单列，断线重连续用原记录。顶部显示累计实际牌局时长，排除手间等待和结果展示，PNG 和 CSV 都不包含累计时长。导出图片时合并当前范围的全部分页。</dd></div>
+            <div><dt>联机防窥</dt><dd>顶栏齿轮中的「防窥」与「声音」采用与「练习提示」相同的<a href="牌桌与房间功能开发评审稿.html#privacy">左右滑动开关</a>。默认开启，显示「开」，白色滑块位于绿色滑轨右侧。鼠标悬停在自己的座位或牌背上，或在触屏长按约 0.35 秒即可看牌，移开、松手或失焦即收起。关闭时显示「关」，滑块靠左，滑轨变灰，自己的未弃底牌常显。设置只保存在本机，不改变公开摊牌规则。</dd></div>
+            <div><dt>头像表情</dt><dd>联机在座玩家点在线对手头像上半部或公开手牌，四个图标紧贴目标出现。再点同一头像、点空白处或按 Esc 取消。表情从本人头像沿浅弧飞向对方，气泡显示发送者昵称约 2.8 秒。观战者只接收。减少动态时直接显示气泡。全下、摊牌、派彩和结算展示 5 秒内均可发送，收牌时清除。详见<a href="牌桌与房间功能开发评审稿.html#reactions">头像表情演示与验收要求</a>。</dd></div>
           </dl>
         </div>
       </div>
@@ -952,6 +971,7 @@
       <div class="split rules-grid">
         <div>
           <h3>发牌与行动顺序</h3>
+          <p>新版<a href="牌桌与房间待开发需求.html#seatUI">座位计时与牌背布局</a>将当前行动者的计时放在头像正上方居中，底边轻压金圈。两张牌背移至头像右下角并适当放大。顶栏不重复显示用时。真正可以行动时从 0 秒开始，换人或进入新决策时重新计时，同次行动重连保留原用时。无人行动时收起角标。</p>
           <ul class="bullets">
             <li>每手用 52 张牌，不含大小王。洗牌后从庄家左侧起顺时针发两圈。翻牌、转牌、河牌各先暗弃一张，再发公共牌。</li>
             <li><strong>三人及以上</strong>　首手随机定庄，之后顺时针轮换。庄家左侧两席依次付小盲和大盲。翻牌前从大盲左侧开始，之后从庄家左侧第一位可行动者开始。</li>
@@ -989,7 +1009,7 @@
           <p class="small">若甲最强、乙次之，甲拿 120，乙拿 120，丙收回 50。三人净变化为 +80、+20、−100，合计为零。</p>
         </article>
       </div>
-      <p class="scope"><strong>两手之间</strong>　真人和电脑按结算余额继续，筹码用完者出局。剩两人时进入单挑。单机出局或赢下整桌后保留结算牌面，可查看历史或手动再开一桌。联机出局后回到房间，全桌结束后需重新准备开桌。</p>
+      <p class="scope"><strong>两手之间</strong>　真人与电脑按结算余额继续，不自动补码。余额归零后若仍有足够玩家继续游戏，转为公开视角观战，不占座，不记录纯观战手。全桌结束后房主可直接再次开桌。行动提示支持静态模式，掌声在中央和两侧配合庆祝特效。</p>
       <p class="sources">规则参考　<a href="https://www.pokerstars.com/poker/games/texas-holdem/" target="_blank" rel="noopener noreferrer">德州扑克玩法与牌型顺序</a>　·　<a href="https://www.pokertda.com/view-poker-tda-rules/" target="_blank" rel="noopener noreferrer">Poker TDA 第 21、23、36、45、49 条</a>。本案只参考其中的零头筹码、边池、单挑和加注规则。淘汰、超时与离桌按本项目约定执行。</p>
     </section>
 
@@ -1001,14 +1021,14 @@
           <p>项目当前使用 <strong>Unity 2022.3.62f2</strong>。该版本的 <a href="https://docs.unity3d.com/2022.3/Documentation/Manual/webgl-browsercompatibility.html" target="_blank" rel="noopener noreferrer">WebGL 支持范围</a>不含移动设备。建议先用 <a href="https://docs.unity3d.com/6000.3/Documentation/Manual/webgl-browsercompatibility.html" target="_blank" rel="noopener noreferrer">Unity 6.3 LTS</a> 验证 iPhone Safari 和 Android Chrome 真机，再迁移项目。桌面网页版优先测试 Chrome 和 Edge。</p>
           <dl class="pairs">
             <div><dt>单机发布</dt><dd>将 WebGL 构建部署到静态站点，直接打开链接练习。进入前检测 WebGL 2 和 WebAssembly，显示加载进度、失败原因和重试入口。首版不保证断网刷新后能重新加载。</dd></div>
-            <div><dt>好友联机</dt><dd>打开房间服务提供的网页。PC 和 WebGL 共用同一套房间协议，均可建房和审批。服务自带网页默认连接同源 <code>/ws</code>，同机 HTTP 80 端口子目录的静态网页默认连接主机的 18788 端口。电脑和手机浏览器都能创建或加入房间，无需监听端口。</dd></div>
+            <div><dt>联机对战</dt><dd>打开房间服务提供的网页。PC 和 WebGL 共用同一套房间协议，均可建房和审批。服务自带网页默认连接同源 <code>/ws</code>，同机 HTTP 80 端口子目录的静态网页默认连接主机的 18788 端口。PC 自动共享与该静态网页仅在检测到第 2 或第 3 版旧协议时顺延端口，最远到 18790。本版使用第 4 版房间协议。电脑和手机浏览器都能创建或加入房间，无需监听端口。</dd></div>
             <div><dt>部署配置</dt><dd>采用 gzip 压缩，配置匹配的 Content-Encoding 及 application/wasm 类型。HTTPS 页面连接同源 WSS。仅部署静态文件时只开放练习入口。</dd></div>
           </dl>
           <h3>手机上的一手牌</h3>
           <ul class="bullets">
-            <li><strong>竖屏</strong>　上方和两侧放对手，中央留给公共牌和底池。自己的底牌紧贴下方操作区。九人桌保留筹码和行动，点座位看详情。</li>
+            <li><strong>竖屏</strong>　中央留给公共牌和底池。「本轮」和筹码金额在手牌正上方，归池后隐藏。联机横竖屏都将头像与手牌整体放在左右相邻座位的中间，按实际座号差显示对手。转屏保持相同的相对座次，进出不挪动其他人。对手圆框下半部只读，联机点上半部选表情。</li>
             <li><strong>横屏</strong>　操作区移到右侧，左侧展开牌桌。旋转、地址栏伸缩时按可见区域重排画布，避开刘海与底部手势区，保留当前手牌和已选金额。</li>
-            <li><strong>触控</strong>　主要操作热区至少 44 × 44 CSS 像素。点加注展开快捷金额与滑杆，键盘弹起时仍能看到金额和确认键。拖动不提交，全下需再次确认。</li>
+            <li><strong>触控</strong>　主要操作热区至少 44 × 44 CSS 像素。点加注展开快捷金额与滑杆，金额弹框自带按钮，不调用系统软键盘。拖动不提交，全下需再次确认。</li>
           </ul>
         </div>
         <figure class="device-preview">
@@ -1036,7 +1056,7 @@
                   <div class="mini-pot">底池　15</div>
                   <div class="mini-board"><i></i><i></i><i></i><i></i><i></i></div>
                   <div class="mini-cards"><span>A♠</span><span>Q♠</span></div>
-                  <span class="mini-seat me" style="--x:50%;--y:89%">Alex<b>1,000</b><small>你</small></span>
+                  <span class="mini-seat me" style="--x:50%;--y:89%">Alex<b>1,000</b><small>你</small><span class="decision-time">8 秒</span></span>
                 </div>
                 <div class="phone-actions"><strong>轮到你行动</strong><span>弃牌</span><span>跟注 10</span><span>加注</span></div>
               </div>
@@ -1050,7 +1070,7 @@
 
     <section class="chapter" id="unity" aria-labelledby="unity-title">
       <div class="heading"><span>06</span><h2 id="unity-title">Unity 技术设计</h2></div>
-      <p class="baseline"><strong>工程划分</strong>　Unity 客户端负责显示与操作。独立房间服务采用 ASP.NET Core 10，与客户端共用纯 C# 规则库。Windows 版带运行时，独立服务包可在装有 ASP.NET Core 10 运行时的主机运行。单机练习无需启动服务。</p>
+      <p class="baseline"><strong>工程划分</strong>　Unity 客户端负责显示与操作。房间服务采用 ASP.NET Core 10，与客户端共用纯 C# 规则库。Windows 发布时在游戏数据目录中内嵌带运行时的服务和同版 WebGL 网页。服务在独立后台进程运行，房主退出后其他玩家可继续对局，所有房间关闭且没有 PC 客户端共享网页约 15 秒后，内嵌服务自动退出。独立服务包可常驻装有 ASP.NET Core 10 运行时的主机。</p>
       <div class="architecture" aria-label="单机和联机共用牌局规则，按座位返回视图">
         <div><span>01　输入</span><h3>本机玩家、电脑或远端玩家</h3><p>联机请求包含手牌编号、轮次版本和唯一操作编号。房间和座位身份由连接会话确定。</p></div>
         <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
@@ -1195,7 +1215,7 @@
       const format = n => n.toLocaleString('en-US');
 
       intro.dataset.outcome = move || '';
-      byId('mode-title').textContent = solo ? '单机练习 · 牌桌示意' : '好友联机 · 牌桌示意';
+      byId('mode-title').textContent = solo ? '单机练习 · 牌桌示意' : '联机对战 · 牌桌示意';
       byId('round').textContent = '第 12 手　/　' + (move ? '结算' : '河牌') + '　·　盲注 5 / 10';
       // 这手固定牌例沿用同一组名字，只更新操作与胜负状态。
       function seatStatus(selector, state, icon, label) {

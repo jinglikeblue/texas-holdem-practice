@@ -1,0 +1,116 @@
+// Exercise live Unity TableLayout maths with a matrix of safe aspect ratios.
+using System;
+using UnityEngine;
+using Holdem;
+
+static class TableLayoutChecks
+{
+    static int failures, total;
+    static string scope;
+    static void Check(bool valid, string what)
+    {
+        total++;
+        if (valid) return;
+        if (failures++ < 40) Console.WriteLine("ISSUE " + scope + " " + what);
+    }
+    static Rect Box(Vector2 c, float w, float h) { return new Rect(c.x - w * .5f, c.y - h * .5f, w, h); }
+    static bool Fits(Rect box, float w, float h) => box.xMin >= -.501f && box.xMax <= w + .501f && box.yMin >= -.501f && box.yMax <= h + .501f;
+    static void Screen(float width, float height, int pools)
+    {
+        bool p, compact;
+        float scale = TableLayout.Scale(width, height, 1, out p, out compact);
+        var field = TableLayout.Field(width / scale, height / scale, p, compact, out float lane);
+        float h = field.height, w = field.width;
+        bool small = p || compact;
+        Check(field.xMin >= -.001f && field.xMax + lane <= width / scale + .01f, "action lane");
+        scope = width + "x" + height + " / " + pools;
+        var t = new TableLayout(w, h, p, compact, pools);
+        var pocket = Box(t.Hand, t.Pocket * 2.276f, t.Pocket * 1.436f);
+        var head = Box(t.Points[0], t.Hero * 1.08f, t.Hero * 1.08f);
+        var stake = Box(t.Wager, t.MaxWagerWidth, t.WagerHeight);
+        var board = Box(t.Board, t.Card * 5 + 4 * Mathf.Clamp(t.Card * .095f, 3, 12), t.Card * 1.36f);
+        var ranks = Box(t.Hand + new Vector2(0, t.Pocket * .73f + 2 + t.RankHeight * .5f), t.Pocket * 2.21f, t.RankHeight);
+        var tools = new Rect(w - (small ? 52 : 72), small ? 5 : 10, small ? 44 : 48, small ? 94 : 102);
+        var score = new Rect(small ? 8 : 24, small ? 5 : 10, small ? 46 : 74, small ? 44 : 48);
+        Check(Math.Abs((t.Points[1].x + t.Points[8].x) - (head.xMin + pocket.xMax)) < .01, "centering");
+        Check(!stake.Overlaps(head) && !stake.Overlaps(pocket) && Fits(ranks, w, h), "hero stack or ranks");
+        Check(!pocket.Overlaps(head) && Fits(head, w, h) && Fits(pocket, w, h), "own cards");
+        var pool = t.PoolBounds;
+        Check(!pool.Overlaps(board) && !pool.Overlaps(stake) && !pool.Overlaps(pocket) && Fits(pool, w, h), "pot touches cards");
+        for (int i = 0; i < pools; i++)
+        {
+            var tile = t.PoolAt(i);
+            Check(tile.width > 46 && tile.height > 23, "pool size " + i);
+            for (int j = 0; j < i; j++) Check(!tile.Overlaps(t.PoolAt(j)), "merged stacks");
+        }
+        for (int i = 0; i < 9; i++)
+        {
+            var c = t.Points[i]; float d = i == 0 ? t.Hero : t.Diameter;
+            var clock = Box(c - new Vector2(0, .45f * d + t.ClockHeight / 2), t.ClockHeight * 2.92f, t.ClockHeight);
+            var seat = Box(c, d, d);
+            var shown = i == 0 ? seat : Box(c - new Vector2(0, d * .1f), 1.24f * d, .82f * d);
+            var backs = Box(c + new Vector2(.5f * d, .24f * d), .406f * d, .318f * d);
+            Check(!clock.Overlaps(pool) && !seat.Overlaps(pool) && !shown.Overlaps(pool) && (i == 0 || !backs.Overlaps(pool)), "pool/seat " + i);
+            Check(Fits(clock, w, h) && !clock.Overlaps(score) && !clock.Overlaps(tools) && !clock.Overlaps(stake) && !clock.Overlaps(board), "clock " + i);
+            Check(Fits(shown, w, h) && !shown.Overlaps(board) && !shown.Overlaps(score) && !shown.Overlaps(tools), "open " + i);
+            if (i != 0) Check(!shown.Overlaps(pocket) && !shown.Overlaps(head) && !seat.Overlaps(pocket) && !seat.Overlaps(stake), "hero/rival " + i);
+            if (i != 0) Check(Fits(backs, w, h) && !backs.Overlaps(board) && !backs.Overlaps(tools) && !backs.Overlaps(pocket) && !backs.Overlaps(head), "backs " + i);
+            for (int j = 0; j < 9; j++) if (j != i)
+            {
+                float otherD = j == 0 ? t.Hero : t.Diameter;
+                var other = Box(t.Points[j], otherD, otherD);
+                var exposed = j == 0 ? other : Box(t.Points[j] - new Vector2(0, otherD * .1f), 1.24f * otherD, .82f * otherD);
+                var otherBacks = Box(t.Points[j] + new Vector2(.5f * otherD, .24f * otherD), .406f * otherD, .318f * otherD);
+                Check(!seat.Overlaps(other) && !shown.Overlaps(exposed), "seats " + i + "/" + j);
+                Check(!clock.Overlaps(other) && (j == 0 || !clock.Overlaps(otherBacks)), "clock/seat " + i + "/" + j);
+            }
+        }
+    }
+    // A straight projection must always advance, including vertical sends.
+    static void CheckPaths()
+    {
+        var layout = new TableLayout(646, 339, false, true, 2);
+        scope = "reaction paths";
+        foreach (var a in layout.Points)
+            foreach (var b in layout.Points)
+            {
+                if (a == b) continue;
+                float last = 0;
+                for (int i = 0; i <= 24; i++)
+                {
+                    var point = TableLayout.ReactionPoint(a, b, i / 24f, 646, 339, 32);
+                    var v = b - a;
+                    float distance = Vector2.Dot(point - a, v.normalized);
+                    Check(distance >= last - .001f && distance <= v.magnitude + .001f, "monotone flight");
+                    Check((point - a - v.normalized * distance).magnitude <= Mathf.Min(48, v.magnitude * .1f) + .001f, "shallow arc");
+                    if (i == 0 || i == 24) Check(Vector2.Distance(point, i == 0 ? a : b) < .001f, "avatar endpoints");
+                    last = distance;
+                }
+            }
+
+        // The same physical seat retains its position in private and public views.
+        scope = "sparse table";
+        foreach (var set in new[] { new[] { 4, 6, 0 }, new[] { 4, 5, 6, 0 }, new[] { 4, 5, 6, 7, 8, 0, 1, 2, 3 } })
+        {
+            var view = new TableView { Seats = new Seat[set.Length] };
+            var hand = new HandRecord { Online = true, StartingSeats = set };
+            hand.Frames.Add(view);
+            Check(hand.RestoreNames(), "roster");
+            int seat = Array.IndexOf(set, 6);
+            Check(layout.Position(view, 0, true) == layout.Points[0], "own group");
+            Check(layout.Position(view, seat, true) == layout.Points[2], "seat 7 from 5");
+            view.Spectating = true;
+            Check(layout.Position(view, seat, true) == layout.Points[6], "public seat 7");
+        }
+    }
+    static void Main()
+    {
+        CheckPaths();
+        foreach (float w in new[] { 320, 340, 360, 375, 390, 414, 430, 480, 540, 568, 600, 640, 667, 720, 768, 800, 812, 844, 896, 912, 940, 1024, 1080, 1280, 1366, 1600, 1920, 2560 })
+            foreach (float h in new[] { 320, 360, 375, 390, 414, 480, 540, 550, 568, 620, 640, 667, 720, 768, 800, 844, 896, 932, 1024, 1080, 1280, 1366, 1920 })
+                if (w / h > .39 && w / h < 2.65)
+                    foreach (int layers in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }) Screen(w, h, layers);
+        Console.WriteLine("Tested " + total + " checks. Failures " + failures);
+        Environment.ExitCode = failures == 0 ? 0 : 1;
+    }
+}

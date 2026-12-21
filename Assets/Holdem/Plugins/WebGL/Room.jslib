@@ -1,5 +1,87 @@
 // WebGL uses the browser's WebSocket and native input keyboard, never a background thread.
 mergeInto(LibraryManager.library, {
+  // Honor changes to the browser's accessibility preference during play.
+  HoldemReducedMotion: function () {
+    return typeof window !== 'undefined' && window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
+  },
+  // The tab title works on plain LAN HTTP too. Only the settings button may ask
+  // for permission, and a browser without desktop notifications keeps the title.
+  HoldemCanAskNotifications: function () {
+    return window.isSecureContext && window.Notification &&
+      !/Android|iPhone|iPad|iPod/.test(navigator.userAgent) &&
+      Notification.permission === 'default' && typeof Notification.requestPermission === 'function' ? 1 : 0;
+  },
+  HoldemAskNotifications: function () {
+    function finish(result) {
+      if (Module.holdemTurns) SendMessage('Practice', 'NotificationPermission', result);
+    }
+    try {
+      Notification.requestPermission().then(finish, function () { finish('denied'); });
+    } catch (e) { finish('denied'); }
+  },
+  HoldemTurnAlerts: function (enabled, soloReady) {
+    var turns = Module.holdemTurns;
+    if (enabled < 0) {
+      if (turns) turns.dispose();
+      Module.holdemTurns = null;
+      return;
+    }
+    if (!turns) {
+      turns = Module.holdemTurns = {};
+      var title = null, notification = null, notified = '', timer;
+      function clear() {
+        if (title !== null) document.title = title;
+        title = null;
+        if (notification) notification.close();
+        notification = null;
+      }
+      function refresh() {
+        clearTimeout(timer);
+        var link = Module.pokerLink;
+        var key = turns.solo ? 'solo' : (link && !link.closed && link.turn) || '';
+        // A reconnect can resume the very same decision. Only solo reuses its key.
+        if (!turns.solo && notified === 'solo') notified = '';
+        if (!turns.enabled || !key || (!document.hidden && document.hasFocus())) { clear(); return; }
+        if (!turns.solo) {
+          var delay = link.readyAt - performance.now();
+          if (link.submitting || delay > 0) {
+            clear();
+            if (!link.submitting) timer = setTimeout(refresh, delay);
+            return;
+          }
+        }
+        if (title === null) {
+          title = document.title;
+          document.title = '🔔 轮到你行动 · ' + title;
+        }
+        // Repeated states, focus changes and browser wake events belong to the same decision.
+        if (notified === key || !window.isSecureContext || !window.Notification || Notification.permission !== 'granted') return;
+        notified = key;
+        try {
+          if (notification) notification.close();
+          notification = new Notification('轮到你行动', {
+            body: '德州扑克练习室', icon: 'Build/holdem-icon.png', silent: true
+          });
+          notification.onclick = function () { window.focus(); };
+        } catch (e) { /* Some mobile browsers expose Notification but reject its constructor. */ }
+      }
+      turns.refresh = refresh;
+      document.addEventListener('visibilitychange', refresh);
+      window.addEventListener('focus', refresh);
+      window.addEventListener('blur', refresh);
+      turns.dispose = function () {
+        clearTimeout(timer);
+        document.removeEventListener('visibilitychange', refresh);
+        window.removeEventListener('focus', refresh);
+        window.removeEventListener('blur', refresh);
+        clear();
+      };
+    }
+    turns.enabled = enabled;
+    turns.solo = soloReady;
+    turns.refresh();
+  },
   // Keep real hover separate from the click a browser synthesizes after touch.
   // Coordinates are normalized to the rendered canvas (including high-DPI displays).
   HoldemPocketPointer: function (outX, outY) {
@@ -38,19 +120,102 @@ mergeInto(LibraryManager.library, {
     return mode;
   },
   HoldemConnect: function (address, greeting) {
+    var previous = Module.pokerLink;
+    if (previous && previous.stop) previous.stop();
     var link = { messages: [], closed: false };
     Module.pokerLink = link;
     try {
       var ws = link.ws = new WebSocket(UTF8ToString(address));
       var hello = UTF8ToString(greeting);
-      ws.onopen = function () { ws.send(hello); };
+      var request = JSON.parse(hello);
+      var ping = JSON.stringify({ Protocol: request.Protocol, Op: 'ping' });
+      var timer, lastTick = 0, unanswered = 0, lastState = null;
+
+      // The browser may suspend Unity's frame loop while the WebSocket is still healthy.
+      // Only count unanswered probes in uninterrupted foreground time.
+      function beat(fresh) {
+        if (link.closed || ws.readyState !== 1) return;
+        var now = performance.now();
+        if (fresh || document.hidden || now - lastTick > 12000) unanswered = 0;
+        lastTick = now;
+        if (unanswered && now - unanswered > 15000) { link.stop(); return; }
+        if (!unanswered) unanswered = now;
+        try { ws.send(ping); } catch (e) { link.stop(); }
+      }
+      function wake() { beat(true); }
+      // A hidden tab may receive a full hand while Unity renders no frames.
+      // Track only the current decision and its server unlock time, never the cards.
+      function updateTurn(packet) {
+        var frame = packet.Frame;
+        var mine = packet.Protocol === request.Protocol && packet.HasHand && !packet.Watching &&
+          packet.YouVisit > 0 && packet.ActingVisit === packet.YouVisit &&
+          frame && frame.Actor === 0 && !frame.Settled && !frame.Spectating &&
+          Array.isArray(packet.Members) && packet.Members.some(function (m) {
+            return m && m.Visit === packet.YouVisit && m.Connected && !m.Away && !m.Left && !m.Out;
+          });
+        var key = mine ? packet.HandKey + '/' + packet.TurnId : '';
+        var ready = performance.now() + (packet.TurnDelayMs || 0);
+        link.readyAt = key && link.turn === key ? Math.min(link.readyAt, ready) : ready;
+        if (link.turn !== key || packet.Earlier) link.submitting = false;
+        link.turn = key;
+        if (Module.holdemTurns) Module.holdemTurns.refresh();
+      }
+      link.stop = function () {
+        if (link.closed) return;
+        link.closed = true;
+        if (Module.holdemTurns) Module.holdemTurns.refresh();
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', wake);
+        window.removeEventListener('pageshow', wake);
+        window.removeEventListener('online', wake);
+        if (ws.readyState < 2) ws.close();
+      };
+      ws.onopen = function () {
+        if (link.closed) return;
+        ws.send(hello);
+        if (request.Op === 'list') return;
+        lastTick = performance.now();
+        timer = setInterval(function () { beat(false); }, 6000);
+        document.addEventListener('visibilitychange', wake);
+        window.addEventListener('pageshow', wake);
+        window.addEventListener('online', wake);
+      };
       ws.onmessage = function (e) {
-        if (typeof e.data !== 'string' || e.data.length > 2097152 || link.messages.length >= 128) {
-          ws.close(); link.closed = true; return;
+        if (link.closed) return;
+        if (typeof e.data !== 'string' || e.data.length > 2097152) { link.stop(); return; }
+        var packet;
+        try { packet = JSON.parse(e.data); } catch (err) { link.stop(); return; }
+        unanswered = 0;
+        if (packet.Type === 'pong') return;
+        // Don't replay expired reactions after a suspended tab wakes. Game states
+        // and player actions always get priority in a congested background tab.
+        if (packet.Type === 'reaction' && (document.hidden || link.messages.length >= 32)) return;
+
+        // Collapse duplicate lobby snapshots, never distinct actions or a reconnect history.
+        var state = packet.Type === 'state';
+        if (state || packet.Type === 'removed') updateTurn(packet);
+        if (packet.Type === 'error' && link.submitting) {
+          link.submitting = false;
+          if (Module.holdemTurns) Module.holdemTurns.refresh();
         }
+        if (state && lastState && link.messages.length && !lastState.Earlier &&
+            lastState.Revision === packet.Revision && lastState.Hand === packet.Hand &&
+            lastState.HasHand === packet.HasHand) link.messages.pop();
+        if (state && link.messages.length >= 128) {
+          // If a long sleep filled the queue, ask for this seat's complete current
+          // hand on the same socket instead of disconnecting and losing its seat.
+          link.messages = link.messages.filter(function (raw) { return JSON.parse(raw).Type !== 'state'; });
+          lastState = null;
+          if (packet.HasHand && !packet.Earlier) {
+            ws.send(JSON.stringify({ Protocol: request.Protocol, Op:'sync' }));
+            return;
+          }
+        }
+        if (link.messages.length >= 128) { link.stop(); return; }
+        lastState = state ? packet : null;
         link.messages.push(e.data);
       };
-      ws.onerror = ws.onclose = function () { link.closed = true; };
+      ws.onerror = ws.onclose = link.stop;
     } catch (e) { link.closed = true; }
   },
   HoldemClosed: function () { return !Module.pokerLink || Module.pokerLink.closed ? 1 : 0; },
@@ -64,14 +229,47 @@ mergeInto(LibraryManager.library, {
   },
   HoldemSend: function (json) {
     var link = Module.pokerLink;
-    if (link && link.ws && link.ws.readyState === 1) link.ws.send(UTF8ToString(json));
+    if (!link || !link.ws || link.ws.readyState !== 1) return;
+    var raw = UTF8ToString(json);
+    link.ws.send(raw);
+    if (link.turn) {
+      var command = JSON.parse(raw);
+      if (command.Op === 'act' || (command.Op === 'away' && command.Away)) {
+        link.submitting = true;
+        if (Module.holdemTurns) Module.holdemTurns.refresh();
+      }
+    }
   },
   HoldemDisconnect: function (leave, protocol) {
     var link = Module.pokerLink;
     Module.pokerLink = null;
     if (!link || !link.ws) return;
     if (leave && link.ws.readyState === 1) link.ws.send(JSON.stringify({Protocol:protocol,Op:'leave'}));
-    link.ws.close();
+    link.stop();
+  },
+  // Fragments stay out of HTTP requests. Consume each invitation once, including
+  // a link opened in an existing tab, and leave no secret in the visible URL.
+  HoldemWatchInvitation: function () {
+    function take() {
+      var hash = window.location.hash;
+      if (hash.indexOf('#/room/') !== 0) return '';
+      try {
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      } catch (e) { /* The client still checks the room and key if history is restricted. */ }
+      return hash.length <= 320 ? hash : '#/room/';
+    }
+    if (!Module.holdemWatchingInvites) {
+      Module.holdemWatchingInvites = true;
+      window.addEventListener('hashchange', function () {
+        var hash = take();
+        if (hash) SendMessage('Practice', 'OpenInvitation', hash);
+      });
+    }
+    var value = take();
+    if (!value) return 0;
+    var size = lengthBytesUTF8(value) + 1, buf = _malloc(size);
+    stringToUTF8(value, buf, size);
+    return buf;
   },
   // A per-tab resume secret can survive a refresh but never appears in the invitation.
   HoldemRememberRoom: function (text) {
@@ -96,7 +294,7 @@ mergeInto(LibraryManager.library, {
   // Reusing each element on resize keeps mobile focus and Chinese IME composition.
   HoldemKeepFields: function (mode) {
     Module.holdemAllowed = [
-      [], ['address','nick','pin','capacity'], ['address','nick'], ['nick','pin'], ['nick','code','pin']
+      [], ['address','nick','pin'], ['address','nick'], ['nick','pin'], ['nick','code','pin']
     ][mode];
     var fields = Module.holdemFields || {};
     Object.keys(fields).forEach(function (key) {
@@ -110,24 +308,20 @@ mergeInto(LibraryManager.library, {
     var key = UTF8ToString(keyPtr), label = UTF8ToString(labelPtr), value = UTF8ToString(valuePtr);
     if (!Module.holdemAllowed || Module.holdemAllowed.indexOf(key) < 0) return;
     var fields = Module.holdemFields || (Module.holdemFields = {});
-    var menu = key === 'capacity', digits = key === 'pin' || key === 'code';
+    var digits = key === 'pin' || key === 'code';
     var field = fields[key];
     if (!field) {
-      field = document.createElement(menu ? 'select' : 'input');
+      field = document.createElement('input');
       fields[key] = field;
       field.id = 'field-' + key;
       field.setAttribute('aria-label', label);
-      if (menu) {
-        for (var n = 2; n <= 9; n++) field.add(new Option(n + ' 人', String(n)));
-      } else {
-        // PINs stay plain text so leading zeroes survive editing and copying.
-        field.type = 'text'; field.maxLength = max;
-        field.autocomplete = 'off'; field.autocapitalize = 'none'; field.spellcheck = false;
-        field.inputMode = digits ? 'numeric' : key === 'address' ? 'url' : 'text';
-        field.addEventListener('focus', function () { field.select(); });
-        field.addEventListener('compositionstart', function () { field.composing = true; });
-        field.addEventListener('compositionend', function () { field.composing = false; changed(); });
-      }
+      // PINs stay plain text so leading zeroes survive editing and copying.
+      field.type = 'text'; field.maxLength = max;
+      field.autocomplete = 'off'; field.autocapitalize = 'none'; field.spellcheck = false;
+      field.inputMode = digits ? 'numeric' : key === 'address' ? 'url' : 'text';
+      field.addEventListener('focus', function () { field.select(); });
+      field.addEventListener('compositionstart', function () { field.composing = true; });
+      field.addEventListener('compositionend', function () { field.composing = false; changed(); });
       function changed() {
         if (fields[key] !== field || field.composing) return;
         if (digits) field.value = field.value.replace(/[^0-9]/g, '').slice(0, max);
@@ -136,10 +330,10 @@ mergeInto(LibraryManager.library, {
         if (key === 'code') field.previousCode = field.value.length === 6 ? field.value : '';
         SendMessage('Practice', 'RoomFieldChanged', key + '|' + field.value);
       }
-      field.addEventListener(menu ? 'change' : 'input', changed);
+      field.addEventListener('input', changed);
       field.addEventListener('keydown', function (e) {
         e.stopPropagation();
-        if (!e.isComposing && e.key === 'Enter' && !menu) field.blur();
+        if (!e.isComposing && e.key === 'Enter') field.blur();
       });
       field.addEventListener('keyup', function (e) { e.stopPropagation(); });
       document.body.appendChild(field);
@@ -157,6 +351,84 @@ mergeInto(LibraryManager.library, {
     var v = new Uint16Array(1);
     do { window.crypto.getRandomValues(v); } while (v[0] >= 60000);
     return v[0] % 10000;
+  },
+  // Create the CSV entirely in the player's browser. Include a UTF-8 BOM for Excel.
+  HoldemDownloadScores: function (name, csv) {
+    var url, link;
+    try {
+      var blob = new Blob(['\uFEFF', UTF8ToString(csv)], { type:'text/csv;charset=utf-8' });
+      url = URL.createObjectURL(blob);
+      link = document.createElement('a');
+      link.href = url;
+      link.download = UTF8ToString(name);
+      document.body.appendChild(link);
+      link.click();
+      return 1;
+    } catch (e) { return 0; }
+    finally {
+      if (link) link.remove();
+      if (url) setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    }
+  },
+  // Copy the bytes before returning to WASM. A real anchor preserves the user
+  // gesture on mobile, where opening the preview also enables long-press save.
+  HoldemDownloadPng: function (name, bytes, count) {
+    var src, host;
+    try {
+      if (count < 32) return 0;
+      var file = UTF8ToString(name);
+      var blob = new Blob([HEAPU8.slice(bytes, bytes + count)], { type: 'image/png' });
+      src = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.download = file;
+      link.href = src;
+      var mobile = (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+                   /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+      if (!mobile) {
+        document.body.appendChild(link);
+        link.click(); link.remove();
+        setTimeout(function () { URL.revokeObjectURL(src); }, 30000);
+        return 1;
+      }
+      if (Module.closeHoldemPreview) Module.closeHoldemPreview();
+      host = document.createElement('div');
+      host.id = 'holdem-image-preview';
+      host.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;background:#082720ed;' +
+        'padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));' +
+        'box-sizing:border-box;font:15px system-ui;color:#def3ea;touch-action:auto';
+      var tools = document.createElement('div');
+      tools.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:4px 0 10px';
+      var tip = document.createElement('span');
+      tip.textContent = '长按图片保存';
+      var close = document.createElement('button');
+      close.textContent = '关闭';
+      close.style.cssText = 'font:inherit;border:1px solid #739588;background:#14443b;color:white;border-radius:8px;min-height:42px;padding:6px 15px';
+      link.textContent = '下载 PNG';
+      link.style.cssText = 'display:inline-block;background:#f2d292;color:#112d27;padding:11px 13px;border-radius:8px;text-decoration:none';
+      var scroller = document.createElement('div');
+      scroller.style.cssText = 'min-height:0;flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y pinch-zoom;overscroll-behavior:contain';
+      var img = document.createElement('img');
+      img.alt = '完整积分长图'; img.src = src;
+      img.style.cssText = 'display:block;margin:auto;width:100%;max-width:850px;-webkit-touch-callout:default;user-select:auto;touch-action:auto';
+      var dismiss = function () {
+        if (!host) return;
+        host.remove(); host = null;
+        URL.revokeObjectURL(src);
+        Module.closeHoldemPreview = null;
+        if (Module.canvas) Module.canvas.focus();
+      };
+      close.onclick = dismiss;
+      host.onclick = function (e) { if (e.target === host) dismiss(); };
+      img.onerror = function () { tip.textContent = '预览受限，请点下载'; };
+      tools.appendChild(tip); tools.appendChild(link); tools.appendChild(close);
+      scroller.appendChild(img); host.appendChild(tools); host.appendChild(scroller);
+      document.body.appendChild(host); Module.closeHoldemPreview = dismiss;
+      return 1;
+    } catch (error) {
+      if (host) host.remove();
+      if (src) URL.revokeObjectURL(src);
+      return 0;
+    }
   },
   // Copy from HTTP LAN pages as well as secure origins. Never put the PIN in an invitation.
   HoldemCopy: function (text) {

@@ -17,7 +17,6 @@ namespace Holdem
         public static readonly Color Paper = Hex(0xFFFDF5);
         // Same order as Cards.Suits: spades, hearts, clubs, diamonds.
         static readonly Color[] SuitInk = { Hex(0x15232A), Hex(0xBE293F), Hex(0x087044), Hex(0x165BC0) };
-        static readonly Color[] SuitOnDark = { Paper, Hex(0xFF8790), Hex(0x66E39B), Hex(0x7AB9FF) };
         public static readonly Color Felt = Hex(0x12654F), Clear = Color.clear;
 
         public static Color Hex(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
@@ -148,17 +147,6 @@ namespace Holdem
             return v;
         }
 
-        // Rule examples have a dark background, so use light variants of the four suits.
-        public static string SuitExample(string hand)
-        {
-            string[] cards = hand.Split(' ');
-            for (int i = 0; i < cards.Length; i++)
-            {
-                int suit = Cards.Suits.IndexOf(cards[i][cards[i].Length - 1]);
-                if (suit >= 0) cards[i] = "<color=#" + ColorUtility.ToHtmlStringRGB(SuitOnDark[suit]) + ">" + cards[i] + "</color>";
-            }
-            return string.Join(" ", cards);
-        }
 
         public static void Slot(VisualElement parent, float x, float y, float w)
         {
@@ -171,33 +159,49 @@ namespace Holdem
         // Use the same tokens in both directions; the parent translates without forcing layout.
         public static VisualElement FlyingChip(VisualElement table, float diameter, Color color)
         {
-            var token = new VisualElement { usageHints = UsageHints.DynamicTransform, pickingMode = PickingMode.Ignore };
+            var token = new VisualElement { name = "flying-chip", usageHints = UsageHints.DynamicTransform, pickingMode = PickingMode.Ignore };
             At(table, token, -diameter / 2, -diameter / 2, diameter, diameter);
-            Box(token, 0, 2, diameter, diameter, Hex(0x392D20), diameter / 2);
             Chip(token, diameter / 2, diameter / 2, diameter, color);
             return token;
         }
 
         public static void Chip(VisualElement parent, float cx, float cy, float diameter, Color color, bool logo = false)
         {
-            var v = Box(parent, cx - diameter / 2, cy - diameter / 2, diameter, diameter, color, diameter / 2);
+            // Strict top view. Every contour has the same centre, even while
+            // moving. UI Toolkit retains this geometry when only the token moves.
+            var v = Box(parent, cx - diameter / 2, cy - diameter / 2, diameter, diameter, Clear);
+            v.name = "chip-face";
             v.generateVisualContent += context =>
             {
                 var p = context.painter2D;
                 float d = v.contentRect.width, r = d * .5f;
+                if (r < 1) return;
                 var center = new Vector2(r, r);
-                p.strokeColor = logo ? Back : Paper;
-                p.lineWidth = d * .13f;
-                for (int i = 0; i < 8; i++)
+                bool tiny = d <= 15;
+                void Disc(float scale, Color fill)
                 {
+                    p.fillColor = fill;
                     p.BeginPath();
-                    p.Arc(center, r * .82f, new Angle(45 * i - 10), new Angle(45 * i + 10));
+                    p.Arc(center, r * scale, new Angle(0), new Angle(360));
+                    p.Fill();
+                }
+                Disc(1.065f, new Color(.015f, .06f, .05f, .29f));
+                Disc(1, Hex(0x071F1A));
+                Disc(tiny ? .83f : .90f, Hex(0xFFF0BD));
+                Disc(tiny ? .76f : .846f, color);
+                int count = tiny ? 6 : 8;
+                p.strokeColor = logo ? Back : Hex(0xFFF6DF);
+                p.lineWidth = d * (tiny ? .106f : .112f);
+                for (int i = 0; i < count; i++)
+                {
+                    float angle = i * 360f / count;
+                    p.BeginPath();
+                    p.Arc(center, r * (tiny ? .66f : .716f), new Angle(angle - 11), new Angle(angle + 11));
                     p.Stroke();
                 }
-                p.lineWidth = Mathf.Max(1, d * .024f);
-                p.BeginPath();
-                p.Arc(center, r * .61f, new Angle(0), new Angle(360));
-                p.Stroke();
+                Disc(.552f, Color.Lerp(color, Ink, .42f));
+                Disc(.516f, logo ? Back : Hex(0xFFF1C8));
+                Disc(tiny ? .41f : .444f, Color.Lerp(color, Paper, .12f));
             };
             if (logo) Text(v, "♠", 0, 0, diameter, diameter, diameter * .48f, Back);
         }
@@ -206,6 +210,7 @@ namespace Holdem
         public static void Icon(VisualElement parent, string kind, float x, float y, float size, Color color)
         {
             var v = Box(parent, x, y, size, size, Clear);
+            v.name = "icon-" + kind;
             v.generateVisualContent += ctx =>
             {
                 var p = ctx.painter2D;
@@ -224,6 +229,68 @@ namespace Holdem
                 };
                 switch (kind)
                 {
+                    case "settings":
+                        // Eight teeth, one continuous outline and a centred hole.
+                        p.BeginPath();
+                        for (int i = 0; i < 32; i++)
+                        {
+                            float a = (i - .5f) * Mathf.PI / 16;
+                            float radius = i % 4 < 2 ? 10.6f : 8.1f;
+                            var point = new Vector2(12 + radius * Mathf.Cos(a), 12 + radius * Mathf.Sin(a)) * scale;
+                            if (i == 0) p.MoveTo(point); else p.LineTo(point);
+                        }
+                        p.ClosePath(); p.Stroke();
+                        p.BeginPath(); p.Arc(new Vector2(12, 12) * scale, 3.55f * scale, new Angle(0), new Angle(360)); p.Stroke();
+                        break;
+                    case "history":
+                        path(new float[]{5,4,19,4,20,5,20,20,19,21,5,21,4,20,4,5,5,4});
+                        path(new float[]{8,2,8,6}); path(new float[]{16,2,16,6});
+                        path(new float[]{8,10,16,10}); path(new float[]{8,14,16,14}); path(new float[]{8,18,13,18});
+                        break;
+                    case "sit-out":
+                        p.BeginPath(); p.Arc(new Vector2(12,12) * scale, 9.4f * scale, new Angle(0), new Angle(360)); p.Stroke();
+                        p.lineWidth = 2.4f * scale;
+                        path(new float[]{9.4f,8.5f,9.4f,15.5f}); path(new float[]{14.6f,8.5f,14.6f,15.5f});
+                        break;
+                    case "rest":
+                        // The ember and two small smoke trails distinguish this from the pause symbol.
+                        path(new float[]{14,3,13,5,16,8,15,10});
+                        path(new float[]{19,2,18,4,21,7,20,10});
+                        p.lineCap = LineCap.Butt;
+                        p.lineWidth = 5 * scale;
+                        path(new float[]{1,16,17,16});
+                        p.strokeColor = Hex(0xA8642F); path(new float[]{1,16,6,16});
+                        p.strokeColor = Hex(0xAC4424); path(new float[]{18,16,21,16});
+                        p.strokeColor = Hex(0xFF5E24); path(new float[]{21,16,23,16});
+                        break;
+                    case "privacy":
+                        path(new float[]{3,3,21,21});
+                        path(new float[]{10,6,14,6,18,8,22,12,19,16});
+                        path(new float[]{6,7,2,12,6,16,10,18,15,18});
+                        path(new float[]{9,10,9,13,11,15,14,15});
+                        break;
+                    case "player":
+                    case "players":
+                        // One or two silhouettes identify the modes even at compact sizes.
+                        bool pair = kind == "players";
+                        p.lineWidth = 2.1f * scale;
+                        p.BeginPath();
+                        p.Arc(new Vector2(pair ? 9 : 12, 7.5f) * scale, 4 * scale, new Angle(0), new Angle(360));
+                        p.Stroke();
+                        p.BeginPath();
+                        p.MoveTo(new Vector2(pair ? 2 : 5, 20) * scale);
+                        p.Arc(new Vector2(pair ? 9 : 12, 21) * scale, 7 * scale, new Angle(180), new Angle(360));
+                        p.Stroke();
+                        if (pair)
+                        {
+                            p.BeginPath();
+                            p.Arc(new Vector2(15, 7.5f) * scale, 4 * scale, new Angle(-75), new Angle(75));
+                            p.Stroke();
+                            p.BeginPath();
+                            p.Arc(new Vector2(15, 21) * scale, 7 * scale, new Angle(-73), new Angle(0));
+                            p.Stroke();
+                        }
+                        break;
                     // Seat medallions repeat the meaning of the text even without colour.
                     case "check": path(new float[]{4,12,10,18,20,6}); break;
                     case "call": path(new float[]{5,5,5,14,19,14}); path(new float[]{13,8,19,14,13,20}); break;
@@ -241,6 +308,13 @@ namespace Holdem
                         path(new float[]{2,15,9,15,9,22,2,22,2,15});
                         path(new float[]{15,15,19,15,19,19,22,19,22,22});
                         path(new float[]{15,20,15,22}); break;
+                    case "web":
+                        p.BeginPath();
+                        p.Arc(new Vector2(12,12) * scale, 10 * scale, new Angle(0), new Angle(360));
+                        p.Stroke();
+                        path(new float[]{2,12,22,12});
+                        path(new float[]{12,2,9,6,8,12,9,18,12,22,15,18,16,12,15,6,12,2});
+                        break;
                     case "pause": p.lineWidth = 3 * scale; path(new float[]{8,5,8,19}); path(new float[]{16,5,16,19}); break;
                     case "log":
                         for (int row = 5; row < 20; row += 7)
@@ -248,6 +322,11 @@ namespace Holdem
                             path(new float[]{3,row,4,row});
                             path(new float[]{9,row,21,row});
                         }
+                        break;
+                    case "bell":
+                        path(new float[]{12,2,12,4});
+                        path(new float[]{4,17,6,14,6,10,7,7,9,5,12,4,15,5,17,7,18,10,18,14,20,17,4,17});
+                        path(new float[]{10,20,11,21,13,21,14,20});
                         break;
                     case "sound":
                     case "mute":

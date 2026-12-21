@@ -13,8 +13,13 @@ namespace Holdem
         public readonly Vector2[] Bets = new Vector2[Practice.Maximum];
         public readonly CardSpot[] Holes = new CardSpot[Practice.Maximum * 2];
         public readonly CardSpot[] Board = new CardSpot[5];
+        public readonly Vector2[] Pools = new Vector2[Practice.Maximum];
+        public readonly Rect[] Exposed = new Rect[Practice.Maximum];
+        public readonly Rect[] Results = new Rect[Practice.Maximum];
+        public Rect PoolBounds;
+        public PotLayer[] Layers;
         public Vector2 Deck, Pot;
-        public Rect PotLabel, HandLabel;
+        public Rect PotLabel, HandLabel, HeroResult;
         public int Count;
         public float ChipSize;
     }
@@ -147,7 +152,7 @@ namespace Holdem
             paper[slot] = new Paper(table, face, value);
         }
 
-        public void Attach(VisualElement table, TableSpots layout, bool hidePocket)
+        public void Attach(VisualElement table, VisualElement chipLayer, TableSpots layout, bool hidePocket)
         {
             spots = layout;
             coverPocket = hidePocket;
@@ -160,7 +165,7 @@ namespace Holdem
             {
                 // Post the two blinds during the first lap without delaying the deal.
                 tokens = new VisualElement[2];
-                for (int i = 0; i < 2; i++) tokens[i] = FlyingChip(table, spots.ChipSize, BetColor(Hand.BigBlind));
+                for (int i = 0; i < 2; i++) tokens[i] = FlyingChip(chipLayer, spots.ChipSize, BetColor(Hand.BigBlind));
                 int n = view.Seats.Length;
                 paper = new Paper[n * 2];
                 // Emit one card per seat starting left of the button, then the second lap.
@@ -194,7 +199,7 @@ namespace Holdem
                 for (int k = 0; k < tokens.Length; k++)
                 {
                     var tint = k == 0 ? BetColor(view.Seats[Bettor].Round) : k % 2 == 0 ? Hex(0xD96958) : Hex(0xE4B44E);
-                    tokens[k] = FlyingChip(table, spots.ChipSize, tint);
+                    tokens[k] = FlyingChip(chipLayer, spots.ChipSize, tint);
                 }
             }
             Render(Progress);
@@ -248,7 +253,7 @@ namespace Holdem
         void TurnHands(float t)
         {
             float u = Ease(t);
-            for (int slot = 2; slot < paper.Length; slot++)
+            for (int slot = view.Spectating ? 0 : 2; slot < paper.Length; slot++)
             {
                 var card = paper[slot];
                 if (card == null) continue;

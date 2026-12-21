@@ -14,7 +14,7 @@ namespace Holdem
         Vector2 tableOrigin;
         enum PeekInput { None, Mouse, Press, Hold }
 
-        bool PrivatePocket => OnlineTable && !Options.ShowOnlineCards &&
+        bool PrivatePocket => OnlineTable && !Watching && !Options.ShowOnlineCards &&
             (View.Seats[0].Folded || !(View.AllInRevealed || (View.Settled && View.Showdown)));
         bool Looking => lookingAtPocket && modal == Window.None && !retrying;
         bool Covered => PrivatePocket && !Looking;
@@ -36,16 +36,47 @@ namespace Holdem
             EndPeek();
             peekFolded = false;
             SetOptions(() => Options.ShowOnlineCards = !Options.ShowOnlineCards);
-            Notify(Options.ShowOnlineCards ? "防窥已关 · 底牌常显" : "防窥已开 · 悬停或长按看牌");
+            // The rail and text show the new state immediately, without covering the header with a toast.
         }
 
-        void PrivacySwitch(float right, float y, float height)
+        // The gear is local to this device. Spectators and practice players
+        // have no hidden online pocket to configure.
+        void TableSettings()
         {
-            float w = portrait ? 58 : compact ? 72 : 92;
-            var button = Tap(canvas, "pocket-privacy", Options.ShowOnlineCards ? "防窥关" : "防窥开",
-                right - w, y + 3, w, height - 6, portrait ? 13 : compact ? 15 : 17, TogglePrivacy,
-                Options.ShowOnlineCards ? "bare" : "selected");
-            button.tooltip = "联机防窥 · 鼠标悬停或长按自己的座位、牌背查看";
+            bool privacy = OnlineTable && !Watching;
+            float row = compact ? 54 : 70;
+            float permissionRow = 0;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // Desktop notification permission is a one-time action, never a prompt on loading.
+            if (!Options.DisableTurnAlerts && HoldemCanAskNotifications() != 0) permissionRow = 51;
+#endif
+            Dialog(434, TitleH + (privacy ? 3 : 2) * row + permissionRow + (compact ? 75 : 93), "设置", Close);
+            float y = TitleH + 3, w = pw - 2 * Pad;
+            void Setting(string id, string icon, string name, bool on, System.Action toggle)
+            {
+                var button = SwitchRow(panel, id, name, on, Pad, y, w, row - 2, Font, toggle, 37);
+                Icon(button, icon, 2, (row - 25) / 2, 23, Muted);
+                Box(panel, Pad, y + row - 1, w, 1, Line);
+                y += row;
+            }
+            if (privacy) Setting("pocket-privacy", "privacy", "防窥", !Options.ShowOnlineCards, TogglePrivacy);
+            Setting("table-sound", Options.Sound ? "sound" : "mute", "声音", Options.Sound, ToggleSound);
+            Setting("turn-alerts", "bell", "后台提醒", !Options.DisableTurnAlerts,
+                () => SetOptions(() => Options.DisableTurnAlerts = !Options.DisableTurnAlerts));
+            string help = privacy ? (Options.ShowOnlineCards ? "防窥已关，自己的未弃底牌保持可见。" :
+                "悬停或长按本人头像、牌背查看底牌。") : "声音和提醒设置只影响本机。";
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (permissionRow > 0)
+            {
+                Tap(panel, "allow-notifications", "允许桌面通知", Pad, y + 7, w, permissionRow - 8, Font - 1, HoldemAskNotifications);
+                y += permissionRow;
+            }
+            if (!Options.DisableTurnAlerts) help += "\n切到后台后，轮到你时会在标签页提示。";
+#elif UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            if (!Options.DisableTurnAlerts) help += "\n切到后台后，轮到你时任务栏图标会闪烁。";
+#endif
+            var tip = Left(panel, help, Pad, y + 4, w, ph - y - 12, Font - 3, Muted);
+            tip.style.whiteSpace = UnityEngine.UIElements.WhiteSpace.Normal;
         }
 
         bool OnPocket(Vector2 screenPoint)

@@ -17,3 +17,20 @@ $target = Join-Path $work.FullName "CoreChecks.exe"
 if ($LASTEXITCODE -ne 0) { throw "Rule compilation failed." }
 & $mono $target
 if ($LASTEXITCODE -ne 0) { throw "Rule verification failed." }
+
+# Run the actual table geometry with Unity's managed maths types. No scene,
+# renderer, profile, service or editor session is needed.
+$engine = Join-Path $EditorRoot 'Data/Managed/UnityEngine'
+$layout = Join-Path $work.FullName 'TableLayoutChecks.exe'
+$facade = Join-Path $monoRoot 'lib/mono/4.5/Facades/netstandard.dll'
+& $mono $compiler '-langversion:latest' '-optimize+' "-r:$target" "-r:$facade" "-r:$engine/UnityEngine.CoreModule.dll" "-out:$layout" `
+    "$project/Assets/Holdem/Runtime/TableLayout.cs" "$project/Tools/TableLayoutChecks.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Layout compilation failed.' }
+$previousPath = $env:MONO_PATH
+try {
+    $env:MONO_PATH = $engine
+    & $mono $layout
+    if ($LASTEXITCODE -ne 0) { throw 'Table layout verification failed.' }
+} finally {
+    $env:MONO_PATH = $previousPath
+}

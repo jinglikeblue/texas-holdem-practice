@@ -29,7 +29,7 @@ namespace Holdem
         // their stack just before payout, even if the final bet was on an earlier street.
         public static WinSound Victory(TableView result, bool replay = false)
         {
-            if (!result.Settled) return WinSound.None;
+            if (!result.Settled || result.Spectating) return WinSound.None;
             var me = result.Seats[0];
             if (me.Folded || me.Award <= 0 || me.Net <= 0) return WinSound.None;
             bool allIn = me.Paid > 0 && me.Chips - me.Award - me.Refund == 0;

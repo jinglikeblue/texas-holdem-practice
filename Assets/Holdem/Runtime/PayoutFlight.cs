@@ -11,7 +11,8 @@ namespace Holdem
     {
         sealed class Route
         {
-            public int Seat, Amount;
+            public int Seat, Amount, Pool;
+            public Vector2 Origin;
             public bool Refund, Arrived;
             public float Start;
             public VisualElement[] Tokens;
@@ -38,7 +39,9 @@ namespace Holdem
         readonly WinSound winSound;
         readonly bool showdown, replay, terminal, network;
         bool exposed, clearing;
-        VisualElement pile;
+        readonly VisualElement[] piles = new VisualElement[Practice.Maximum];
+        readonly float[] poolArrival = new float[Practice.Maximum];
+        bool winnerHeard;
         Vector2 source;
         float elapsed;
         VisualElement table;
@@ -46,14 +49,21 @@ namespace Holdem
         public bool Revealing => showdown && elapsed < revealTime;
         public WinnerDisplay Winners { get; }
         public bool FullyPaid => elapsed >= paidAt;
+        public bool ReceivingReactions => !FullyPaid || SecondsLeft > 0;
+        public bool Celebrate { get; private set; }
         public bool TableOver => terminal && FullyPaid;
         public bool Locked => !replay && !terminal && FullyPaid && !AwaitingServer;
         public bool AwaitingServer => network && elapsed >= duration;
         public int SecondsLeft => Locked ? Mathf.Max(0, Mathf.CeilToInt(HoldSeconds - (elapsed - paidAt))) : 0;
 
+        // Browser throttling and dropped frames should consume elapsed server
+        // time, never grant a fresh hold on the recipient's machine.
+        public float ServerDelta(int ageMs, int sinceStateMs) =>
+            Mathf.Max(0, (ageMs + (float)sinceStateMs) * .001f - elapsed);
+
         static int TokenCount(int amount) => PayoutTiming.Tokens(amount);
 
-        public PayoutFlight(TableView result, int speed, bool skipped, bool replay = false, bool online = false)
+        public PayoutFlight(TableView result, int speed, bool skipped, bool replay = false, bool online = false, bool watchNext = false)
         {
             int n = result.Seats.Length;
             Winners = new WinnerDisplay(result);
@@ -66,15 +76,22 @@ namespace Holdem
             showdown = result.NeedsShowdownFlip;
             this.replay = replay;
             network = online;
-            terminal = !online && !replay && !result.CanDealAgain;
+            terminal = !online && !replay && !watchNext && !result.CanDealAgain;
 
-            // Multiple pots won by one seat travel together. Uncalled chips have their own colour.
+            // Use the same order and exact per-winner shares as the authority.
+            // Taking two pots creates two routes with different origins.
             for (int i = 0; i < n; i++)
             {
                 var player = result.Seats[i];
                 displayed[i] = player.Chips - player.Award - player.Refund;
-                if (player.Refund > 0) routes.Add(new Route { Seat = i, Amount = player.Refund, Refund = true });
-                if (player.Award > 0) routes.Add(new Route { Seat = i, Amount = player.Award });
+                if (player.Refund > 0) routes.Add(new Route { Seat = i, Amount = player.Refund, Refund = true, Pool = -1 });
+            }
+            for (int k = 0; k < result.Pots.Length; k++)
+            {
+                var pot = result.Pots[k];
+                for (int j = 0; j < pot.Winners.Length; j++)
+                    if (pot.Shares[j] > 0)
+                        routes.Add(new Route { Seat = pot.Winners[j], Amount = pot.Shares[j], Pool = k });
             }
 
             float pace = skipped || speed == 2 ? .74f : speed == 0 ? 1.46f : 1;
@@ -88,12 +105,16 @@ namespace Holdem
             {
                 Route route = routes[i];
                 route.Start = hold + i * delay;
-                paidAt = Mathf.Max(paidAt, route.Start + travel + (TokenCount(route.Amount) - 1) * stagger);
+                float landing = Landing(route);
+                if (!route.Refund) poolArrival[route.Pool] = Mathf.Max(poolArrival[route.Pool], landing);
+                paidAt = Mathf.Max(paidAt, landing);
             }
-            if (online) paidAt = (PayoutTiming.TotalMs(result) - RoomProtocol.HoldMs) / 1000f - closeTime;
+            if (online) paidAt = PayoutTiming.PaidMs(result) / 1000f;
             // Replays and finished tables keep their final faces until the user leaves.
             duration = replay || terminal ? paidAt : paidAt + HoldSeconds + closeTime;
         }
+
+        float Landing(Route r) => r.Start + travel + (TokenCount(r.Amount) - 1) * stagger;
 
         // Reconnecting midway through the hold must not replay incoming chips or add five seconds.
         public void ResumeAt(int ageMs)
@@ -102,7 +123,7 @@ namespace Holdem
             elapsed = Mathf.Min(duration, ageMs / 1000f);
             exposed = elapsed >= revealTime;
             foreach (var r in routes)
-                if (!r.Arrived && elapsed >= r.Start + travel)
+                if (!r.Arrived && elapsed >= Landing(r))
                 {
                     displayed[r.Seat] += r.Amount;
                     r.Arrived = true;
@@ -113,10 +134,10 @@ namespace Holdem
         public void BeginLayout()
         {
             cards.Clear();
-            pile = null;
+            System.Array.Clear(piles, 0, piles.Length);
         }
 
-        public void BindPile(VisualElement element) => pile = element;
+        public void BindPile(int pool, VisualElement element) => piles[pool] = element;
 
         // Only seats entitled to show receive a face. The other active backs are just swept up.
         public void BindCard(VisualElement parent, CardSpot spot, int value, bool dim, CardSpot? start, CardTone tone)
@@ -158,13 +179,14 @@ namespace Holdem
                 }
                 var box = new Rect(pos - half, half * 2);
                 if (box.xMin < 0 || box.yMin < 0 || box.xMax > w || box.yMax > h ||
-                    box.Overlaps(spots.HandLabel) || box.Overlaps(spots.PotLabel) ||
+                    box.Overlaps(spots.HandLabel) || box.Overlaps(spots.PotLabel) || box.Overlaps(spots.PoolBounds) ||
                     box.Overlaps(spots.Holes[0].Bounds) || box.Overlaps(spots.Holes[1].Bounds)) continue;
                 bool blocked = false;
                 foreach (var card in spots.Board) if (box.Overlaps(card.Bounds)) blocked = true;
                 foreach (var prior in receipts) if (box.Overlaps(prior)) blocked = true;
                 for (int i = 0; i < targets.Length; i++)
                 {
+                    if (box.Overlaps(spots.Exposed[i])) blocked = true;
                     var p = targets[i];
                     var closest = new Vector2(Mathf.Clamp(p.x, box.xMin, box.xMax), Mathf.Clamp(p.y, box.yMin, box.yMax));
                     if ((p - closest).magnitude < spots.Radii[i] + 5) blocked = true;
@@ -183,6 +205,7 @@ namespace Holdem
             foreach (var route in routes)
             {
                 route.Tag = null;
+                route.Origin = route.Refund ? spots.Pot : spots.Pools[route.Pool];
                 if (FullyPaid)
                 {
                     route.Tokens = System.Array.Empty<VisualElement>();
@@ -233,12 +256,15 @@ namespace Holdem
             }
             foreach (var route in routes)
             {
-                if (route.Arrived || elapsed < route.Start + travel) continue;
+                if (route.Arrived || elapsed < Landing(route)) continue;
                 route.Arrived = true;
                 displayed[route.Seat] += route.Amount;
                 ShowBalance(route.Seat);
-                // One award route per seat, even for multiple side pots. Refunds never cheer.
-                sound.Receipt(route.Refund, route.Seat == 0 && !route.Refund ? winSound : WinSound.None);
+                // Several pots can arrive in turn. Play the local victory cue only once.
+                var cue = route.Seat == 0 && !route.Refund && !winnerHeard ? winSound : WinSound.None;
+                if (cue != WinSound.None) winnerHeard = true;
+                if (cue == WinSound.Applause) Celebrate = true;
+                sound.Receipt(route.Refund, cue);
             }
             Render();
             return Locked && elapsed >= duration;
@@ -267,13 +293,14 @@ namespace Holdem
         {
             if (table == null) return;
             RenderCards();
-            if (pile != null)
-                pile.style.opacity = 1 - Mathf.Clamp01((elapsed - routes[routes.Count - 1].Start) / (travel * .35f));
+            for (int k = 0; k < piles.Length; k++)
+                if (piles[k] != null && elapsed >= poolArrival[k])
+                    piles[k].style.display = DisplayStyle.None;
             foreach (var route in routes)
             {
                 float t = elapsed - route.Start;
                 Vector2 to = targets[route.Seat];
-                Vector2 sideways = Vector2.Perpendicular(to - source).normalized;
+                Vector2 sideways = Vector2.Perpendicular(to - route.Origin).normalized;
                 for (int k = 0; k < route.Tokens.Length; k++)
                 {
                     var token = route.Tokens[k];
@@ -285,7 +312,7 @@ namespace Holdem
                     }
                     float factor = p * p * (3 - 2 * p);
                     float arc = Mathf.Sin(p * Mathf.PI);
-                    Vector2 pos = Vector2.Lerp(source, to, factor) +
+                    Vector2 pos = Vector2.Lerp(route.Origin, to, factor) +
                         sideways * (arc * (k % 2 == 0 ? 6 : -4)) + Vector2.down * (arc * 4);
                     token.style.translate = new Translate(pos.x, pos.y);
                     token.style.opacity = Mathf.Clamp01(Mathf.Min(p, 1 - p) * 8);

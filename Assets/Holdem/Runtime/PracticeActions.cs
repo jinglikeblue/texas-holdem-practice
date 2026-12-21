@@ -14,14 +14,13 @@ namespace Holdem
             string hint = view.Event;
             if (turn && Options.Hints && !OnlineTable)
             {
-                hint = (portrait ? view.MadeHand(0) + "  ·  " : "") + (cost == 0 ? "可免费过牌" : "需跟 " + cost);
+                hint = cost == 0 ? "可免费过牌" : "需跟 " + cost;
                 if (view.CanRaise) hint += "  ·  " + (view.MinTo == view.MaxTo ? "可全下" :
                     view.Price == 0 ? "最低下注 " + view.MinTo : "最低加到 " + view.MinTo);
                 string river = view.RiverPrice();
                 if (river.Length > 0)
-                    hint = portrait ? view.MadeHand(0) + "  ·  " + river : compact ? river : hint + "  ·  " + river;
+                    hint = (portrait || compact) ? river : hint + "  ·  " + river;
             }
-            if (turn && view.Seats[0].Round > 0) main += "  ·  已投 " + view.Seats[0].Round;
             if (view.Seats[0].Folded) main = "你已弃牌";
             if (view.Seats[0].Chips == 0) main = "你已全下";
             if (Collecting != null) main = "筹码归池";
@@ -40,10 +39,22 @@ namespace Holdem
                 main = view.Event;
                 hint = "底池 " + view.Pot.ToString("N0");
             }
+            if (view.AllInRevealed && view.Pot > view.TableTotal)
+            {
+                int owner = 0;
+                for (int i = 1; i < view.Seats.Length; i++)
+                    if (view.Seats[i].Paid > view.Seats[owner].Paid) owner = i;
+                hint = "多投 " + (view.Pot - view.TableTotal) + " 退回" + (owner == 0 ? "给你" : "给 " + view.PlayerName(owner));
+            }
             if (OnlineTable && view.Actor >= 0 && OfflineSeat(view, view.Actor))
             {
                 main = "等待 " + view.PlayerName(view.Actor) + " 重连";
                 hint = "保留 30 秒，超时自动过牌或弃牌";
+            }
+            if (AwayNow)
+            {
+                main = "暂离中 · 盲注照扣";
+                hint = view.Seats[0].Folded ? "本手已弃牌，回来后从下一手继续" : "轮到你时自动弃牌，可点「我回来了」";
             }
             if (OnlineTable && !CanSendMove)
             {
@@ -84,9 +95,6 @@ namespace Holdem
                 if (skip && !fastForward)
                     Tap(bar, "skip", "快进到结算", compact ? x : x - width - 10, compact ? y - 65 : y,
                         width, height, compact ? 16 : portrait ? 17 : 19, FastForward, "accent");
-                else if (portrait || compact)
-                    Tap(bar, "during-actions", "行动记录", compact ? x : x - width - 10, compact ? y - 65 : y,
-                        width, height, 16, () => Open(Window.Actions), "bare");
                 return;
             }
 
@@ -135,15 +143,13 @@ namespace Holdem
             float btnH = wide ? 54 : 46;
             float editY = compact ? 40 : portrait ? 6 : 57;
             float numberW = wide ? 270 : inner;
-            float labelW = portrait ? 82 : 0;
+            float labelW = portrait ? 72 : 0;
             Left(bar, verb, edge, compact ? 2 : portrait ? editY : 7,
-                portrait ? labelW - 3 : numberW, portrait ? btnH : 36, fs, White, true);
+                portrait ? labelW - 3 : numberW, portrait ? btnH : 36, portrait ? 15 : fs, White, true);
             if (wide) Right(bar, "数字键 2 / 3", edge + 100, 7, numberW - 100, 36, 15, Muted);
             var number = Tap(bar, "input", target.ToString(), edge + labelW + step + 5, editY,
-                numberW - labelW - 2 * step - 10, btnH, fs + 5, () => {
-                    digits = "";
-                    Open(Window.Keypad);
-                });
+                numberW - labelW - 2 * step - 10, btnH, fs + 5, () => Open(Window.Keypad));
+            number.tooltip = "输入总额 · 可直接键入数字，回车使用金额";
 
             float buttonsW = wide ? 328 : inner;
             float quickX = wide ? edge + numberW + 45 : edge;
@@ -151,7 +157,7 @@ namespace Holdem
             float sliderY = portrait ? 52 : compact ? 89 : 5;
             float inset = compact ? 0 : 47;
             var slider = At(bar, new SliderInt(view.MinTo, view.MaxTo) { name = "amount" },
-                quickX + inset, sliderY, quickW - inset * 2, 42);
+                quickX + inset, sliderY, quickW - inset * 2, 44);
             slider.SetValueWithoutNotify(target);
             float limitsY = compact ? 120 : sliderY;
             float limitsH = compact ? 27 : 42;
@@ -180,7 +186,9 @@ namespace Holdem
                 string verbText = target == view.MaxTo ? "全下" : "确认" + view.RaiseVerb;
                 string payment = "支付 " + view.PayTo(target);
                 if (cost != null) cost.text = compact ? payment : "本次" + payment;
-                confirm.text = portrait ? verbText + "  ·  " + payment : verbText;
+                // Keep the payment visible even for a four-digit all-in.
+                if (portrait) confirm.style.fontSize = w < 335 ? 14 : 16;
+                confirm.text = portrait ? verbText + " · " + payment : verbText;
                 doubleButton?.EnableInClassList("selected", canDouble && target == twice);
                 tripleButton?.EnableInClassList("selected", canTriple && target == thrice);
             };
@@ -189,7 +197,7 @@ namespace Holdem
             Tap(bar, "more", "+", edge + numberW - step, editY, step, btnH, fs + 6, () => change(target + 1));
 
             // Keep all five presets in the fixed toolbar. Landscape phones have two rows.
-            float quickY = portrait ? 95 : compact ? 150 : editY;
+            float quickY = portrait ? 98 : compact ? 150 : editY;
             float presetWidth = compact ? (quickW - 12) / 3 : (quickW - 24) / 5;
             float multiW = compact ? (quickW - 6) / 2 : presetWidth;
             float multiX = compact ? quickX : quickX + presetWidth + 6;
@@ -199,13 +207,12 @@ namespace Holdem
             tripleButton.SetEnabled(canTriple);
             if (compact) quickY += btnH + 6;
 
-            // Keep the previous midpoint fallback when a half-pot raise is not distinct.
+            // A half-pot bet outside the legal interval snaps to the nearest legal endpoint.
             int half = ((view.Pot + view.CallCost + 5) / 10) * 5;
             int potRaise = view.Price + half;
-            bool middle = potRaise <= view.MinTo || potRaise >= view.MaxTo;
             AmountPreset(bar, "preset-0", "最小", view.MinTo, quickX, quickY, presetWidth, btnH, change);
-            AmountPreset(bar, "preset-1", middle ? "中值" : "半池",
-                middle ? (view.MinTo + view.MaxTo) / 2 : potRaise, quickX + quickW - presetWidth * 2 - 6,
+            AmountPreset(bar, "preset-1", "半池",
+                view.ClampTo(potRaise), quickX + quickW - presetWidth * 2 - 6,
                 quickY, presetWidth, btnH, change);
             AmountPreset(bar, "preset-2", "全下", view.MaxTo, quickX + quickW - presetWidth, quickY, presetWidth, btnH, change);
             change(target);
@@ -219,6 +226,49 @@ namespace Holdem
             button.style.paddingBottom = small ? 16 : 19;
             Text(button, amount > 0 ? amount.ToString() : "—", 0, h * .5f, w - 2, h * .42f, small ? 12 : 14, Muted);
             return button;
+        }
+
+        // Watching is a public view. There is no implicit local seat, balance or bet action.
+        void WatchBar(VisualElement bar, TableView view, float w, float h)
+        {
+            bool small = compact || portrait;
+            bool end = TableOver || (OnlineTable && room.BetweenHands);
+            bool queued = OnlineTable && (room.Applying || room.Reserved || applyingSeat);
+            string title = TableOver ? "本桌结束" : queued ? "等待下一把" : "仅观战";
+            string info = view.Settled ? view.Event : view.Actor >= 0 ?
+                view.PlayerName(view.Actor) + " 正在行动" : view.Stage;
+            if (room?.AllAway == true) info = "全员暂离，等待回来";
+            if (queued) info = room.Reserved ? "房主已同意，下一把自动入座" : "已申请入座，等待房主同意";
+            if (retrying) info = "正在恢复观战";
+            float textW = small ? w - 16 : w * .48f;
+            float tx = small ? 8 : 38;
+            var align = small ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
+            Text(bar, title, tx, compact ? 14 : 9, textW, 39, compact ? 18 : 23,
+                queued || TableOver ? Gold : Mint, align, true).name = "observing";
+            var detail = Text(bar, info, tx, compact ? 53 : 48, textW, 47, compact ? 14 : 17, White, align);
+            detail.style.whiteSpace = WhiteSpace.Normal;
+            if (DealLocked && !OnlineTable)
+            {
+                dealLabel = Text(bar, "", 0, small ? h - 66 : (h - 40) / 2, w, 40, 16, Muted);
+                dealLabel.name = "next-deal";
+                return;
+            }
+            bool apply = OnlineTable && room.CanApply && !queued && !retrying;
+            float bw = compact ? w - 24 : portrait ? (w - 38) / 2 : 175;
+            float by = compact || portrait ? h - 73 : (h - 55) / 2;
+            float x = compact ? 12 : portrait ? 14 : w - 2 * bw - 52;
+            if (OnlineTable)
+            {
+                float right = compact ? x : portrait ? w - bw - 14 : w - bw - 42;
+                Tap(bar, "watch-exit", "退出观战", portrait && !apply ? (w - bw) / 2 : right, by,
+                    bw, 54, 17, ExitOnline);
+                if (apply) Tap(bar, "watch-apply", "入座", x, compact ? by - 62 : by, bw, 54, 18, RequestSeat, "primary");
+                return;
+            }
+            Tap(bar, "watch-exit", "退出观战", x, compact ? by - 62 : by, bw, 54, 17,
+                () => { if (end) ToMenu(); else Open(Window.Leave); });
+            Tap(bar, "watch-extra", "再开一桌", compact ? x : x + bw + 10,
+                by, bw, 54, 17, () => { ToMenu(); StartPractice(); }, "accent");
         }
 
         // The last hand stays on the table. Restarting is always a deliberate new buy-in.
@@ -282,8 +332,9 @@ namespace Holdem
             }
             else if (portrait)
             {
-                Text(bar, result, 0, 9, w, 39, 21, Gold, TextAnchor.MiddleCenter, true);
-                Text(bar, hand + (subtitle.Length == 0 ? "" : "  ·  " + subtitle), 6, 50, w - 12, 32, 16, White);
+                Text(bar, result, 0, 9, w, 39, Mathf.Min(21, (w - 4) / result.Length), Gold, TextAnchor.MiddleCenter, true);
+                var rank = Text(bar, hand + (subtitle.Length == 0 ? "" : "  ·  " + subtitle), 6, 45, w - 12, 43, 15, White);
+                rank.style.whiteSpace = WhiteSpace.Normal;
                 Text(bar, balance, 0, 88, w, 43, 21, DeltaColor(net), TextAnchor.MiddleCenter, true);
             }
             else
@@ -339,6 +390,7 @@ namespace Holdem
                         else Jump(option == 0 ? frame - 1 : option == 1 ? frame + 1 : replay.NextMark(frame));
                     }, i == 1 ? "primary" : "");
                 b.SetEnabled(i == 0 ? frame > 0 : i == 1 ? Motion == null && Collecting == null && !Revealing : i != 2 || marks > 0);
+                if (portrait && bw < 69) b.style.fontSize = 13;
                 if (compact) y += 58; else x += bw + (portrait ? 6 : 12);
             }
         }

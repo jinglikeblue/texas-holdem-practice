@@ -5,20 +5,31 @@ namespace Holdem.Server;
 
 // No socket writes under the state lock. Commands and timer transitions serialize
 // through one gate, so a check and its resulting state can never race another request.
-internal sealed class RoomHub : BackgroundService
+internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) : BackgroundService
 {
     const int MaxRooms = 128;
+    const int IdleMs = 15000;
+    long idleUntil = Environment.TickCount64 + IdleMs;
+    bool shuttingDown;
     readonly object gate = new();
     readonly Dictionary<string, Room> rooms = new();
+    readonly HashSet<Peer> webHosts = new();
     readonly Dictionary<string, (long Until, int Count)> attempts = new();
 
     public void Dispatch(Peer peer, RoomCommand cmd)
     {
         lock (gate)
         {
+            if (shuttingDown) { peer.Error("本机服务正在关闭，请重新开房"); return; }
             long now = Environment.TickCount64;
             if (cmd == null || cmd.Protocol != RoomProtocol.Version) { peer.Error("版本不一致，请更新客户端"); return; }
-            if (cmd.Op == "ping") { peer.Send(new RoomMessage { Type = "pong" }); return; }
+            if (cmd.Op == "ping")
+            {
+                // Leave enough time between the local readiness probe and its create command.
+                if (embedded && peer.Address == "127.0.0.1") idleUntil = now + IdleMs;
+                peer.Send(new RoomMessage { Type = "pong" });
+                return;
+            }
             if (cmd.Op == "leave")
             {
                 Remove(peer, true, now);
@@ -29,7 +40,10 @@ internal sealed class RoomHub : BackgroundService
             if (peer.Room != null)
             {
                 string error = peer.Room.Execute(peer.Player, cmd, now);
-                if (error != null) peer.Error(error);
+                // Reject only the matching pending request on a client that has several actions in flight.
+                if (error != null && cmd.Op == "away" && cmd.Id?.Length <= 64)
+                    peer.Send(new RoomMessage { Type = "error", RequestId = cmd.Id, Message = error });
+                else if (error != null) peer.Error(error);
                 return;
             }
             if (cmd.Op == "list")
@@ -62,16 +76,32 @@ internal sealed class RoomHub : BackgroundService
             if (cmd.Op != "join" && cmd.Op != "resume") { peer.Error("请先加入房间"); return; }
             if (!RoomProtocol.Digits(cmd.Code, 6, 6) || !rooms.TryGetValue(cmd.Code, out var target))
                 { peer.Error("房间不存在或已关闭"); return; }
-            string problem = cmd.Op == "resume" ? target.Resume(peer, cmd.Token, now) :
-                !RoomProtocol.ValidPin(cmd.Pin) ? "口令必须是 4 位数字" :
+            // Only a verified room-specific invitation grants public mid-hand access.
+            // PIN applicants keep the existing private waiting room.
+            string problem;
+            if (cmd.Op == "resume") problem = target.Resume(peer, cmd.Token, now);
+            else if (!string.IsNullOrEmpty(cmd.InviteKey))
+                problem = target.AcceptsInvitation(cmd.InviteKey) ? target.Add(peer, cmd.Nick, now, cmd.AutoNick, invited:true) :
+                    "邀请链接已失效，请获取新链接";
+            else problem = !RoomProtocol.ValidPin(cmd.Pin) ? "口令必须是 4 位数字" :
                 !target.Matches(cmd.Pin) ? "房间口令错误" : target.Add(peer, cmd.Nick, now, cmd.AutoNick);
             if (problem != null) peer.Error(problem);
         }
     }
 
+    // Each running desktop client can hold the same service open without occupying a seat.
+    public bool BeginSharing(Peer peer)
+    {
+        lock (gate) return !shuttingDown && webHosts.Add(peer);
+    }
+
     public void Disconnected(Peer peer)
     {
-        lock (gate) Remove(peer, false, Environment.TickCount64);
+        lock (gate)
+        {
+            webHosts.Remove(peer);
+            Remove(peer, false, Environment.TickCount64);
+        }
     }
 
     void Remove(Peer peer, bool leave, long now)
@@ -97,7 +127,13 @@ internal sealed class RoomHub : BackgroundService
                     if (room.Empty) rooms.Remove(room.Code);
                 }
                 foreach (var pair in attempts.Where(k => k.Value.Until <= now).ToArray()) attempts.Remove(pair.Key);
+
+                // A departing host transfers the table. Even an offline seat retains its
+                // reconnect window, so only a truly empty embedded service may shut down.
+                if (embedded && (rooms.Count > 0 || webHosts.Count > 0)) idleUntil = now + IdleMs;
+                if (embedded && now >= idleUntil) shuttingDown = true;
             }
+            if (shuttingDown) { lifetime.StopApplication(); return; }
         }
     }
 }
