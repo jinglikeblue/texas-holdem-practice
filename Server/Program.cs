@@ -1,8 +1,6 @@
 using Holdem;
 using Holdem.Server;
 using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using Microsoft.AspNetCore.StaticFiles;
 
 // Default to loopback. The host explicitly selects --lan or uses a loopback reverse proxy.
@@ -35,19 +33,15 @@ builder.WebHost.ConfigureKestrel(k => k.Limits.MaxConcurrentUpgradedConnections 
 builder.Services.AddSingleton(sp => new RoomHub(embedded, sp.GetRequiredService<IHostApplicationLifetime>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RoomHub>());
 if (embedded) builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(2));
-var app = builder.Build();
-// Prefer the adapter with an IPv4 gateway over virtual and host-only adapters.
-static string[] LanAddresses() => NetworkInterface.GetAllNetworkInterfaces()
-    .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-    .Select(n => n.GetIPProperties())
-    .OrderByDescending(p => p.GatewayAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork))
-    .SelectMany(p => p.UnicastAddresses)
-    .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254."))
-    .Select(a => a.Address.ToString()).Distinct().ToArray();
-var addresses = lan ? LanAddresses() : Array.Empty<string>();
+await using var app = builder.Build();
 
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(8), KeepAliveTimeout = TimeSpan.FromSeconds(12) });
 string version = typeof(RoomHub).Assembly.GetName().Version?.ToString(3);
+var health = new ServiceHealth("Holdem", RoomProtocol.Version, version);
+using var http = new HttpClient(new SocketsHttpHandler {
+    UseProxy = false, AllowAutoRedirect = false, UseCookies = false
+}) { MaxResponseContentBufferSize = 128 * 1024 };
+var probe = new LanProbe(http, port, health);
 // A server-only build can still host PC games. Advertise a URL only if the bundled
 // website is complete and carries this server's version.
 bool HasWebGame()
@@ -63,7 +57,7 @@ bool HasWebGame()
     }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
 }
-app.MapGet("/health", () => Results.Json(new { service = "Holdem", protocol = RoomProtocol.Version, version }));
+app.MapGet("/health", () => Results.Json(health));
 app.MapGet("/ws", async (HttpContext context, RoomHub hub) =>
 {
     if (!context.WebSockets.IsWebSocketRequest) { context.Response.StatusCode = 400; return; }
@@ -71,9 +65,10 @@ app.MapGet("/ws", async (HttpContext context, RoomHub hub) =>
     string origin = context.Request.Headers.Origin.ToString();
     // Allow a local IIS website on HTTP port 80 to use this PC's socket. Keep
     // different machines or other web ports behind the explicit --origin option.
+    bool loopback = host.Host is "127.0.0.1" or "localhost";
     bool localSite = published == null && host.Port == port &&
-        (host.Host is "127.0.0.1" or "localhost" || addresses.Contains(host.Host)) &&
-        string.Equals(origin, "http://" + host.Host, StringComparison.OrdinalIgnoreCase);
+        string.Equals(origin, "http://" + host.Host, StringComparison.OrdinalIgnoreCase) &&
+        (loopback || (lan && LanAddresses.Current().Contains(host.Host)));
     // Native clients do not send Origin.
     if (!string.IsNullOrEmpty(origin) &&
         !localSite &&
@@ -85,16 +80,19 @@ app.MapGet("/ws", async (HttpContext context, RoomHub hub) =>
         return;
     }
 
-    bool localPlayer = origin.Length == 0 && context.Connection.RemoteIpAddress is { } remote &&
-        IPAddress.IsLoopback(remote) && (host.Host is "127.0.0.1" or "localhost") && host.Port == port;
-    // A fresh desktop connection (including Refresh) may follow a Wi-Fi change.
-    if (lan && localPlayer) addresses = LanAddresses();
+    bool localConnection = loopback && host.Port == port &&
+        context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote);
+    bool localPlayer = origin.Length == 0 && localConnection;
     string link = published ?? "http://" + host.Value;
-    if (published == null && lan && addresses.Length > 0 && (host.Host is "127.0.0.1" or "localhost"))
-        link = $"http://{addresses[0]}:{port}";
     if (link.Length > 220 || host.Host.Length == 0) { context.Response.StatusCode = 400; return; }
+    async Task<string> InviteBase()
+    {
+        if (published != null || !lan || !localConnection) return link;
+        var address = await probe.RefreshAsync(HasWebGame, app.Lifetime.ApplicationStopping);
+        return $"http://{address}:{port}";
+    }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    var peer = new Peer(socket, context.Connection.RemoteIpAddress?.ToString() ?? "local", link,
+    var peer = new Peer(socket, context.Connection.RemoteIpAddress?.ToString() ?? "local", InviteBase,
         localPlayer ? () => HasWebGame() ? version : "" : null);
     await peer.Run(hub, context.RequestAborted);
 });
@@ -111,17 +109,25 @@ if (Directory.Exists(app.Environment.WebRootPath))
     });
 }
 else app.MapGet("/", () => "德州扑克房间服务已启动，请用游戏客户端加入。");
-app.Lifetime.ApplicationStarted.Register(() =>
+// Start listening before testing our own URLs. A desktop connecting immediately
+// also waits for a checked address, never an unverified first adapter.
+try
 {
+    await app.StartAsync();
     Console.WriteLine($"德州扑克房间服务 v{version}  ·  本机 http://127.0.0.1:{port}/");
-    if (lan) foreach (string ip in addresses) Console.WriteLine($"局域网试玩 http://{ip}:{port}/");
     if (published != null) Console.WriteLine("邀请地址 " + published);
+    else if (lan)
+    {
+        var address = await probe.RefreshAsync(HasWebGame, app.Lifetime.ApplicationStopping);
+        Console.WriteLine(address == "127.0.0.1" ? "没有通过检测的局域网地址，仅本机可访问" :
+            $"局域网地址已通过本机检测 http://{address}:{port}/");
+    }
     Console.WriteLine("输入 4 位口令后，未开局可直接入座，已开局需房主同意。至少两人在线入座即可由房主发牌。");
     Console.WriteLine("房间和进行中的牌局保存在内存中。按 Ctrl+C 关闭服务。");
-});
+    await app.WaitForShutdownAsync();
+}
 // Another client may have won the race to start the same listener. Never take over
 // that port or show a crash dialog for a failed background launch.
-try { await app.RunAsync(); }
 catch (IOException ex) when (embedded)
 {
     Console.Error.WriteLine(ex.Message);

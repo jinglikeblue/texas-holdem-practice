@@ -6,7 +6,7 @@ using QRCoder;
 
 namespace Holdem.Server;
 
-internal sealed class Peer(WebSocket ws, string address, string inviteBase, Func<string> webVersion)
+internal sealed class Peer(WebSocket ws, string address, Func<Task<string>> inviteBase, Func<string> webVersion)
 {
     // Use explicitly declared fields only. Helper properties on TableView are local computations.
     internal static readonly JsonSerializerOptions Json = new()
@@ -25,7 +25,7 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase, Func
     public void Error(string text) => Send(new RoomMessage { Type = "error", Message = text });
     public void Welcome(string code, string secret, string pin, string inviteKey) =>
         Send(new RoomMessage { Type = "welcome", Token = secret, Code = code, Pin = pin,
-            Invite = inviteBase + "/#/room/" + code + "/" + inviteKey });
+            Invite = "/#/room/" + code + "/" + inviteKey });
 
     public void Abort() => ws.Abort();
 
@@ -39,7 +39,7 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase, Func
         if (string.IsNullOrEmpty(version)) { Error("服务未包含同版本网页，请检查发布包"); return; }
         if (!hub.BeginSharing(this)) { Error("服务正在关闭，请稍后重试"); return; }
         SharingWeb = true;
-        Send(new RoomMessage { Type = "web", Invite = inviteBase + "/", WebVersion = version });
+        Send(new RoomMessage { Type = "web", Invite = "/", WebVersion = version });
     }
 
     public void Send(RoomMessage message)
@@ -53,9 +53,11 @@ internal sealed class Peer(WebSocket ws, string address, string inviteBase, Func
         {
             await foreach (var message in output.Reader.ReadAllAsync(stop))
             {
-                // The QR matches Copy Link. Never embed the PIN or a player's private resume token.
+                // Resolve only when sending a link, outside the room lock. Directory polls and
+                // readiness pings do not need to retest every network adapter.
                 if (message.Invite != null && message.Type is ("welcome" or "web"))
                 {
+                    message.Invite = await inviteBase() + message.Invite;
                     using var qr = QRCodeGenerator.GenerateQrCode(message.Invite, QRCodeGenerator.ECCLevel.M);
                     message.Qr = string.Concat(qr.ModuleMatrix.SelectMany(row => row.Cast<bool>()).Select(b => b ? '1' : '0'));
                 }
