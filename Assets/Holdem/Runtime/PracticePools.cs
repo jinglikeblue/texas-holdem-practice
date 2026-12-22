@@ -25,6 +25,47 @@ namespace Holdem
 
         static string PoolName(int index) => index == 0 ? "主池" : "边池 " + index;
 
+        // The plaque is visual only. Pot inspection continues to use the chip
+        // stacks, and each wager is positioned after these bounds are reserved.
+        void DrawPotTotal(VisualElement table, TableView view)
+        {
+            string amount = view.TableTotal.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            string title = view.Settled && !Revealing ? "派彩" : "底池";
+            var badge = new TableLayout.PotBadge(layout, portrait, amount);
+            var bounds = spots.PotLabel = badge.Bounds;
+            float w = bounds.width, h = bounds.height, split = badge.Split;
+            var box = Box(table, bounds.x, bounds.y, w, h, Clear);
+            box.name = "pot-total";
+            if (badge.Framed)
+            {
+                float thickness = Mathf.Max(1f / density, badge.Size * .047f);
+                box.generateVisualContent += ctx => {
+                    var p = ctx.painter2D;
+                    float inset = thickness * .5f, cut = h * .17f;
+                    p.lineWidth = thickness;
+                    p.strokeColor = Hex(0xE1BA6B);
+                    p.fillColor = Hex(0x092F28);
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(cut, inset)); p.LineTo(new Vector2(w - cut, inset));
+                    p.LineTo(new Vector2(w - inset, cut)); p.LineTo(new Vector2(w - inset, h - cut));
+                    p.LineTo(new Vector2(w - cut, h - inset)); p.LineTo(new Vector2(cut, h - inset));
+                    p.LineTo(new Vector2(inset, h - cut)); p.LineTo(new Vector2(inset, cut));
+                    p.ClosePath(); p.Fill(); p.Stroke();
+                    p.strokeColor = Hex(0xB89C60);
+                    p.BeginPath(); p.MoveTo(new Vector2(split, h * .25f));
+                    p.LineTo(new Vector2(split, h * .75f)); p.Stroke();
+                };
+            }
+            var label = Text(box, title, 0, 0, split, h, badge.Size * .74f, Hex(0xF3D899), bold:true);
+            var number = Text(box, amount, split, -.025f * h, w - split, h, badge.Size, Hex(0xFFE19A), bold:true);
+            number.name = "pot-amount";
+            if (!badge.Framed)
+            {
+                label.style.unityTextOutlineWidth = number.style.unityTextOutlineWidth = 1.2f;
+                label.style.unityTextOutlineColor = number.style.unityTextOutlineColor = Hex(0x07372E);
+            }
+        }
+
         void DrawPools(VisualElement parent, TableView view)
         {
             bool small = compact || portrait;

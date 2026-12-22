@@ -130,19 +130,69 @@ mergeInto(LibraryManager.library, {
       var request = JSON.parse(hello);
       var ping = JSON.stringify({ Protocol: request.Protocol, Op: 'ping' });
       var timer, lastTick = 0, unanswered = 0, lastState = null;
+      // Measurement is local to this WebSocket. The directory, leaderboard and
+      // web sharing probes must never populate the game header.
+      var game = request.Op === 'create' || request.Op === 'join' || request.Op === 'resume';
+      var admitted = false, sequence = 0, pending = '', sentAt = 0, arrivedAt = 0, sample = -1;
+      var lastWake = -1000;
+      var tagged = false, outstanding = 0, unique = false;
+      function forget() { pending = ''; sample = -1; }
+      function reply(id, received) {
+        if (id) {
+          if (id !== pending) return;
+          tagged = true;
+          outstanding = 0;
+        } else {
+          // Old room services send bare pongs. Drain overlapping or stale
+          // replies without ever matching them to the latest probe.
+          if (tagged || !outstanding || --outstanding || !unique) return;
+        }
+        if (!pending) return;
+        pending = '';
+        arrivedAt = received;
+        var elapsed = received - sentAt;
+        sample = !document.hidden && elapsed >= 0 && elapsed < 3000 ? elapsed : -1;
+      }
+      link.rtt = function () {
+        if (link.closed || !admitted || document.hidden) return -1;
+        var now = performance.now();
+        return (pending && now - sentAt >= 3000) || now - arrivedAt >= 15000 ? -1 : sample;
+      };
 
       // The browser may suspend Unity's frame loop while the WebSocket is still healthy.
       // Only count unanswered probes in uninterrupted foreground time.
       function beat(fresh) {
         if (link.closed || ws.readyState !== 1) return;
         var now = performance.now();
-        if (fresh || document.hidden || now - lastTick > 12000) unanswered = 0;
+        if (fresh || document.hidden || now - lastTick > 12000) {
+          unanswered = 0;
+          forget();
+        }
         lastTick = now;
         if (unanswered && now - unanswered > 15000) { link.stop(); return; }
         if (!unanswered) unanswered = now;
-        try { ws.send(ping); } catch (e) { link.stop(); }
+        var packet = ping;
+        if (game) {
+          if (!tagged) unique = ++outstanding === 1;
+          if (admitted && !document.hidden) {
+            if (pending && now - sentAt >= 3000) sample = -1;
+            pending = String(++sequence);
+            packet = JSON.stringify({ Protocol: request.Protocol, Op: 'ping', Id: pending });
+            sentAt = performance.now();
+          }
+        }
+        try { ws.send(packet); } catch (e) { link.stop(); }
       }
-      function wake() { beat(true); }
+      function wake(event) {
+        if (link.closed) return;
+        // Visibility, pageshow and focus may describe one return to the tab.
+        var now = performance.now();
+        if (event && !document.hidden && now - lastWake < 200) return;
+        lastWake = document.hidden ? -1000 : now;
+        clearInterval(timer);
+        beat(true);
+        if (!link.closed) timer = setInterval(function () { beat(false); }, 6000);
+      }
       // A hidden tab may receive a full hand while Unity renders no frames.
       // Track only the current decision and its server unlock time, never the cards.
       function updateTurn(packet) {
@@ -167,6 +217,7 @@ mergeInto(LibraryManager.library, {
         clearInterval(timer);
         document.removeEventListener('visibilitychange', wake);
         window.removeEventListener('pageshow', wake);
+        window.removeEventListener('focus', wake);
         window.removeEventListener('online', wake);
         if (ws.readyState < 2) ws.close();
       };
@@ -178,15 +229,25 @@ mergeInto(LibraryManager.library, {
         timer = setInterval(function () { beat(false); }, 6000);
         document.addEventListener('visibilitychange', wake);
         window.addEventListener('pageshow', wake);
+        window.addEventListener('focus', wake);
         window.addEventListener('online', wake);
       };
       ws.onmessage = function (e) {
         if (link.closed) return;
+        var received = performance.now();
         if (typeof e.data !== 'string' || e.data.length > 2097152) { link.stop(); return; }
         var packet;
         try { packet = JSON.parse(e.data); } catch (err) { link.stop(); return; }
         unanswered = 0;
-        if (packet.Type === 'pong') return;
+        if (packet.Type === 'pong') {
+          if (game && packet.Protocol === request.Protocol) reply(packet.RequestId, received);
+          return;
+        }
+        if (game && !admitted && packet.Protocol === request.Protocol &&
+            (packet.Type === 'pending' || packet.Type === 'state')) {
+          admitted = true;
+          wake();
+        }
         // Don't replay expired reactions after a suspended tab wakes. Game states
         // and player actions always get priority in a congested background tab.
         if (packet.Type === 'reaction' && (document.hidden || link.messages.length >= 32)) return;
@@ -217,6 +278,10 @@ mergeInto(LibraryManager.library, {
       };
       ws.onerror = ws.onclose = link.stop;
     } catch (e) { link.closed = true; }
+  },
+  HoldemRoomRtt: function () {
+    var link = Module.pokerLink;
+    return link && link.rtt ? link.rtt() : -1;
   },
   HoldemClosed: function () { return !Module.pokerLink || Module.pokerLink.closed ? 1 : 0; },
   HoldemRead: function () {

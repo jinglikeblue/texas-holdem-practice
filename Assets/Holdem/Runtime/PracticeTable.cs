@@ -9,6 +9,17 @@ namespace Holdem
         readonly TableSpots spots = new TableSpots();
         TableLayout layout;
         WinnerDisplay winners;
+        VisualElement resultLayer;
+        bool shiftedResults;
+
+        // Reflow only result labels when a compact reaction menu needs their
+        // space. Seat positions, cards, action area and payout times stay fixed.
+        void LayoutResults(Rect menu = default)
+        {
+            shiftedResults = menu.width > 0;
+            resultLayer.Clear();
+            winners.Draw(resultLayer, spots, tableWidth, tableHeight, portrait, compact, menu);
+        }
 
         void Table(TableView view)
         {
@@ -54,7 +65,13 @@ namespace Holdem
             Collecting?.Attach(chipLayer, view, spots);
             Motion?.Attach(table, chipLayer, spots, PrivatePocket || view.Spectating);
             Paying?.Attach(chipLayer, spots, fieldW, fieldH, portrait || compact);
-            winners?.Draw(table, spots, fieldW, fieldH, portrait, compact);
+            shiftedResults = false;
+            resultLayer = null;
+            if (winners != null)
+            {
+                resultLayer = Box(table, 0, 0, fieldW, fieldH, Clear);
+                LayoutResults();
+            }
             chipLayer.BringToFront();
             BindTableReactions(x, fieldW, fieldH);
 
@@ -86,7 +103,8 @@ namespace Holdem
             float side = portrait ? 6 : compact ? 9 : 28;
             float size = small ? 44 : 52;
             float y = (Header - size) / 2;
-            Symbol(canvas, "back", "back", side, y, size, () => {
+            float backY = OnlineTable && portrait && ShortHeader ? 2 : y;
+            Symbol(canvas, "back", "back", side, backY, size, () => {
                 if (OnlineTable) ExitOnline();
                 else if (Reviewing) EndReplay();
                 else if (TableOver) ToMenu();
@@ -130,13 +148,13 @@ namespace Holdem
                 }
             }
             Box(canvas, 0, Header - 1, W, 1, Line);
-            if (JoinRequestVisible && small) return;
             float sx = side + size + (portrait ? 3 : 9);
             float space = rx - sx - 6;
             if (!Reviewing)
             {
                 string phase = Watching ? "观战" : view.AllInRevealed && !view.Settled ? "全下亮牌" : view.Stage;
-                Left(canvas, phase, sx, 0, space, Header, small ? 17 : 23, White, true).name = "table-stage";
+                if (OnlineTable) RoomHeading(phase, "table-stage", sx, rx, small ? 17 : 23);
+                else Left(canvas, phase, sx, 0, space, Header, small ? 17 : 23, White, true).name = "table-stage";
                 return;
             }
             string stage = "复盘 " + replay.Number + "  ·  " + view.Stage;
@@ -279,12 +297,7 @@ namespace Holdem
             float cw = layout.Card, gap = Mathf.Clamp(cw * .095f, 3, 12);
             float x = cx - (5 * cw + 4 * gap) / 2;
             float y = cy - cw * .68f;
-            float size = Mathf.Clamp(cw * (portrait ? .51f : .344f), 14, 38);
-            float potY = y - size * .87f;
-            string total = (view.Settled && !Revealing ? "派彩 " : "底池 ") + view.TableTotal.ToString("N0");
-            spots.PotLabel = new Rect(cx - size * 3.5f, potY - size * .65f, size * 7, size * 1.3f);
-            Text(parent, total, cx - size * 4, potY - size, size * 8, size * 2, size, Gold,
-                TextAnchor.MiddleCenter, true).name = "pot-total";
+            DrawPotTotal(parent, view);
             DrawPools(parent, view);
             PreparePreviews();
             for (int i = 0; i < 5; i++)

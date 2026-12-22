@@ -19,6 +19,8 @@ namespace Holdem
         [DllImport("__Internal")] static extern void HoldemConnect(string address, string hello);
         [DllImport("__Internal")] static extern void HoldemSend(string text);
         [DllImport("__Internal")] static extern int HoldemClosed();
+        [DllImport("__Internal")] static extern double HoldemRoomRtt();
+        public double PingMs => HoldemRoomRtt();
         [DllImport("__Internal")] static extern string HoldemRead();
         [DllImport("__Internal")] static extern void HoldemDisconnect(int leave, int protocol);
 
@@ -29,12 +31,35 @@ namespace Holdem
         public void Close(bool leave) => HoldemDisconnect(leave ? 1 : 0, RoomProtocol.Version);
 #else
         readonly ClientWebSocket socket = new ClientWebSocket();
-        readonly ConcurrentQueue<string> inbox = new ConcurrentQueue<string>();
+        // Capture receipt before UTF-8 conversion and main-thread dispatch. A
+        // slow render frame must not make a healthy socket appear slower.
+        readonly struct Incoming
+        {
+            public readonly string Json;
+            public readonly double Received;
+            public Incoming(string json, double received) { Json = json; Received = received; }
+        }
+
+        static double Milliseconds => System.Diagnostics.Stopwatch.GetTimestamp() *
+            (1000d / System.Diagnostics.Stopwatch.Frequency);
+        readonly ConcurrentQueue<Incoming> inbox = new ConcurrentQueue<Incoming>();
+        readonly RoomLatency latency = new RoomLatency();
+        double readAt;
         readonly CancellationTokenSource cancel = new CancellationTokenSource();
         readonly SemaphoreSlim writes = new SemaphoreSlim(1);
         volatile bool closed;
         public bool Closed => closed;
-        public string Read() => inbox.TryDequeue(out var message) ? message : null;
+        public string Read()
+        {
+            if (!inbox.TryDequeue(out var message)) return null;
+            readAt = message.Received;
+            return message.Json;
+        }
+
+        public double PingMs { get { lock (latency) return latency.Read(Milliseconds); } }
+        public void InvalidatePing() { lock (latency) latency.Invalidate(); }
+        public void ReceivePong(string id) { lock (latency) latency.Reply(id, readAt); }
+        public void SendProbe(string json, string id) { _ = Write(json, id); }
 
         public RoomSocket(string url, string hello)
         {
@@ -57,7 +82,9 @@ namespace Holdem
                         buffer.Write(chunk, 0, piece.Count);
                         if (!piece.EndOfMessage) continue;
                         if (inbox.Count >= 128) break;
-                        inbox.Enqueue(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+                        double received = Milliseconds;
+                        inbox.Enqueue(new Incoming(Encoding.UTF8.GetString(buffer.GetBuffer(), 0,
+                            (int)buffer.Length), received));
                         buffer.SetLength(0);
                     }
                 }
@@ -68,7 +95,7 @@ namespace Holdem
 
         public void Send(string json) { _ = Write(json); }
 
-        async Task Write(string text)
+        async Task Write(string text, string probe = null)
         {
             try
             {
@@ -76,6 +103,9 @@ namespace Holdem
                 try
                 {
                     var bytes = new ArraySegment<byte>(Encoding.UTF8.GetBytes(text));
+                    // Exclude time waiting for other writes and never hold the
+                    // meter lock while performing I/O.
+                    if (probe != null) lock (latency) latency.Sent(probe, Milliseconds);
                     await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancel.Token).ConfigureAwait(false);
                 }
                 finally { writes.Release(); }

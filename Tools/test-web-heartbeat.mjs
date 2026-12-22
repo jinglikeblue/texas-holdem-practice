@@ -140,6 +140,7 @@ function bridge(WebSocket,simulated,Notification) {
     api, callbacks, document, window, replies, link:()=>Module.pokerLink,
     focus(value) { focused=value;window.dispatchEvent(new Event(value?"focus":"blur")); },
     hide(hidden) { document.hidden=hidden;document.dispatchEvent(new Event("visibilitychange")); },
+    advance(ms) { now+=ms; }, // network delay without invoking an interval early
     tick(ms) {
       now+=ms;
       for(const [id,timer] of timers) if(timer.due<=now) {timers.delete(id);timer.fn();}
@@ -247,6 +248,47 @@ async function verifyTurnAlerts() {
 }
 await verifyTurnAlerts();
 
+// Read RTT without pumping Unity frames. Pongs never enter the gameplay queue.
+function verifyPing() {
+  const tab=bridge(FakeSocket,true), api=tab.api;
+  const value=()=>api.HoldemRoomRtt();
+  api.HoldemConnect("room",hello);
+  const ws=tab.link().ws;ws.open();
+  assert.equal(value(),-1);assert.equal(ws.written.length,1);
+  ws.receive({Type:"pending"});
+  const send=()=>ws.written.at(-1).Id;
+  const reply=id=>ws.receive({Type:"pong",RequestId:id});
+  assert.equal(ws.written.at(-1).Op,"ping");
+  const first=send();assert.ok(first);
+  tab.advance(.4);reply(first);
+  assert(Math.abs(value()-.4)<.001);
+  ws.receive({Type:"state",Hand:1,Revision:1,HasHand:false});
+  assert.equal(ws.written.length,2,"admission does not create a second timer");
+  tab.tick(6000);const lost=send();
+  tab.advance(3000);assert.equal(value(),-1);
+  tab.tick(3000);const latest=send();
+  assert.notEqual(lost,latest);assert.equal(value(),-1);
+  tab.advance(14);reply(lost);assert.equal(value(),-1);
+  tab.advance(28);reply(latest);assert.equal(Math.round(value()),42);
+  tab.advance(2);reply(latest);assert.equal(Math.round(value()),42);
+  assert.equal(tab.link().messages.length,2);
+  tab.hide(true);assert.equal(value(),-1);
+  tab.hide(false);const wake=send();assert.equal(value(),-1);
+  reply(latest);assert.equal(value(),-1);
+  tab.advance(151);reply(wake);assert.equal(Math.round(value()),151);
+  tab.advance(15001);assert.equal(value(),-1);
+  api.HoldemConnect("other",hello);
+  const old=tab.link().ws;old.open();old.receive({Type:"state"});
+  reply(wake);assert.equal(value(),-1,"replaced connection ignored");
+  tab.advance(80);old.receive({Type:"pong"});assert.equal(Math.round(value()),80);
+  tab.tick(6000);tab.tick(6000);old.receive({Type:"pong"});old.receive({Type:"pong"});
+  assert.equal(value(),-1,"cannot attribute overlapping old-server responses");
+  tab.tick(6000);tab.advance(12);old.receive({Type:"pong"});assert.equal(Math.round(value()),12);
+  api.HoldemDisconnect(0,6);assert.equal(value(),-1);assert.equal(tab.callbacks.size,0);
+  console.log("PASS RTT on first pending, exact arrival, ignored late pong, sleep, wake, switch, old-server fallback");
+}
+verifyPing();
+
 const fake=bridge(FakeSocket,true);
 fake.api.HoldemConnect("local",hello);
 const socket=fake.link().ws;
@@ -266,7 +308,8 @@ assert.equal(JSON.parse(fake.link().messages[0]).PendingCount,14);
 fake.tick(100000);
 fake.hide(false);
 assert.equal(socket.readyState,1);
-assert.deepEqual(socket.written.at(-1), {Protocol:6,Op:"ping"});
+assert.equal(socket.written.at(-1).Op,"ping");
+assert.ok(socket.written.at(-1).Id && socket.written.at(-1).Protocol===6);
 socket.receive({Type:"pong"});
 for(let n=3;n<150;n++) socket.receive({Type:"state",Revision:n,Hand:3,HasHand:true});
 assert.equal(socket.written.filter(m=>m.Op==="sync").length,1);

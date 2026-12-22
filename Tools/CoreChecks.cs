@@ -313,31 +313,68 @@ static class CoreChecks
         Console.WriteLine("PASS off-turn departure, folded blinds, abandoned side pots and 800 exit sequences");
     }
 
+    static void Preset(TableView v, RaisePreset preset, int expected, int pay)
+    {
+        int amount;
+        Require(v.RaisePresetTotal(preset, out amount) == PresetState.Ready &&
+            amount == expected && v.PayTo(amount) == pay, "total/payment " + preset + " expected " + expected);
+    }
+
     static void RaisePresets()
     {
-        var h = new Hand(new[] { 1000, 1000, 1000 }, 0, Cards.Shuffle(new Random(73)));
+        var h = new Hand(new[] { 1000, 1000 }, 0, Cards.Shuffle(new Random(73)));
         var v = h.ViewFor(0);
-        Require(v.TryRaiseMultiple(2, out int two) && two == 20 && v.TryRaiseMultiple(3, out int three) &&
-            three == 30 && !v.TryRaiseMultiple(4, out _), "multipliers from big blind");
-        Play(h, 0, Move.Raise, 30);
-        Play(h, 1, Move.Call);
+        Preset(v, RaisePreset.TwoBlinds, 20, 15);
+        Preset(v, RaisePreset.ThreeBlinds, 30, 25);
+        Require(v.RaisePresetTotal(RaisePreset.Pot, out _) == PresetState.Unavailable, "no pot key on opening");
+
+        h = new Hand(new[] {1000,1000,1000,1000}, 0, Cards.Shuffle(new Random(14)));
+        foreach (int actor in new[]{3,0,1}) Play(h, actor, Move.Call);
         v = h.ViewFor(2);
-        Require(v.TryRaiseMultiple(2, out two) && two == 60 && v.PayTo(two) == 50 &&
-            v.TryRaiseMultiple(3, out three) && three == 90 && v.PayTo(three) == 80, "raise-to vs extra payment");
-        Play(h, 2, Move.Call);
+        Require(v.Pot == 40 && v.BlindPresets, "four players limped");
+        Preset(v, RaisePreset.TwoBlinds, 20, 10);
+        Preset(v, RaisePreset.ThreeBlinds, 30, 20);
+        Play(h, 2, Move.Check);
         Require(h.Advance(), "flop preset");
         v = h.ViewFor(1);
-        Require(v.Price == 0 && v.TryRaiseMultiple(2, out two) && two == 20 &&
-            v.TryRaiseMultiple(3, out three) && three == 30, "unopened street uses big blind");
-        Play(h, 1, Move.Bet, 37);
+        Require(v.Price == 0 && v.Pot == 40 && !v.BlindPresets, "same pot now on flop");
+        Preset(v, RaisePreset.ThirdPot, 13, 13);
+        Preset(v, RaisePreset.HalfPot, 20, 20);
+        Preset(v, RaisePreset.Pot, 40, 40);
+        Preset(v, RaisePreset.DoublePot, 80, 80);
+
+        h = new Hand(new[] {1000,1000,1000,1000}, 0, Cards.Shuffle(new Random(12)));
+        Play(h, 3, Move.Raise, 30);
+        Play(h, 0, Move.Call);
+        Play(h, 1, Move.Call);
         v = h.ViewFor(2);
-        Require(v.TryRaiseMultiple(3, out three) && three == 111, "exact non-round bet");
-        v.Seats[2].Chips = 74;
-        Require(v.TryRaiseMultiple(2, out two) && two == v.MaxTo && !v.TryRaiseMultiple(3, out _),
-            "exact stack allowed but oversize multiple disabled");
+        Require(v.Pot == 100 && v.CallCost == 20 && v.MinTo == 50, "call before sizing");
+        Require(v.RaisePresetTotal(RaisePreset.TwoBlinds, out _) == PresetState.Unavailable, "old keyboard shortcut blocked");
+        Preset(v, RaisePreset.ThirdPot, 70, 60);
+        Preset(v, RaisePreset.HalfPot, 90, 80);
+        Preset(v, RaisePreset.Pot, 150, 140);
+        Preset(v, RaisePreset.DoublePot, 270, 260);
+        v.Seats[v.Actor].Chips = 140;
+        Preset(v, RaisePreset.Pot, 150, 140);
+        Require(v.RaisePresetTotal(RaisePreset.DoublePot, out int oversized) == PresetState.TooLarge &&
+            oversized == 0, "no silent all-in");
+        v.Seats[v.Actor].Chips = 990;
+        v.Pot = 115; v.Price = 100; v.Increment = 90;
+        Require(v.RaisePresetTotal(RaisePreset.ThirdPot, out _) == PresetState.TooSmall, "under minimum disabled");
+        Preset(v, RaisePreset.HalfPot, 203, 193);
+        v.Street = Street.Flop; v.Pot = 155; v.Price = v.Increment = 30; v.Seats[v.Actor].Round = 0;
+        Preset(v, RaisePreset.HalfPot, 123, 123);
+        v.Pot = 750; v.Price = 90; v.Increment = 60; v.Seats[v.Actor].Round = 30;
+        Preset(v, RaisePreset.HalfPot, 495, 465);
+        v.Street = Street.Preflop; v.Price = 15; v.Increment = 10; v.Seats[v.Actor].Round = 10;
+        v.Pot = 40;
+        Require(!v.BlindPresets, "short all-in switches sizing only");
         v.CanRaise = false;
-        Require(!v.TryRaiseMultiple(2, out _), "closed betting cannot be reopened by shortcut");
-        Console.WriteLine("PASS 2x / 3x total, big blind fallback, exact and short stacks");
+        Require(v.RaisePresetTotal(RaisePreset.Pot, out _) == PresetState.Unavailable, "no reopening by shortcut");
+        v.CanRaise = true; v.Seats[v.Actor].Chips = 15;
+        Require(v.MinTo == v.MaxTo && v.RaisePresetTotal(RaisePreset.Pot, out _) == PresetState.Unavailable,
+            "only all-in legal");
+        Console.WriteLine("PASS big blinds, pot after calling, exact chips, limits and short all-ins");
     }
 
     static void Applause()
@@ -526,12 +563,19 @@ static class CoreChecks
                 Require(++step <= 400, "action loop");
                 if (h.Actor < 0) { Require(h.Advance(),"stuck"); continue; }
                 var v = h.ViewFor(h.Actor);
-                foreach (int multiplier in new[] {2,3})
+                bool blind = v.Street == Street.Preflop && v.Price <= Hand.BigBlind;
+                decimal basis = v.Pot + v.CallCost;
+                for (int k = 0; k < 6; k++)
                 {
-                    int desired = (v.Price == 0 ? Hand.BigBlind : v.Price) * multiplier;
-                    bool valid = v.TryRaiseMultiple(multiplier, out int preset);
-                    Require(valid == (v.CanRaise && desired >= v.MinTo && desired <= v.MaxTo) &&
-                        (!valid || (preset == desired && v.PayTo(preset) <= v.Seats[v.Actor].Chips)), "legal preset");
+                    var kind = (RaisePreset)((int)RaisePreset.TwoBlinds + k);
+                    int expected = k < 2 ? Hand.BigBlind * (2 + k) : v.Price +
+                        (int)Math.Round(k == 2 ? basis / 3 : k == 3 ? basis / 2 : k == 4 ? basis : basis * 2,
+                            MidpointRounding.AwayFromZero);
+                    bool legal = v.CanRaise && v.MinTo < v.MaxTo && blind == (k < 2) &&
+                        expected >= v.MinTo && expected <= v.MaxTo;
+                    bool ready = v.RaisePresetTotal(kind, out int value) == PresetState.Ready;
+                    Require(ready == legal && (ready ? value == expected && v.PayTo(value) <= v.Seats[v.Actor].Chips :
+                        value == 0), "current street legal preset");
                 }
                 Require(v.Seats.Sum(s => s.Chips) + v.Pot == total && v.Seats.All(s => s.Chips >= 0), "live chip conservation");
                 Require(v.Seats.Count(s => s.Visible) == 1 && v.Seats[v.Actor].InPlay, "actor privacy");
@@ -579,8 +623,56 @@ static class CoreChecks
         Console.WriteLine("PASS 10,000 hands: {0} actions, {1} showdowns, {2} multi-pot hands", actions,showdowns,splits);
     }
 
+    // Use a virtual monotonic clock, including late replies at both boundaries.
+    static void LatencyChecks()
+    {
+        var meter = new RoomLatency();
+        Require(meter.Read(0) < 0 && RoomLatency.Label(-1) == "— ms", "no stale readings");
+        double[] elapsed = { .4, 1, 79.5, 80, 81, 150, 150.5, 151, 999, 1000, 2999 };
+        int[] expected = { 0, 1, 80, 80, 81, 150, 151, 151, 999, 1000, 1000 };
+        int[] bars = { 3,3,3,3,2,2,1,1,1,1,1 };
+        for (int i=0; i<elapsed.Length; i++)
+        {
+            double at = i * 7000;
+            string key = "p" + i;
+            meter.Sent(key, at);
+            meter.Reply(key, at + elapsed[i]);
+            int value = RoomLatency.Display(meter.Read(at + elapsed[i] + 90));
+            Require(value == expected[i] && RoomLatency.Bars(value) == bars[i], "latency tier " + i);
+            meter.Reply(key, at + 2000);
+            Require(RoomLatency.Display(meter.Read(at + 3000)) == value, "duplicate ignored");
+        }
+        Require(RoomLatency.Label(0) == "<1 ms" && RoomLatency.Label(999) == "999 ms" &&
+            RoomLatency.Label(1000) == "999+ ms", "fixed reading bounds");
+        meter.Sent("late",80000);
+        Require(meter.Read(82999) > 0 && meter.Read(83000) < 0, "probe timeout");
+        meter.Sent("new",87000);
+        meter.Reply("late",87010);
+        meter.Reply(null,87011);
+        Require(meter.Read(87011) < 0, "tag mismatch or unnumbered pong");
+        meter.Reply("new",87042);
+        Require(meter.Read(102041) == 42 && meter.Read(102042) < 0, "stale age");
+        meter.Sent("hidden",110000);
+        meter.Invalidate();
+        meter.Reply("hidden",110001);
+        Require(meter.Read(110002) < 0, "late reply after wake");
+        var old = new RoomLatency();
+        old.Sent("a", 0); old.Reply(null, 34);
+        Require(old.Read(34) == 34, "legacy single");
+        old.Sent("b",100); old.Invalidate(); old.Sent("c",200);
+        old.Reply(null,202); old.Reply(null,204);
+        Require(old.Read(204) < 0, "ambiguous legacy responses");
+        old.Sent("d",500); old.Reply(null,521);
+        Require(old.Read(522)==21, "legacy recovers on next clean pair");
+        Console.WriteLine("PASS room latency thresholds, matching, duplicate, wake, timeout, legacy and stale readings");
+    }
+
     static void SoundAndTime()
     {
+        // Display changes at whole second boundaries, with no offset to stored data.
+        foreach (int ms in new[] {-1,0,1,999,1000,1999,2000,8999,9000,99000,99400,Int32.MaxValue})
+            Require(DecisionClock.DisplaySecond(ms) == 1 + Math.Max(0,ms) / 1000, "action badge second");
+        Require(!RoomProtocol.ForceAllowed(60000) && RoomProtocol.ForceAllowed(60001), "force threshold unchanged");
         var timer = new DecisionClock();
         timer.Reset(3);
         timer.Sample(10.5, true);
@@ -938,6 +1030,7 @@ static class CoreChecks
         DesignHand(Move.Call);
         DesignHand(Move.Raise);
         Console.WriteLine("PASS design hand 12, all three outcomes and privacy");
+        LatencyChecks();
         SoundAndTime();
         SeatNames();
         Sessions();

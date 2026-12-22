@@ -68,6 +68,18 @@
 .holdem .learn:hover { background-color: #345b42; border-color: #ffdc96; }
 .holdem .reference:active, .holdem .learn:active { background-color: #0f3028; }
 .holdem Button:disabled { opacity: 0.45; }
+/* Only the last chosen source is highlighted, even when two totals coincide. */
+.holdem .raise-min { color: #cce4db; background-color: #122f2b; }
+.holdem .raise-max { color: #ffcea8; background-color: #122f2b; }
+.holdem Button.raise-selected, .holdem Button.raise-selected:hover {
+    background-color: #395439;
+    border-color: #f2d392;
+    color: #ffdf9a;
+    -unity-font-style: bold;
+}
+.holdem .raise-choice Label { color: #bed8cd; }
+.holdem .raise-selected Label { color: #ffdf9a; -unity-font-style: bold; }
+.holdem Button.raise-choice:disabled { background-color: #172e2b; opacity: 0.76; color: #a6c2b9; }
 /* A native desktop input shares the table palette. The web client uses a DOM input. */
 .holdem .room-input {
     margin: 0;

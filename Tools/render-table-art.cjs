@@ -61,50 +61,12 @@ faces.push(
     .replace(/<path d="M26 53Q[\s\S]*?(?=<g fill="none" stroke="#21303a")/,'<path d="M39 61Q49 70 58 60" stroke="#61312c" stroke-width="3" fill="none" stroke-linecap="round"/>')
     + '<path d="M15 43Q13 14 36 11Q47 6 67 13Q81 21 80 43" stroke="#166050" stroke-width="5" fill="none"/><g fill="#169883" stroke="#105846" stroke-width="2"><rect x="12" y="38" width="13" height="20" rx="6"/><rect x="72" y="38" width="13" height="20" rx="6"/></g>'
 )
-const effects = [
-  // Sand timer, with a glass neck and two distinctly coloured reservoirs.
-  `<g stroke="#382929" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M22 13H74V24Q72 36 54 48Q72 60 74 73V83H22V73Q22 60 42 48Q23 36 22 24Z" fill="#c7edf1" stroke-width="5"/>
-    <path d="M29 26H67Q65 34 48 44Q31 34 29 26M28 76Q48 50 68 76" fill="url(#honey)" stroke="none"/>
-    <path d="M30 18Q29 30 37 34" stroke="white" stroke-width="4" fill="none"/>
-    <path d="M48 43V62" stroke="#ed9322" stroke-width="3" stroke-dasharray="3 5"/>
-    <g fill="#d67521" stroke-width="4"><rect x="13" y="5" width="70" height="12" rx="6"/><rect x="13" y="79" width="70" height="12" rx="6"/></g>
-    <path d="M20 9H75M20 83H75" stroke="#ffde71" stroke-width="3"/></g>`,
-  // Two overlapping open hands and three short clap marks.
-  `<g stroke-linecap="round" stroke-linejoin="round">
-    <path d="M24 22L14 14M35 15L32 5M48 14L53 6" stroke="#e28924" stroke-width="5"/>
-    <g stroke="#a55319" stroke-width="3.2">
-     <path d="M21 74Q12 69 12 58L13 41Q14 34 19 37L21 45L36 24Q41 19 44 25L50 20Q57 16 58 23L65 22Q71 22 70 29L59 49L47 73L32 83Z" fill="#ee9827"/>
-     <path d="M33 79Q23 73 23 62L24 42Q25 36 30 37Q35 38 34 46L35 51L56 26Q60 20 65 24Q68 27 65 31L53 46L71 26Q77 20 81 25Q84 29 80 34L64 53L80 36Q85 32 89 37Q91 41 87 45L70 64L82 54Q87 51 90 56Q92 59 88 64L67 83Q61 88 51 88L43 92Z" fill="url(#honey)"/>
-    </g>
-    <path d="M53 46L47 53M64 53L56 61M70 64L64 69M35 51Q45 57 40 68" stroke="#df8317" stroke-width="3.2" fill="none"/>
-    <path d="M26 60L27 44M41 49L58 29" stroke="#fff0ab" stroke-width="3" fill="none"/>
-   </g>`,
-  // An isolated thumb reads well even on the smallest mobile badge.
-  `<path d="M26 43Q33 38 39 31L49 8Q53 3 59 7Q67 14 62 29L59 36H80Q89 36 89 45Q89 51 85 54Q91 63 82 69Q84 77 75 80Q75 88 66 89H44Q36 88 26 83Z" fill="url(#honey)" stroke="#9b4d14" stroke-width="4" stroke-linejoin="round"/>
-   <path d="M72 54H85M68 68H82M65 80H75M59 36L53 48" fill="none" stroke="#d27b13" stroke-width="3.8" stroke-linecap="round"/>
-   <path d="M35 46Q45 37 52 15" stroke="#fff5b1" stroke-width="5" stroke-linecap="round" fill="none"/>
-   <rect x="7" y="42" width="22" height="47" rx="6" fill="#207e84" stroke="#174852" stroke-width="4"/>
-   <circle cx="18" cy="78" r="3.7" fill="#fff3bf"/>`,
-  // Winking face.
-  `<circle cx="48" cy="48" r="43" fill="url(#honey)" stroke="#ae5c13" stroke-width="3"/>
-   <path d="M18 40Q28 25 38 40" fill="none" stroke="#4c2a24" stroke-width="6" stroke-linecap="round"/>
-   <ellipse cx="64" cy="34" rx="15" ry="18" fill="#fffaf4"/><ellipse cx="61" cy="37" rx="7.5" ry="10" fill="#442d29"/>
-   <circle cx="59" cy="33" r="2.5" fill="white"/>
-   <path d="M19 52Q48 66 78 49Q75 78 50 78Q28 77 19 52" fill="#592722" stroke="#592722" stroke-width="3.4" stroke-linejoin="round"/>
-   <path d="M45 65Q57 60 71 61L73 73Q72 91 58 90Q45 89 45 65" fill="#f45c72" stroke="#b33e46" stroke-width="2"/>
-   <path d="M57 65L59 73" fill="none" stroke="#bc374b" stroke-linecap="round" stroke-width="3"/>`
-]
-
-async function raster(label, body, portrait) {
-  const clip=portrait?'<clipPath id="round"><circle cx="48" cy="48" r="48"/></clipPath>':''
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 96 96"><defs>'+clip+
-    '<linearGradient id="honey" x2="0" y2="1"><stop stop-color="#fff28a"/><stop offset=".6" stop-color="#ffcb36"/><stop offset="1" stop-color="#f4a01d"/></linearGradient></defs>'+
-    (portrait?'<g clip-path="url(#round)">':'<g>')+body+'</g></svg>'
-  await sharp(Buffer.from(svg)).png().toFile(path.join(target,label+'.png'))
+// Reactions are generated separately by render-reactions.cjs from the motion design.
+async function portrait(body, i) {
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 96 96">'+
+    '<defs><clipPath id="round"><circle cx="48" cy="48" r="48"/></clipPath></defs>'+
+    '<g clip-path="url(#round)">'+body+'</g></svg>'
+  await sharp(Buffer.from(svg)).png().toFile(path.join(target,'Seat'+(i+1)+'.png'))
 }
 fs.mkdirSync(target,{recursive:true})
-Promise.all([
-  ...faces.map((face,i)=>raster('Seat'+(i+1),face,true)),
-  ...effects.map((svg,i)=>raster('Reaction'+(i+1),svg,false))
-]).catch(error=>{ console.error(error); process.exitCode=1 })
+Promise.all(faces.map(portrait)).catch(error=>{ console.error(error); process.exitCode=1 })

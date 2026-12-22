@@ -19,14 +19,22 @@ namespace Holdem
             float side = portrait ? 8 : compact ? 12 : 30;
             float size = compact || portrait ? 48 : 52;
             float y = (Header - size) / 2;
-            Symbol(canvas, "room-back", "back", side, y, size, ExitOnline);
+            bool underBack = ShowRoomPing && portrait && ShortHeader;
+            Symbol(canvas, "room-back", "back", underBack ? 6 : side,
+                underBack ? 2 : y, underBack ? 44 : size, ExitOnline);
             float titleX = side + size + 7;
             float contentTop = Header;
-            if (!JoinRequestVisible || (!compact && !portrait)) Left(canvas, room == null ? "联机对战" : "房间 " + room.Code, titleX, 0,
-                room == null ? 115 : W * .58f, portrait && room == null ? 39 : Header,
-                portrait && room == null ? 18 : portrait || compact ? 20 : 25, White, true);
-            if (room == null)
+            float widthPin = portrait || compact ? 143 : 185;
+            if (ShowRoomPing)
             {
+                float right = W - side - (retrying && AwayNow ? AwayWidth : HasInvitation ? widthPin : 0);
+                RoomHeading("房间 " + (room?.Code ?? roomCode), "room-title", titleX, right,
+                    portrait ? 18 : compact ? 20 : 25);
+            }
+            if (room == null && !ShowRoomPing)
+            {
+                Left(canvas, "联机对战", titleX, 0, 115, portrait ? 39 : Header,
+                    portrait ? 18 : compact ? 20 : 25, White, true);
                 float limitX = titleX + (portrait || compact ? 96 : 117);
                 Left(canvas, "最多 " + RoomProtocol.MaxSeats + " 人", portrait ? titleX : limitX,
                     portrait ? 34 : 0, 88, portrait ? 25 : Header, portrait ? 13 : compact ? 15 : 18, Mint, true).name = "room-limit";
@@ -51,7 +59,6 @@ namespace Holdem
             else if (HasInvitation && (!JoinRequestVisible || (!compact && !portrait)))
             {
                 // Only admitted members receive this value. The public directory never includes it.
-                float widthPin = portrait || compact ? 143 : 185;
                 Tap(canvas, "copy-lobby-pin", "口令 " + memberPin + "  复制", W - side - widthPin, y,
                     widthPin, size, portrait || compact ? 14 : 17, () => CopyRoomValue(memberPin));
             }
@@ -150,9 +157,32 @@ namespace Holdem
         // Host approvals live in the header. No shield, pause or changes to the action bar.
         void AdmissionBanner()
         {
-            float x = portrait ? 59 : compact ? 66 : W / 2 - 232;
+            // A compact single request releases only its left margin to Ping.
+            float x = portrait ? 59 : compact ? (MultipleApplications ? 66 : 151) : W / 2 - 232;
             float width = portrait ? W - x - (OnlineTable && !Watching ? AwayWidth + 11 : 8) : compact ? W - x - 147 : 464;
             float h = Header - (compact ? 4 : 8);
+            if (MultipleApplications)
+            {
+                // One compact target in the same header space. Opening the list is
+                // explicit and does not disturb the current raise editor or timer.
+                float bh = Mathf.Min(50, h), bw = Mathf.Min(width, portrait ? 158 : 184);
+                var open = Tap(canvas, "join-requests", "加入申请", x + (width - bw) / 2, (Header - bh) / 2,
+                    bw, bh, portrait ? 16 : 18, () => {
+                        if (JoinRequestVisible && MultipleApplications)
+                        {
+                            admissionOffset = 0;
+                            Open(Window.Applications);
+                        }
+                    });
+                open.style.backgroundColor = Hex(0x493918);
+                open.style.color = Gold;
+                Border(open, Gold, 1.4f);
+                Icon(open, "players", 10, (bh - 26) / 2, 24, Gold);
+                var count = Box(open, bw - 38, (bh - 29) / 2, 26, 26, Gold, 13);
+                Text(count, room.Applications.Length.ToString(), 0, -1, 26, 27, 15, Ink, bold:true);
+                open.tooltip = "加入申请 · " + room.Applications.Length;
+                return;
+            }
             var banner = Box(canvas, x, (Header - h) * .5f, width, h, Hex(0x493918), 11);
             banner.name = "join-request";
             Border(banner, Gold, 2);
@@ -171,17 +201,55 @@ namespace Holdem
                 FitNickname(applicant, room.Applicant, buttonsX - 16, 19, true, inspect:true);
             }
             string id = room.RequestId;
-            bool ready = id != handlingRequest && wire != null && !wire.Closed;
-            Tap(banner, "join-reject", "拒绝", buttonsX, 4, button, h - 12, 16,
+            AdmissionButtons(banner, id, buttonsX, 4, button, h - 12, "");
+        }
+
+        float admissionOffset;
+
+        void ApplicationsPanel()
+        {
+            var entries = room.Applications;
+            float step = compact ? 58 : 65;
+            Dialog(522, TitleH + step * entries.Length + 16, "加入申请 · " + entries.Length, Close);
+            var scroll = Scroll(TitleH + 4, ph - TitleH - 12, pw - 2 * Pad, out var list);
+            scroll.name = "join-list";
+            float width = pw - 2 * Pad - 18;
+            float button = Mathf.Clamp((width - 119) * .5f, 53, 86);
+            float buttonsX = width - button * 2 - 6;
+
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var entry = entries[i];
+                float top = step * i, h = step - 12;
+                var name = Left(list, entry.Nick, 0, top + 5, buttonsX - 6, h, Font, White, true);
+                FitNickname(name, entry.Nick, buttonsX - 6, Font, true, inspect:true);
+                AdmissionButtons(list, entry.Id, buttonsX, top + 5, button, h, "-" + i);
+                if (i + 1 < entries.Length) Box(list, 0, top + step - 1, width, 1, Line);
+            }
+            list.style.height = entries.Length * step;
+            float restore = admissionOffset;
+            scroll.schedule.Execute(() => scroll.scrollOffset = new Vector2(0, restore));
+            scroll.verticalScroller.valueChanged += value => admissionOffset = value;
+        }
+
+        void AdmissionButtons(VisualElement parent, string id, float x, float y, float w, float h, string suffix)
+        {
+            bool ready = !handlingRequests.Contains(id) && wire != null && !wire.Closed;
+            Tap(parent, "join-reject" + suffix, "拒绝", x, y, w, h, 16,
                 () => RespondToRequest(id, false), "danger").SetEnabled(ready);
-            Tap(banner, "join-approve", "同意", buttonsX + button + 6, 4, button, h - 12, 16,
+            Tap(parent, "join-approve" + suffix, "同意", x + w + 6, y, w, h, 16,
                 () => RespondToRequest(id, true), "primary").SetEnabled(ready);
         }
 
+        // A connection may withdraw between pointer down and click. Match the
+        // immutable request id, never the row index or the displayed nickname.
+        bool HasApplication(string id) => AmHost && !string.IsNullOrEmpty(id) &&
+            (room.RequestId == id || (room.Applications != null && Array.Exists(room.Applications, r => r.Id == id)));
+
         void RespondToRequest(string id, bool approve)
         {
-            if (!JoinRequestVisible || id == handlingRequest || room.RequestId != id) return;
-            handlingRequest = id;
+            if ((!JoinRequestVisible && modal != Window.Applications) || retrying || wire == null || wire.Closed ||
+                !HasApplication(id) || !handlingRequests.Add(id)) return;
             SendRoom(new RoomCommand { Op = approve ? "approve" : "reject", Id = id });
             dirty = true;
         }

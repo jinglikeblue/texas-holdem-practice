@@ -7,6 +7,8 @@ namespace Holdem
     public static class RoomProtocol
     {
         public const int Version = 6, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
+        // Additive capabilities keep protocol 6 usable on either side of an upgrade.
+        public const int OriginalReactions = 4, ReactionCount = (int)TableReaction.Coffee;
         public const int NameLimit = 12, RankingLimit = 100;
         public const int InviteBytes = 16, MaxAddressLength = 320;
         // Coexist only with known versions on this machine. A failed or unknown
@@ -200,8 +202,14 @@ namespace Holdem
         public static int TotalMs(TableView state) => PaidMs(state) + RoomProtocol.HoldMs + (int)Math.Round(Clear * 1000);
     }
 
-    // Only these four signals are transmitted. No free-form text or card data.
-    public enum TableReaction { None, Hurry, Clap, Approve, Tease }
+    // Wire IDs 1-4 are fixed. No free-form text, images or card data.
+    public enum TableReaction { None, Hurry, Clap, Approve, Tease, MiddleFinger, Disapprove, Flower, Coffee }
+
+    [Serializable]
+    public sealed class JoinRequest
+    {
+        public string Id, Nick;
+    }
 
     [Serializable]
     public sealed class RoomCommand
@@ -243,6 +251,9 @@ namespace Holdem
         // Only a successful welcome contains the PIN. Only the host receives join requests.
         public string Pin, RequestId, Applicant;
         public int PendingCount;
+        public JoinRequest[] Applications;
+        public int SupportedReactions;
+        public long ReactionId;
         public int You, Host, Capacity, Hand, Revision, AgeMs, TurnMs;
         public int YouVisit, TurnId, RosterVersion, ActingVisit, TurnDelayMs;
         public TableReaction Reaction;

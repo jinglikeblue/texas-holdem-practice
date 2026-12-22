@@ -6,7 +6,7 @@
          administration host and portable DLL retain the native console lifetime. -->
     <OutputType Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(HoldemConsole)' != 'true'">WinExe</OutputType>
     <ApplicationIcon>RoomServer.ico</ApplicationIcon>
-    <Version>0.9.18</Version>
+    <Version>0.9.20</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>

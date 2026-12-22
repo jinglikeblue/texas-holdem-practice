@@ -28,6 +28,12 @@ namespace Holdem
         void NextHandScreen()
         {
             var field = FeltBackdrop("next-hand-wait");
+            PingReadout(Margin, Header / 2);
+            if (HeaderNotice)
+            {
+                float start = Margin + (portrait ? 116 : 150);
+                roomNotice = new Rect(start, 2, W - start - Margin - (AwayNow ? AwayWidth + 5 : 0), Header - 4);
+            }
             // A returning seat can be skipped while offline. A first-time guest has no away flag.
             if (AwayNow) AwayButton(W - Margin - AwayWidth, 8, AwayWidth, 45);
 

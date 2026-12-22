@@ -13,24 +13,45 @@
     main { position:fixed; inset:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0) }
     canvas { width:100%; height:100%; display:block; outline:none; touch-action:none }
     section { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; text-align:center; background:#0c2724; padding:12px }
-    [hidden] { display:none }
+    [hidden] { display:none !important }
     .app-icon { width:clamp(60px,13vmin,112px); height:auto }
     h1 { font-size:clamp(24px,4vw,36px); margin:14px auto 24px }
     progress { width:min(290px,80vw); height:8px; accent-color:#f2d292; border:0; border-radius:8px; overflow:hidden }
     progress::-webkit-progress-bar { background:#315950 }
     progress::-webkit-progress-value { background:#f2d292 }
     p { color:#c6dbd2; line-height:1.65; max-width:40em }
+    /* Keep the percentage anchored while only the passive speed text changes. */
+    .load-line { width:min(290px,80vw); display:flex; flex-wrap:wrap; gap:3px 6px; align-items:center; justify-content:space-between; margin:14px 0 16px; font-variant-numeric:tabular-nums }
+    #progress-label,.transfer { white-space:nowrap }
+    .transfer { display:flex; align-items:center; gap:4px; margin-left:auto; color:#87e4bf; font-weight:650 }
+    .transfer svg { width:16px; height:16px }
+    .transfer small { font-weight:500; font-size:14px }
+    .transfer.waiting { color:#b6cdc4 }
+    .transfer.stalled { color:#ffda88 }
+    .load-line.alone { justify-content:center }
+    .load-line.error { width:min(90vw,40em); text-wrap:balance }
+    .error #progress-label { white-space:normal }
+    .announce { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%) }
+    @media(max-width:360px) { .load-line { font-size:14px } .transfer small { font-size:13px } .transfer svg { width:14px } }
+    @media(max-width:268px) { .load-line { flex-direction:column } .transfer { margin:0 } }
     button { font:inherit; min-height:46px; color:#102e29; background:#f2d292; border:0; padding:0 34px; border-radius:9px; cursor:pointer }
   </style>
 </head>
 <body>
   <main>
     <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="0" aria-label="德州扑克练习室"></canvas>
-    <section id="loading" aria-live="polite">
+    <section id="loading" aria-label="载入牌桌">
       <img class="app-icon" src="Build/holdem-icon.png" width="256" height="256" alt="">
       <h1>德州扑克练习室</h1>
-      <progress value="0" max="1"></progress>
-      <p>正在加载牌桌…</p>
+      <progress aria-label="加载进度" value="0" max="1"></progress>
+      <p class="load-line">
+        <span id="progress-label">正在加载牌桌…</span>
+        <span id="transfer" class="transfer waiting" aria-live="off">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 2v13m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          <span id="transfer-rate">—</span><small>kb/s</small>
+        </span>
+      </p>
+      <span class="announce" role="status" aria-live="polite">正在加载牌桌…</span>
       <button hidden onclick="location.reload()">重新加载</button>
     </section>
   </main>
@@ -43,7 +64,19 @@
       event.returnValue = true;
     });
     const loading = document.getElementById('loading');
-    const message = loading.querySelector('p');
+    const line = loading.querySelector('.load-line');
+    const message = document.getElementById('progress-label');
+    const announce = loading.querySelector('.announce');
+    const transfer = document.getElementById('transfer');
+    const speed = document.getElementById('transfer-rate');
+    let meter, startupFailed = false;
+    function showRate(value) {
+      transfer.hidden = value === null;
+      line.classList.toggle('alone', transfer.hidden);
+      speed.textContent = value || '';
+      transfer.classList.toggle('waiting', value === '—');
+      transfer.classList.toggle('stalled', value === '0');
+    }
     const progress = loading.querySelector('progress');
     // Fetch only a local Windows user's nickname. Room credentials, fragments,
     // hands and other settings stay in this tab's original storage.
@@ -124,9 +157,130 @@
         history.replaceState(history.state, '', location.pathname + location.search);
       } catch (_) { /* The room bridge can also read the original fragment. */ }
     }
+    // Unity updates these three cumulative byte counters while reading the original
+    // responses. Keep the transfer window independent of its weighted progress bar.
+    function downloadMeter(resources, render) {
+      const progress = Object.create(null);
+      const files = Object.keys(resources).map(key => ({
+        key, url:new URL(resources[key],document.baseURI).href, bytes:0, chunks:[], finished:false
+      }));
+      const started = performance.now();
+      let since = started, lastByte = null, lastRate = null, closed = false, timer;
+      const clock = () => performance.now();
+
+      // A completed browser timing or Unity's 304 revalidation can identify a
+      // cache read. Drop that file's whole window, even if other files are active.
+      function source(file) {
+        if (!performance.getEntriesByName) return 'unknown';
+        const entries = performance.getEntriesByName(file.url, 'resource');
+        for (let i=entries.length-1; i>=0; --i) {
+          const e = entries[i];
+          if (e.startTime < started) break;
+          if (e.deliveryType === 'cache' || e.responseStatus === 304 || e.transferSize === 0 ||
+              (e.transferSize === 300 && e.encodedBodySize > 0)) return 'cache';
+          if (e.transferSize > 0 && e.encodedBodySize > 0) return 'network';
+          return 'unknown';
+        }
+        // Same-origin streams are observable before their resource timing
+        // entry is posted. A completed read without attribution is ambiguous.
+        return file.finished || navigator.serviceWorker?.controller ? 'unknown' : 'stream';
+      }
+
+      function observe() {
+        if (closed) return;
+        try {
+          const now = clock();
+          for (const file of files) {
+            const state = progress[file.key];
+            if (file.finished || !state || !state.started) continue;
+            file.finished = !!state.finished;
+            const total = state.loaded;
+            if (!Number.isFinite(total) || total < 0) continue;
+            if (total < file.bytes) { file.chunks.length = 0; file.bytes = 0; }
+            const amount = total - file.bytes;
+            file.bytes = total;
+            if (amount > 0 && !document.hidden) {
+              // An arrayBuffer-only browser reports one final size with no
+              // streaming samples. That size alone cannot give a live rate.
+              if (!file.finished) file.streaming = true;
+              if (file.streaming) {
+                const last = file.chunks[file.chunks.length - 1];
+                if (last && last.at === now) last.size += amount;
+                else file.chunks.push({at:now, size:amount});
+              }
+            }
+          }
+          if (files.every(f => f.finished)) stop();
+        } catch (_) { stop(); }
+      }
+
+      function refresh() {
+        if (closed || document.hidden) return;
+        observe();
+        if (closed) return;
+        const now = clock(), span = Math.min(1000, now - since);
+        if (span < 500) return;
+        const previous = lastByte;
+        let sum = 0, active = false;
+        for (const file of files) {
+          if (!file.chunks.length && file.finished) continue;
+          let origin;
+          try { origin = source(file); } catch (_) { origin = 'unknown'; }
+          if (origin === 'cache' || origin === 'unknown') {
+            file.chunks.length = 0;
+            continue;
+          }
+          if (!file.finished && file.streaming) active = true;
+          file.chunks = file.chunks.filter(c => c.at > now - 1000);
+          for (const chunk of file.chunks) {
+            sum += chunk.size;
+            lastByte = Math.max(lastByte || 0,chunk.at);
+          }
+        }
+        // Keep the last good number across a short pause. Never manufacture
+        // a slower transfer from old chunks falling out of the moving window.
+        if (sum > 0 && lastByte !== previous) {
+          // Bits divided by milliseconds is decimal kilobits per second.
+          const rate = sum * 8 / span;
+          lastRate = rate < 1 ? '<1' : Math.round(rate).toLocaleString('en-US');
+        } else if (!active || lastByte === null) lastRate = null;
+        else if (now - lastByte >= 2000) lastRate = '0';
+        render(lastRate || '—');
+      }
+
+      function resetWindow() {
+        since = clock();
+        lastByte = lastRate = null;
+        for (const file of files) {
+          file.chunks.length = 0;
+          file.bytes = progress[file.key]?.loaded || 0;
+          file.streaming = false;
+        }
+        render('—');
+      }
+      function stop() {
+        if (closed) return;
+        closed = true;
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', resetWindow);
+        window.removeEventListener('pagehide', stop);
+        for (const file of files) file.chunks.length = 0;
+        render(null);
+      }
+      document.addEventListener('visibilitychange', resetWindow);
+      window.addEventListener('pagehide', stop);
+      timer = setInterval(refresh, 500);
+      return {progress, observe, stop};
+    }
+
     function failed(reason) {
+      if (startupFailed) return;
+      startupFailed = true;
+      if (meter) meter.stop();
+      showRate(null);
+      line.classList.add('error');
       loading.hidden = false;
-      message.textContent = reason;
+      announce.textContent = message.textContent = reason;
       progress.hidden = true;
       loading.querySelector('button').hidden = false;
     }
@@ -147,38 +301,54 @@
       script.onerror = () => failed('未能加载启动文件，请检查站点和网络连接。');
       script.onload = async () => {
         await profile.ready;
-        createUnityInstance(canvas, {
-          holdemPlayerName: profile,
-          holdemStartupRoom: startupRoom,
+        const resources = {
           dataUrl: 'Build/{{{ DATA_FILENAME }}}',
           frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
-          codeUrl: 'Build/{{{ CODE_FILENAME }}}',
+          codeUrl: 'Build/{{{ CODE_FILENAME }}}'
+        };
+        meter = downloadMeter(resources, showRate);
+        try {
+          await createUnityInstance(canvas, {
+            ...resources,
+            downloadProgress: meter.progress,
+            holdemPlayerName: profile,
+            holdemStartupRoom: startupRoom,
 #if USE_THREADS
-          workerUrl: 'Build/{{{ WORKER_FILENAME }}}',
+            workerUrl: 'Build/{{{ WORKER_FILENAME }}}',
 #endif
 #if MEMORY_FILENAME
-          memoryUrl: 'Build/{{{ MEMORY_FILENAME }}}',
+            memoryUrl: 'Build/{{{ MEMORY_FILENAME }}}',
 #endif
-          streamingAssetsUrl: "StreamingAssets",
-          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
-          productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
-          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
-          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-          showBanner: (msg, type) => {
-            if (type === 'error') failed('游戏资源加载失败。请检查连接并重新加载。');
-            console[type === 'error' ? 'error' : 'warn'](msg);
-          }
-        }, percent => {
-          progress.value = percent;
-          message.textContent = percent >= .99 ? '正在准备牌桌…' : '正在加载  ' + Math.floor(percent * 100) + '%';
-        }).then(() => {
+            streamingAssetsUrl: "StreamingAssets",
+            companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+            productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+            productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+            devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+            showBanner: (msg, type) => {
+              if (type === 'error') failed('游戏资源加载失败。请检查连接并重新加载。');
+              console[type === 'error' ? 'error' : 'warn'](msg);
+            }
+          }, percent => {
+            if (startupFailed) return;
+            progress.value = percent;
+            if (percent >= .99) {
+              meter.stop();
+              if (message.textContent !== '正在准备牌桌…') announce.textContent = message.textContent = '正在准备牌桌…';
+            } else {
+              meter.observe();
+              const text = '正在加载 ' + Math.floor(percent * 100) + '%';
+              if (message.textContent !== text) message.textContent = text;
+            }
+          });
+          meter.stop();
+          if (startupFailed) return;
           startupRoom = '';
           loading.hidden = true;
           canvas.focus();
-        }).catch(err => {
+        } catch (err) {
           console.error(err);
           failed('无法启动牌桌，请检查网络连接和浏览器的图形加速设置。');
-        });
+        }
       };
       document.body.appendChild(script);
     }

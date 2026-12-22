@@ -154,6 +154,51 @@ namespace Holdem
             }
         }
 
+        // Size the plaque from the complete formatted number. The centre belongs
+        // to all five board slots, including slots that are still empty.
+        public readonly struct PotBadge
+        {
+            public readonly Rect Bounds;
+            public readonly float Size, Split, Padding;
+            public readonly bool Framed;
+
+            public PotBadge(TableLayout table, bool portrait, string amount)
+            {
+                float size = Mathf.Clamp(table.Card * (portrait ? .51f : .344f), 14, 38);
+                float digits = 0;
+                foreach (char c in amount) digits += c == ',' ? .32f : .604f;
+                float bottom = table.Board.y - table.Card * .68f - Mathf.Max(3, size * .19f);
+                float space = table.Board.x * (portrait ? .98f : 1.1f);
+                // North seats restrict height on wide phones. On a short portrait
+                // table the left shoulder's card backs can also project inwards.
+                for (int i = 3; i <= 6; ++i)
+                {
+                    Vector2 seat = table.Points[i];
+                    float reach = table.Diameter * (seat.x < table.Board.x ? .71f : .62f);
+                    float between = 2 * (Mathf.Abs(seat.x - table.Board.x) - reach - 4);
+                    float below = (bottom - seat.y - table.Diameter * .5f - 4) / 1.32f;
+                    if (size <= below || size * (digits + 3.2f) <= between) continue;
+                    if (below >= 12 && below > between / (digits + 2.64f)) size = below;
+                    else space = Mathf.Min(space, between);
+                }
+
+                float pad = Mathf.Clamp((space / size - digits - 2.20f) / 2, .22f, .5f);
+                float units = 2.20f + pad * 2 + digits;
+                Framed = space >= units * 12;
+                if (!Framed)
+                {
+                    // Last resort on a very tight table: single outlined line.
+                    units = digits + 1.84f;
+                    pad = 0;
+                }
+                Size = Mathf.Min(size, Mathf.Max(11, space / units));
+                Padding = pad * Size;
+                Split = Padding + (Framed ? 1.84f : 1.64f) * Size;
+                float width = units * Size, height = Size * (Framed ? 1.32f : 1.15f);
+                Bounds = new Rect(table.Board.x - width / 2, bottom - height, width, height);
+            }
+        }
+
         // Normal displacement changes only arc height, never progress along the path.
         internal static Vector2 ReactionPoint(Vector2 a, Vector2 b, float t, float w, float h, float size)
         {

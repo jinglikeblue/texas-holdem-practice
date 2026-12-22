@@ -22,7 +22,7 @@ namespace Holdem
             // The panel and shield are siblings. Only a completed tap on the dimmed area
             // closes a reference panel, so touches inside it cannot reach the table.
             if (modal == Window.Scores || modal == Window.HandRanks || modal == Window.Ranks ||
-                modal == Window.ReleaseNotes || modal == Window.Members || modal == Window.Settings ||
+                modal == Window.ReleaseNotes || modal == Window.Members || modal == Window.Applications || modal == Window.Settings ||
                 modal == Window.Actions || modal == Window.Keypad || modal == Window.Leaders)
                 shield.RegisterCallback<ClickEvent>(evt =>
                 {
@@ -36,6 +36,7 @@ namespace Holdem
                 case Window.ReleaseNotes: ReleaseNotesPanel(); break;
                 case Window.Settings: TableSettings(); break;
                 case Window.Members: MemberPanel(); break;
+                case Window.Applications: ApplicationsPanel(); break;
                 case Window.KickMember:
                 case Window.ForceAway: ConfirmManagement(); break;
                 case Window.Pause: PausePanel(); break;
@@ -78,7 +79,7 @@ namespace Holdem
                     break;
                 case Window.AllIn:
                     int chips = View.Seats[0].Chips;
-                    Confirm("确认全下", "本次将投入剩余的 " + chips.ToString("N0") + " 筹码。\n全下后，本手不能再行动。",
+                    Confirm("确认全下", "本次支付 " + chips.ToString("N0") + "，支付后剩余 0。\n全下后，本手不能再行动。",
                         "确认全下", () => Submit(pending, true), Close);
                     break;
             }
@@ -211,6 +212,7 @@ namespace Holdem
             {
                 if (!ValidAmount) return;
                 target = EditedTotal;
+                selectedPreset = RaisePreset.None;
                 amountUsedFrame = Time.frameCount;
                 Close();
                 return;
@@ -310,7 +312,7 @@ namespace Holdem
                 "无人下注可过牌，有差额可跟注或弃牌。加注到指本轮累计金额。全下后只争夺有资格的底池。",
                 "全下后如果无人能继续下注，先归池，再亮出仍在争池者的底牌，最后依次发完公共牌。弃牌者不亮牌。",
                 "公共牌上方的总额含本轮下注。下方主池、边池分别显示已归池筹码，金边表示你可争，点选可查看争池玩家。",
-                "点 2×、3× 或按数字键 2、3，按本轮最高下注额的相应倍数预填总额。无人下注时以大盲为基准。确认后才出手。",
+                "翻牌前未加注时，按 2、3 选大盲倍数。有人加注或翻牌后，按 Q、W、E、R 选跟注后底池的 1/3、1/2、1、2 倍。确认才出手。",
                 "摊牌后金边标出赢家的最佳五张。每个亮牌座位旁都显示牌型及本手净额，绿色为赢，红色为亏，白色为持平。",
                 "从底牌与公共牌中任选最强五张。牌型相同再比点数，花色不分高低。完全相同则平分。",
                 "河牌只剩一名对手且能跟足时，持平所需的平均底池份额等于跟注额除以跟注后的底池。这个比例不预测胜率。"

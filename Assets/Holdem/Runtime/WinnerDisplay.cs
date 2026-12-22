@@ -54,13 +54,28 @@ namespace Holdem
         public bool HasLabel(int seat) => categories[seat] != null;
         public bool InFocus(int seat) => seats[seat].Award > 0 && groups.Count > 0 && masks[seat] == groups[Focus];
 
-        public void Draw(VisualElement table, TableSpots spots, float w, float h, bool portrait, bool compact)
+        public void Draw(VisualElement table, TableSpots spots, float w, float h, bool portrait, bool compact, Rect menu = default)
         {
             bool small = portrait || compact;
             bool dense = small && spots.Count >= 7;
             var used = new List<Rect>();
+            var order = labelled;
+            if (menu.width > 0)
+            {
+                used.Add(menu);
+                // The top row has the least clearance above the board. Allocate
+                // that row first, in physical order, before side seats take its
+                // remaining gaps. Winner rotation keeps its original pot order.
+                order = new List<int>(labelled);
+                order.Sort((a, b) => {
+                    var left = spots.Centers[a];
+                    var right = spots.Centers[b];
+                    int row = left.y.CompareTo(right.y);
+                    return row != 0 ? row : left.x.CompareTo(right.x);
+                });
+            }
             if (spots.HeroResult.width > 0 && HasLabel(0)) used.Add(spots.HeroResult);
-            foreach (int seat in labelled)
+            foreach (int seat in order)
             {
                 var category = categories[seat];
                 int net = seats[seat].Net;
@@ -133,7 +148,7 @@ namespace Holdem
                 float tw = Mathf.Ceil(size * (stacked ? Mathf.Max(categoryLength, number) + .94f : categoryLength + number + 2.4f));
                 float th = Mathf.Ceil(size * (stacked ? 2.42f : 1.25f) + (small ? 4 : 6));
                 var half = new Vector2(tw / 2, th / 2);
-                // A second and third ring reach the gaps between seats on short portrait panels.
+                // Three rings reach the gaps between seats on short portrait panels.
                 for (int k = 0; k < 72; k++)
                 {
                     int ring = k / 24;
@@ -149,6 +164,23 @@ namespace Holdem
                     if (penalty >= best) continue;
                     best = penalty;
                     chosen = new Slot { Area = box, Size = size, Stacked = stacked };
+                }
+                // If the ring samples are all blocked, a thin gap can still fit
+                // the small stacked label. Search close to this seat only.
+                if (!small || !stacked || variant != 4 || best < 1000000) continue;
+                float extent = radius * 4;
+                float minX = Mathf.Max(2, at.x - extent - half.x);
+                float minY = Mathf.Max(2, at.y - extent - half.y);
+                float maxX = Mathf.Min(w - tw - 2, at.x + extent - half.x);
+                float maxY = Mathf.Min(h - th - 2, at.y + extent - half.y);
+                for (float y = minY; y <= maxY; y += 4)
+                for (float x = minX; x <= maxX; x += 4)
+                {
+                    var rect = new Rect(x, y, tw, th);
+                    float score = (rect.center - preferred).sqrMagnitude + (rect.center - at).sqrMagnitude;
+                    if (score >= best || CollisionCost(spots, rect, used) > 0) continue;
+                    best = score;
+                    chosen = new Slot { Area = rect, Size = size, Stacked = true };
                 }
             }
             return chosen;
@@ -166,7 +198,7 @@ namespace Holdem
             if (rect.Overlaps(spots.Holes[0].Bounds) || rect.Overlaps(spots.Holes[1].Bounds)) cost += 500;
             foreach (var card in spots.Board) if (rect.Overlaps(card.Bounds)) cost += 500;
             bool small = spots.ChipSize < 16;
-            if (rect.Overlaps(new Rect(0, 0, small ? 55 : 99, small ? 50 : 60)) ||
+            if (rect.Overlaps(new Rect(0, 0, small ? 55 : 89, small ? 100 : 114)) ||
                 rect.Overlaps(new Rect(spots.Board[2].Center.x * 2 - (small ? 54 : 74), 0,
                     small ? 54 : 74, small ? 100 : 115))) cost += 500;
             for (int i = 0; i < spots.Count; i++)

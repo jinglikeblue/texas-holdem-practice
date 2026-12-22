@@ -6,12 +6,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
+using Newtonsoft.Json;
 
 namespace Holdem
 {
-    // Run probing and pipe I/O on worker threads. A healthy website alone is
-    // never proof that an executable is authorized to receive control commands.
+    // Worker tasks can finish after Unity starts unloading. Keep health and
+    // pipe serialization entirely managed, including the last probe at exit.
+    // A healthy website alone cannot authorize local control commands.
     internal sealed class WindowsService
     {
         public int Port, Pid, Protocol;
@@ -130,8 +131,8 @@ namespace Holdem
                 size += n;
             }
             if (size == 0 || size == bytes.Length) return null;
-            try { return JsonUtility.FromJson<Health>(Encoding.UTF8.GetString(bytes, 0, size)); }
-            catch (ArgumentException) { return null; }
+            try { return JsonConvert.DeserializeObject<Health>(Encoding.UTF8.GetString(bytes, 0, size)); }
+            catch (JsonException) { return null; }
         }
 
         public static WindowsService Unknown(int port) => new WindowsService {
@@ -276,15 +277,19 @@ namespace Holdem
                 if (!GetNamedPipeServerProcessId(pipe, out int owner)) return null;
                 if (discover) { Pid = owner; Started = ProcessIdentity(owner, exe); }
                 if (Started == 0 || owner != Pid || ProcessIdentity(Pid, exe) != Started) return null;
-                var body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(request));
+                var body = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(request));
                 var frame = new byte[4 + body.Length];
                 BitConverter.GetBytes(body.Length).CopyTo(frame, 0);
                 body.CopyTo(frame, 4);
                 if (!WriteFile(pipe, frame, frame.Length, out int sent, IntPtr.Zero) || sent != frame.Length) return null;
                 int size = BitConverter.ToInt32(Receive(pipe, 4, watch, timeout), 0);
                 string raw = Encoding.UTF8.GetString(Receive(pipe, size, watch, timeout));
-                var result = JsonUtility.FromJson<LocalStatus>(raw);
-                if (result == null || result.Schema != LocalRequest.Protocol || result.Id != request.Id ||
+                // LocalStatus has a sender-side default schema. Require an
+                // explicit wire value instead of accepting an omitted field.
+                var result = new LocalStatus { Schema = 0 };
+                try { JsonConvert.PopulateObject(raw, result); }
+                catch (JsonException) { return null; }
+                if (result.Schema != LocalRequest.Protocol || result.Id != request.Id ||
                     result.Port != Port || result.Pid != Pid || result.Version != Version ||
                     !Guid.TryParseExact(result.Instance, "N", out _) || Info != null && Info.Instance != result.Instance) return null;
                 if (result.Ok && op == "hold" && retain != null)

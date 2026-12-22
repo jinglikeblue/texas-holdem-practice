@@ -9,6 +9,7 @@ const live = new Set();
 let seq = 0;
 
 class Client {
+  pongs=[];
   reactions=[];
   previews=[];
   async open(command) {
@@ -28,7 +29,10 @@ class Client {
         assert.ok(!data.Frame&&!data.Names&&!data.Token&&data.Preview.Slot>=1&&data.Preview.Slot<=5);
         this.previews.push(data.Preview);
       }
-      else if (data.Type === "pong") this.probed = true;
+      else if (data.Type === "pong") {
+        assert.ok(!data.Frame && !data.Members && !data.Token && !data.Nick && !data.Code);
+        this.probed = true; this.pongs.push(data.RequestId);
+      }
       else if (data.Type === "leaders") {
         // The public list shares a game socket, but never carries a private room snapshot.
         assert.ok(Array.isArray(data.Leaders) && data.Leaders.length <= 100);
@@ -63,6 +67,15 @@ class Client {
       } else if (data.Type === "state") {
         assert.ok(!data.BuyIns&&!data.Preview,"history and preview replies are separate");
         assert.ok(!data.Token && !e.data.includes('"Pin"') && !e.data.includes('"Secret"') && !e.data.includes('"Deck"'));
+        if (data.Host !== data.You || data.Watching)
+          assert.ok(!data.Applications && !data.RequestId && !data.Applicant && !data.PendingCount, "private queue");
+        if (data.Applications) {
+          assert.equal(data.Applications.length, data.PendingCount);
+          assert.equal(new Set(data.Applications.map(r=>r.Id)).size,data.PendingCount);
+          assert.equal(data.RequestId,data.Applications[0].Id);
+          assert.equal(data.Applicant,data.Applications[0].Nick);
+          for (const r of data.Applications) assert.deepEqual(Object.keys(r).sort(),["Id","Nick"]);
+        }
         this.state = data;
         if (data.HasHand) {
           const { Seats, Board, Showdown, Settled, AllInRevealed } = data.Frame;
@@ -195,6 +208,27 @@ async function list() {
   for (const row of rows)
     assert.deepEqual(Object.keys(row).sort(),["Capacity","Code","Count","HostName","Playing"]);
   c.close(); return rows;
+}
+
+// A timing reply belongs only to the caller, including during admission.
+async function pingChecks(){
+  const host=await connect({Op:"create",Nick:"PingHost",Capacity:5});
+  const Code=host.state.Code, seated=await join(Code,"Guest");
+  await startGroup([host,seated]);
+  const pending=await apply(Code,"Queued");
+  const watcher=await connect({Op:"join",Code,InviteKey:host.inviteKey,Nick:"Watcher"});
+  await wait(()=>host.state.PendingCount===2,"ping test queue");
+  const {Revision,TurnId,RequestId}=host.state;
+  for(const c of [host,pending,watcher]){
+    for(const Id of ["p1",null,"p2","x".repeat(65)])c.send({Op:"ping",Id});
+    await wait(()=>c.pongs.length===4,"only the requesting socket gets pongs");
+    assert.deepEqual(c.pongs,["p1",undefined,"p2",undefined]);
+  }
+  assert.deepEqual(seated.pongs,[]);assert.ok(!pending.state);
+  assert.equal(host.state.Revision,Revision);assert.equal(host.state.TurnId,TurnId);
+  assert.equal(host.state.RequestId,RequestId);assert.equal(host.state.PendingCount,2);
+  for(const c of [host,pending,watcher,seated])c.close(true);
+  console.log("PASS private ping ids in play, PIN queue, observer and old heartbeats, stable turn and admissions");
 }
 
 // Match the Windows client's probe and single create on the same socket. Use a
@@ -616,6 +650,49 @@ async function play(group, raise) {
 }
 
 // Test all four emotes on real sockets, including role gating and a recycled seat.
+// Two entry paths share one host queue. Click the middle row first and then
+// send a second decision after withdrawal or while the last seat is contested.
+async function queueChecks(){
+  const host=await connect({Op:"create",Nick:"Sam",Capacity:4});
+  const Code=host.state.Code, first=await join(Code,"Lily");
+  await startGroup([host,first]);
+  const active=host.state.TurnId;
+  const a=await apply(Code,"Owen");
+  await wait(()=>host.state.PendingCount===1,"single request");
+  const firstId=host.state.RequestId;
+  for(let i=0;i<2;i++) a.send({Op:"join",Code,Nick:"Owen",Pin:"0427"});
+  const link={Op:"join",Code,Nick:"Mia",InviteKey:host.inviteKey};
+  const b=await connect(link);
+  b.send(link);
+  const c=await apply(Code,"Hi_007");
+  await wait(()=>host.state.PendingCount===3,"deduplicated applications");
+  const pending=host.state.Applications;
+  assert.deepEqual(pending.map(r=>r.Nick),["Owen","Mia","Hi_007"]);
+  assert.equal(pending[0].Id,firstId);assert.ok(!a.error&&!b.error);
+  await first.reject({Op:"approve",Id:pending[1].Id},/房主/);
+  host.send({Op:"approve",Id:pending[1].Id});
+  await wait(()=>b.state.Reserved&&host.state.PendingCount===2,"middle approved");
+  assert.ok(b.state.Watching && !b.state.Applying);
+  assert.deepEqual(host.state.Applications,[pending[0],pending[2]]);
+  await host.reject({Op:"reject",Id:pending[1].Id},/失效/);
+  host.send({Op:"reject",Id:pending[2].Id});
+  await wait(()=>c.error&&host.state.PendingCount===1,"reject third");
+  assert.equal(host.state.RequestId,firstId);
+  a.close(true);
+  await wait(()=>!host.state.PendingCount,"withdraw last");
+  await host.reject({Op:"approve",Id:firstId},/失效/);
+  const d=await apply(Code,"Owen"), e=await apply(Code,"Hi_007");
+  await wait(()=>host.state.PendingCount===2,"reuse nicknames after removal");
+  const [left,right]=host.state.Applications;
+  assert.notEqual(left.Id,firstId);
+  host.send({Op:"approve",Id:right.Id});host.send({Op:"approve",Id:left.Id});
+  await wait(()=>e.token&&d.error&&host.error&&!host.state.PendingCount,"last vacancy consumed once");
+  assert.match(d.error,/满/);assert.match(host.error,/失效/);
+  assert.equal(host.state.Members.length,4);assert.equal(host.state.TurnId,active);
+  for (const p of [host,first,b,c,d,e])p.close(true);
+  console.log("PASS host-only ordered queue, repeated connection, non-head decisions, withdrawal, last vacancy");
+}
+
 async function reactionChecks(){
   const host=await connect({Op:"create",Nick:"Sam",Capacity:5});
   const code=host.state.Code, leo=await join(code,"Leo"), eva=await join(code,"Eva");
@@ -627,9 +704,11 @@ async function reactionChecks(){
   await late.reject(send(late,eva,1),/无法/);
   await host.reject(send(host,late,1),/无法/);
   await host.reject(send(host,host,2),/无法/);
-  await host.reject(send(host,eva,7),/无法/);
+  assert.equal(host.state.SupportedReactions,8);
+  await host.reject(send(host,eva,9),/无法/);
+  await host.reject(send(host,eva,0),/无法/);
   await host.reject(send(host,eva,2,0),/无法/);
-  for(let reaction=1;reaction<=4;reaction++){
+  for(let reaction=1;reaction<=8;reaction++){
     const packet={...send(host,eva,reaction),Id:"emote"+reaction,SenderVisit:999,Nick:"Bogus"};
     host.send(packet);host.send(packet);
     await wait(()=>[host,leo,eva].every(c=>c.reactions.length>=reaction),"whole table saw the reaction");
@@ -638,13 +717,14 @@ async function reactionChecks(){
       assert.equal(event.SenderVisit,host.state.YouVisit);
       assert.equal(event.TargetVisit,eva.state.YouVisit);
       assert.equal(event.Reaction,reaction);
+      assert.equal(event.ReactionId,reaction);
       assert.equal(event.Hand,1);
     }
     assert.equal(late.reactions.length,0);
   }
   host.send({Op:"sync"});
   await wait(()=>host.state!==orig,"catchup");
-  assert.equal(host.reactions.length,4);assert.equal(host.state.Revision,first);
+  assert.equal(host.reactions.length,8);assert.equal(host.state.Revision,first);
   assert.deepEqual(host.state.Frame,orig.Frame);assert.equal(host.state.TurnId,orig.TurnId);
   const oldVisit=eva.state.YouVisit, secret=eva.token;
   eva.close();
@@ -662,11 +742,11 @@ async function reactionChecks(){
   [host,leo].find(c=>c.state.Frame.Actor===0).act(3);
   await wait(()=>host.state.Frame.Settled,"lock");
   const closedRevision=host.state.Revision;
-  host.send(send(host,leo,3));
-  await wait(()=>leo.reactions.length===5,"settlement reaction");
+  host.send(send(host,leo,8));
+  await wait(()=>leo.reactions.length===9,"settlement reaction");
   assert.equal(host.state.Revision,closedRevision);
   [host,leo,late,replacement].forEach(p=>p.close(true));
-  console.log("PASS 4 reactions, identity, deduplication, offline, observers, late entry, slot reuse, lock, unaffected hand");
+  console.log("PASS 8 reactions, identity, deduplication, offline, observers, late entry, slot reuse, lock, unaffected hand");
 }
 
 // A separate room can run the one-minute decision check while shorter cases execute.
@@ -1018,6 +1098,8 @@ try {
   if (process.argv.includes("--guest-timeout")) await guestTimeout();
   if (process.argv.includes("--seating")) await dealBoundaries();
   if (process.argv.includes("--return")) await returnChecks();
+  if (process.argv.includes("--ping")) await pingChecks();
+  if (process.argv.includes("--queue")) await queueChecks();
   if (process.argv.includes("--reactions")) await reactionChecks();
   if (process.argv.includes("--management")) await Promise.all([managerChecks(),lifecycleChecks(),viewerChecks()]);
   if(process.argv.includes("--scores")) { await scoreChecks(); await finalScores(); }

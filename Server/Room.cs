@@ -41,7 +41,7 @@ internal sealed partial class Room
     int number, revision, lastVisit;
     string handKey;
     long boardEpoch;
-    long changed, canAct, nextStep;
+    long changed, canAct, nextStep, reactionSequence;
     string notice = "";
     // A reserved viewer has never been dealt in. They cannot keep an otherwise
     // empty room alive or inherit its host permissions.
@@ -96,8 +96,13 @@ internal sealed partial class Room
         return null;
     }
 
-    void Enqueue(Peer peer, string nick, long now) =>
+    // A connection owns at most one live application in this room. Retrying must
+    // preserve its original id, order and deadline, including across entry paths.
+    void Enqueue(Peer peer, string nick, long now)
+    {
+        if (waitingForHost.Any(r => r.Peer == peer)) return;
         waitingForHost.Add(new Admission(Guid.NewGuid().ToString("N"), nick, peer, now + RoomProtocol.RequestMs));
+    }
 
     bool Applying(Player p) => p.Watching && p.Link != null && waitingForHost.Any(r => r.Peer == p.Link);
 
@@ -164,15 +169,16 @@ internal sealed partial class Room
     string Decide(Player p, RoomCommand cmd, long now)
     {
         if (p != host) return "只有房主可以处理申请";
-        var r = waitingForHost.FirstOrDefault();
-        if (r == null || r.Id != cmd.Id) return "该申请已失效";
+        var r = waitingForHost.Find(entry => entry.Id == cmd.Id);
+        if (r == null) return "该申请已失效";
         CompleteAdmission(r, cmd.Op == "approve", now);
-        return null;
+        return now >= r.Until ? "该申请已超时" : null;
     }
 
     void CompleteAdmission(Admission r, bool approve, long now)
     {
-        waitingForHost.RemoveAt(0);
+        // The host can choose any row. Tick and table teardown still drain in order.
+        if (!waitingForHost.Remove(r)) return;
         r.Peer.PendingRoom = null;
         var guest = r.Peer.Player;
         if (approve && r.Until > now && people.Count < capacity)
@@ -263,6 +269,9 @@ internal sealed partial class Room
     {
         switch (cmd.Op)
         {
+            case "join" when cmd.Code == Code && Applying(p):
+                // A duplicate invitation is already on the public channel.
+                return null;
             case "apply":
                 var problem = Apply(p, cmd, now);
                 if (problem != null) p.Link?.Send(new RoomMessage { Type = "apply-error", Message = problem });
@@ -345,7 +354,7 @@ internal sealed partial class Room
         RememberRequest(sender, cmd.Id);
         var packet = new RoomMessage {
             Type = "reaction", Code = Code, Hand = number, SenderVisit = sender.Visit,
-            TargetVisit = recipient.Visit, Reaction = cmd.Reaction
+            TargetVisit = recipient.Visit, Reaction = cmd.Reaction, ReactionId = ++reactionSequence
         };
         foreach (var member in Everyone)
             if (member.Public || order.Contains(member)) member.Link?.Send(packet);
@@ -529,6 +538,7 @@ internal sealed partial class Room
             bool applying = Applying(p);
             var state = new RoomMessage {
                 Type = "state", Code = Code, Capacity = capacity, Private = pin.Length > 0,
+                SupportedReactions = RoomProtocol.ReactionCount,
                 You = p.Public ? 0 : p.Id, YouVisit = p.Visit, Host = host?.Id ?? 0, Members = members,
                 Observers = viewers, Watching = p.Public, Playing = hand != null, Message = notice,
                 Applying = applying, Reserved = p.Reserved, CanScore = CanScore(p),
@@ -542,9 +552,12 @@ internal sealed partial class Room
             };
             if (hand != null && p == host && waitingForHost.Count > 0)
             {
-                state.RequestId = waitingForHost[0].Id;
-                state.Applicant = waitingForHost[0].Nick;
-                state.PendingCount = waitingForHost.Count;
+                // Only the host sees this projection. Older clients read the legacy
+                // head fields, never a connection, token or another player's state.
+                state.Applications = waitingForHost.Select(r => new JoinRequest { Id = r.Id, Nick = r.Nick }).ToArray();
+                state.RequestId = state.Applications[0].Id;
+                state.Applicant = state.Applications[0].Nick;
+                state.PendingCount = state.Applications.Length;
             }
             if (playing)
             {

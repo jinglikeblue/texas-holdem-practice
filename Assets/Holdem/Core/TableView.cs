@@ -3,6 +3,8 @@ using System;
 namespace Holdem
 {
     public enum Street { Preflop, Flop, Turn, River }
+    public enum RaisePreset { None, Minimum, TwoBlinds, ThreeBlinds, ThirdPot, HalfPot, Pot, DoublePot, AllIn }
+    public enum PresetState { Unavailable, TooSmall, TooLarge, Ready }
     public enum Move { None, SmallBlind, BigBlind, Fold, Check, Call, Bet, Raise }
 
     [Serializable]
@@ -138,16 +140,41 @@ namespace Holdem
         public string RaiseVerb => Price == 0 ? "下注" : "加注";
         public int ClampTo(int requested) => Math.Max(MinTo, Math.Min(MaxTo, requested));
 
-        // A multiple is a round total, not an additional payment. Never turn an oversized
-        // preset into a silent all-in or a different multiplier.
-        public bool TryRaiseMultiple(int multiple, out int total)
+        // A limped pot stays in big blinds even if many players called. Every
+        // postflop decision (including the first bet) uses the price after calling.
+        public bool BlindPresets => Street == Street.Preflop && Price <= Hand.BigBlind;
+
+        public PresetState RaisePresetTotal(RaisePreset preset, out int total)
         {
             total = 0;
-            if (Settled || Actor < 0 || !CanRaise || (multiple != 2 && multiple != 3)) return false;
-            long desired = (long)(Price == 0 ? Hand.BigBlind : Price) * multiple;
-            if (desired < MinTo || desired > MaxTo) return false;
-            total = (int)desired;
-            return true;
+            if (Settled || Spectating || Actor < 0 || !CanRaise || MinTo >= MaxTo)
+                return PresetState.Unavailable;
+
+            long amount;
+            if (BlindPresets)
+            {
+                if (preset != RaisePreset.TwoBlinds && preset != RaisePreset.ThreeBlinds)
+                    return PresetState.Unavailable;
+                amount = (preset == RaisePreset.TwoBlinds ? 2 : 3) * Hand.BigBlind;
+            }
+            else
+            {
+                // Pot already includes all visible wagers. Round only the increment,
+                // once, to the nearest chip. Integer division rounds a half up.
+                long called = (long)Pot + CallCost;
+                switch (preset)
+                {
+                    case RaisePreset.ThirdPot: amount = Price + (called + 1) / 3; break;
+                    case RaisePreset.HalfPot: amount = Price + (called + 1) / 2; break;
+                    case RaisePreset.Pot: amount = Price + called; break;
+                    case RaisePreset.DoublePot: amount = Price + 2 * called; break;
+                    default: return PresetState.Unavailable;
+                }
+            }
+            if (amount < MinTo) return PresetState.TooSmall;
+            if (amount > MaxTo) return PresetState.TooLarge;
+            total = (int)amount;
+            return PresetState.Ready;
         }
 
         // Only a closing, full river call against one remaining opponent has a fixed final pot.

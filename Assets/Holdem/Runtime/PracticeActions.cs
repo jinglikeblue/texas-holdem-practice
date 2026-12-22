@@ -123,6 +123,7 @@ namespace Holdem
                     if (view.MinTo == view.MaxTo) Submit(Decision.Aggressive(view, view.MaxTo));
                     else
                     {
+                        selectedPreset = RaisePreset.Minimum;
                         target = view.MinTo;
                         showRaise = true;
                         dirty = true;
@@ -132,102 +133,123 @@ namespace Holdem
         }
 
         // Amount edits are local until the final confirmation. Frame/turn is unchanged during editing.
+        // Labels are paired with an enum, so button, hotkey and displayed total
+        // always refer to the same operation. Endpoints are independent controls.
+        static readonly RaisePreset[] BlindKeys = { RaisePreset.TwoBlinds, RaisePreset.ThreeBlinds };
+        static readonly RaisePreset[] PotKeys = {
+            RaisePreset.ThirdPot, RaisePreset.HalfPot, RaisePreset.Pot, RaisePreset.DoublePot
+        };
+        static readonly string[] PresetNames = { "", "最小", "2× 大盲", "3× 大盲", "1/3 底池", "1/2 底池", "底池", "2× 底池", "全下" };
+        static readonly string[] PresetIds = { "", "preset-0", "raise-2x", "raise-3x", "raise-third", "preset-1", "raise-pot", "raise-double-pot", "preset-2" };
+        static readonly string[] PresetKeys = { "", "", "2", "3", "Q", "W", "E", "R", "" };
+
         void RaiseBar(VisualElement bar, TableView view, float w, float h)
         {
             bool wide = !portrait && !compact;
-            float edge = compact ? 10 : portrait ? 14 : 40;
-            float inner = w - edge * 2;
+            float edge = compact ? 10 : portrait ? 14 : 40, inner = w - 2 * edge;
             float fs = compact ? 16 : portrait ? 17 : 20;
-            string verb = view.RaiseVerb + (view.Price == 0 ? "金额" : "到");
-
-            // Horizontal on desktop, stacked in the same fixed area on phones.
-            float step = wide ? 54 : 48;
-            float btnH = wide ? 54 : 46;
-            float editY = compact ? 40 : portrait ? 6 : 57;
-            float numberW = wide ? 270 : inner;
-            float labelW = portrait ? 72 : 0;
-            Left(bar, verb, edge, compact ? 2 : portrait ? editY : 7,
-                portrait ? labelW - 3 : numberW, portrait ? btnH : 36, portrait ? 15 : fs, White, true);
-            if (wide) Right(bar, "数字键 2 / 3", edge + 100, 7, numberW - 100, 36, 15, Muted);
-            var number = Tap(bar, "input", target.ToString(), edge + labelW + step + 5, editY,
-                numberW - labelW - 2 * step - 10, btnH, fs + 5, () => Open(Window.Keypad));
-            number.tooltip = "输入总额 · 可直接键入数字，回车使用金额";
-
+            float editY = wide ? 58 : portrait ? 6 : 41;
+            float step = wide ? 53 : 46;
+            float numberW = wide ? 270 : inner, labelW = portrait ? 72 : 0;
             float buttonsW = wide ? 328 : inner;
-            float quickX = wide ? edge + numberW + 45 : edge;
-            float quickW = wide ? inner - numberW - buttonsW - 90 : inner;
-            float sliderY = portrait ? 52 : compact ? 89 : 5;
-            float inset = compact ? 0 : 47;
-            var slider = At(bar, new SliderInt(view.MinTo, view.MaxTo) { name = "amount" },
-                quickX + inset, sliderY, quickW - inset * 2, 44);
-            slider.SetValueWithoutNotify(target);
-            float limitsY = compact ? 120 : sliderY;
-            float limitsH = compact ? 27 : 42;
-            Left(bar, view.MinTo.ToString(), quickX, limitsY, 53, limitsH, wide ? 16 : 13, Muted);
-            Right(bar, view.MaxTo.ToString(), quickX + quickW - 53, limitsY, 53, limitsH, wide ? 16 : 13, Muted);
-
+            float quickX = wide ? edge + numberW + 36 : edge;
+            float quickW = wide ? inner - numberW - buttonsW - 72 : inner;
             float finalH = compact ? 51 : portrait ? 46 : 61;
-            float finalY = h - finalH - (compact ? 11 : portrait ? 6 : 19);
+            float finalY = h - finalH - (compact ? 10 : portrait ? 6 : 19);
             float finalX = w - edge - buttonsW;
             float cancelW = buttonsW * (compact ? .33f : .29f);
-            var cost = portrait ? null : Text(bar, "", compact ? edge + 68 : finalX, compact ? 3 : 7,
-                compact ? inner - 68 : buttonsW, 34, compact ? 14 : fs - 1, Gold,
-                compact ? TextAnchor.MiddleRight : TextAnchor.MiddleCenter);
+            float costX = compact ? edge + 68 : finalX;
+            string verb = view.Price == 0 ? "下注金额" : "加注到";
+            Left(bar, verb, edge, portrait ? editY : 4, portrait ? labelW - 3 : compact ? 69 : 110,
+                portrait ? step : 35, portrait ? 15 : fs, White, true);
+            if (wide) Right(bar, "本轮已投 " + view.Seats[0].Round, edge + 108, 6, numberW - 108, 35, 16, Muted);
+            var cost = portrait ? null : Text(bar, "", costX, compact ? 4 : 6, compact ? inner - 68 : buttonsW,
+                35, compact ? 15 : fs - 1, Gold, compact ? TextAnchor.MiddleRight : TextAnchor.MiddleCenter, true);
+            var number = Tap(bar, "input", "", edge + labelW + step + 5, editY,
+                numberW - labelW - 2 * step - 10, step, fs + 4, () => Open(Window.Keypad));
+            number.tooltip = "输入本轮总额，回车应用金额";
             Tap(bar, "cancel-raise", "取消", finalX, finalY, cancelW, finalH, fs,
                 () => { showRaise = false; dirty = true; });
-            var confirm = Tap(bar, "confirm-raise", "", finalX + cancelW + 8, finalY, buttonsW - cancelW - 8, finalH, fs,
-                () => Submit(Decision.Aggressive(view, target)), "primary");
-            bool canDouble = view.TryRaiseMultiple(2, out int twice);
-            bool canTriple = view.TryRaiseMultiple(3, out int thrice);
-            Button doubleButton = null, tripleButton = null;
-            System.Action<int> change = amount =>
+            var confirm = Tap(bar, "confirm-raise", "", finalX + cancelW + 8, finalY, buttonsW - cancelW - 8, finalH,
+                fs, () => {
+                    if (ShowRaise && View == view && modal == Window.None)
+                        Submit(Decision.Aggressive(view, target));
+                }, "primary");
+
+            float railY = compact ? 94 : portrait ? 54 : 7;
+            float capW = compact ? 48 : portrait ? 86 : 96;
+            float railInset = capW + (wide ? 10 : 4);
+            var slider = At(bar, new SliderInt(view.MinTo, view.MaxTo) { name = "amount" },
+                quickX + railInset, railY, quickW - railInset * 2, 44);
+            var track = slider.Q(className:"unity-base-slider__tracker");
+            var progress = track == null ? null : Box(track, 0, 0, 0, 6, Gold, 3);
+            var presets = view.BlindPresets ? BlindKeys : PotKeys;
+            var buttons = new Button[PresetNames.Length];
+
+            void Change(int desired, RaisePreset source)
             {
-                target = view.ClampTo(amount);
+                if (View != view) return;
+                selectedPreset = source;
+                target = view.ClampTo(desired);
                 number.text = target.ToString();
                 slider.SetValueWithoutNotify(target);
+                if (progress != null) progress.style.width = Length.Percent(100f * (target - view.MinTo) /
+                    Mathf.Max(1, view.MaxTo - view.MinTo));
                 string verbText = target == view.MaxTo ? "全下" : "确认" + view.RaiseVerb;
                 string payment = "支付 " + view.PayTo(target);
                 if (cost != null) cost.text = compact ? payment : "本次" + payment;
-                // Keep the payment visible even for a four-digit all-in.
-                if (portrait) confirm.style.fontSize = w < 335 ? 14 : 16;
                 confirm.text = portrait ? verbText + " · " + payment : verbText;
-                doubleButton?.EnableInClassList("selected", canDouble && target == twice);
-                tripleButton?.EnableInClassList("selected", canTriple && target == thrice);
-            };
-            slider.RegisterValueChangedCallback(e => change(e.newValue));
-            Tap(bar, "less", "−", edge + labelW, editY, step, btnH, fs + 7, () => change(target - 1));
-            Tap(bar, "more", "+", edge + numberW - step, editY, step, btnH, fs + 6, () => change(target + 1));
+                if (portrait) confirm.style.fontSize = confirm.text.Length > 13 ? 14 : 16;
+                for (int i = 1; i < buttons.Length; ++i)
+                    buttons[i]?.EnableInClassList("raise-selected", i == (int)source);
+            }
 
-            // Keep all five presets in the fixed toolbar. Landscape phones have two rows.
-            float quickY = portrait ? 98 : compact ? 150 : editY;
-            float presetWidth = compact ? (quickW - 12) / 3 : (quickW - 24) / 5;
-            float multiW = compact ? (quickW - 6) / 2 : presetWidth;
-            float multiX = compact ? quickX : quickX + presetWidth + 6;
-            doubleButton = AmountPreset(bar, "raise-2x", "2×", twice, multiX, quickY, multiW, btnH, change);
-            tripleButton = AmountPreset(bar, "raise-3x", "3×", thrice, multiX + multiW + 6, quickY, multiW, btnH, change);
-            doubleButton.SetEnabled(canDouble);
-            tripleButton.SetEnabled(canTriple);
-            if (compact) quickY += btnH + 6;
+            slider.RegisterValueChangedCallback(e => Change(e.newValue, RaisePreset.None));
+            Tap(bar, "less", "−", edge + labelW, editY, step, step, fs + 7, () => Change(target - 1, RaisePreset.None));
+            Tap(bar, "more", "+", edge + numberW - step, editY, step, step, fs + 6, () => Change(target + 1, RaisePreset.None));
+            foreach (var key in new[] { RaisePreset.Minimum, RaisePreset.AllIn })
+            {
+                bool min = key == RaisePreset.Minimum;
+                int i = (int)key, amount = min ? view.MinTo : view.MaxTo;
+                float x = min ? quickX : quickX + quickW - capW;
+                string label = PresetNames[i] + (compact ? "\n" : " ") + amount;
+                var cap = Tap(bar, PresetIds[i], label, x, railY, capW, 44, compact ? 13 : portrait ? 14 : 15,
+                    () => Change(amount, key), min ? "raise-min" : "raise-max");
+                buttons[i] = cap;
+            }
 
-            // A half-pot bet outside the legal interval snaps to the nearest legal endpoint.
-            int half = ((view.Pot + view.CallCost + 5) / 10) * 5;
-            int potRaise = view.Price + half;
-            AmountPreset(bar, "preset-0", "最小", view.MinTo, quickX, quickY, presetWidth, btnH, change);
-            AmountPreset(bar, "preset-1", "半池",
-                view.ClampTo(potRaise), quickX + quickW - presetWidth * 2 - 6,
-                quickY, presetWidth, btnH, change);
-            AmountPreset(bar, "preset-2", "全下", view.MaxTo, quickX + quickW - presetWidth, quickY, presetWidth, btnH, change);
-            change(target);
-        }
-
-        Button AmountPreset(VisualElement bar, string name, string caption, int amount, float x, float y,
-            float w, float h, System.Action<int> choose)
-        {
-            bool small = portrait || compact;
-            var button = Tap(bar, name, caption, x, y, w, h, small ? 15 : 17, () => choose(amount));
-            button.style.paddingBottom = small ? 16 : 19;
-            Text(button, amount > 0 ? amount.ToString() : "—", 0, h * .5f, w - 2, h * .42f, small ? 12 : 14, Muted);
-            return button;
+            // On a short landscape display the same lane can fit two rows of
+            // percentages. The two preflop buttons share the row above Confirm.
+            int cols = compact ? 2 : presets.Length;
+            float gap = portrait ? 5 : 7;
+            float quickY = wide ? editY : portrait ? 100 : 145;
+            float quickH = wide ? step : portrait ? 46 : Mathf.Min(53, (finalY - quickY - 14) / 2);
+            float presetW = (quickW - gap * (cols - 1)) / cols;
+            if (compact && presets.Length == 2) quickY += (quickH + gap) * .5f;
+            for (int k = 0; k < presets.Length; k++)
+            {
+                RaisePreset key = presets[k];
+                int i = (int)key;
+                var state = view.RaisePresetTotal(key, out int amount);
+                bool valid = state == PresetState.Ready;
+                string value = valid ? amount + (amount == view.MaxTo ? " 全下" : "") :
+                    state == PresetState.TooSmall ? "低于最小" : "超上限";
+                float x = quickX + k % cols * (presetW + gap), y = quickY + k / cols * (quickH + gap);
+                var button = Tap(bar, PresetIds[i], PresetNames[i], x, y, presetW, quickH,
+                    wide ? 17 : 14, () => { if (valid) Change(amount, key); }, "raise-choice");
+                buttons[i] = button;
+                button.style.paddingBottom = wide ? 22 : 18;
+                if (wide)
+                {
+                    button.style.paddingLeft = 10;
+                    Left(button, PresetKeys[i], 6, 1, 16, 18, 11, Muted).style.color = StyleKeyword.Null;
+                }
+                var caption = Text(button, value, 0, quickH * .48f, presetW - 2, quickH * .45f, wide ? 16 : 13, Gold);
+                if (!valid || amount != view.MaxTo) caption.style.color = StyleKeyword.Null;
+                button.tooltip = PresetNames[i] + " · " + value + (valid ? " · 支付 " + view.PayTo(amount) : "");
+                button.SetEnabled(valid);
+            }
+            Change(target, selectedPreset);
         }
 
         // Watching is a public view. There is no implicit local seat, balance or bet action.

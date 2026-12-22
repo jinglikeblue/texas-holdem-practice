@@ -25,6 +25,9 @@ namespace Holdem
         public static float PulseSeconds(int elapsedMs) =>
             2f - Math.Min(40000, Math.Max(0, elapsedMs)) / 40000f;
 
+        // The active badge shows the ordinal second. Records and deadlines use elapsed time.
+        public static int DisplaySecond(int milliseconds) => Math.Max(0, milliseconds) / 1000 + 1;
+
         public static string Format(int milliseconds)
         {
             // Keep accurate samples in old and new records. Only whole seconds reach the UI.

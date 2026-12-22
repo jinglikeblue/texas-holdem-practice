@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 #if UNITY_WEBGL && !UNITY_EDITOR
 using System.Runtime.InteropServices;
@@ -15,7 +16,7 @@ namespace Holdem
         HandRecord remoteHand;
         bool creating, connecting, retrying, movePending, remoteSwept, awaitingApproval;
         bool applyingSeat;
-        string handlingRequest;
+        readonly HashSet<string> handlingRequests = new HashSet<string>();
         string serverAddress = RoomProtocol.LocalAddress, roomCode = "";
         // A locally generated creation PIN must never be used for another room's join attempt.
         string createPin = "", joinPin = "", memberPin = "";
@@ -50,6 +51,9 @@ namespace Holdem
             (room.RunForMs < 0 ? ElapsedSinceRoom : Math.Min(ElapsedSinceRoom, room.RunForMs));
         bool InRoomBrowser => OnlinePage && room == null && !connecting && !retrying && !awaitingApproval;
         bool ShowingRoomForm => InRoomBrowser && (modal == Window.None || modal == Window.RoomPin);
+        // Older servers expose only the head of the queue. Keep the original
+        // inline workflow until a complete host-only list is available.
+        bool MultipleApplications => AmHost && room.Applications != null && room.Applications.Length > 1;
         bool JoinRequestVisible => AmHost && !retrying && !WaitingForSeat &&
             !string.IsNullOrEmpty(room.RequestId) && modal == Window.None;
         bool CanSendMove => wire != null && !wire.Closed && !retrying && !movePending && !connecting;
@@ -237,13 +241,23 @@ namespace Holdem
             return JsonUtility.ToJson(command);
         }
 
+        // The browser bridge handles visibility even while Unity frames are suspended.
+        void ResetLatencyOnVisibility(bool visible)
+        {
+#if !UNITY_WEBGL || UNITY_EDITOR
+            wire?.InvalidatePing();
+            if (visible) nextPing = 0;
+#endif
+        }
+
         void OpenWire(RoomCommand command)
         {
             wire?.Close(false);
             wire = new RoomSocket(endpoint, Pack(command));
             lastReceived = Now;
 #if !UNITY_WEBGL || UNITY_EDITOR
-            nextPing = Now + 7;
+            // Start only after the first room state or admission response.
+            nextPing = 0;
 #endif
         }
 
@@ -292,6 +306,7 @@ namespace Holdem
             if (!retrying)
             {
                 retrying = true;
+                handlingRequests.Clear();
                 if (Returning) awaySent = false;
                 else ClearAwayRequest();
                 deadline = Now + RoomProtocol.ReconnectMs / 1000d;
@@ -336,6 +351,13 @@ namespace Holdem
                         FailEntry("版本不一致，请同时更新客户端和房间服务");
                         return;
                     }
+#if !UNITY_WEBGL || UNITY_EDITOR
+                    if (packet.Type == "pong")
+                    {
+                        wire.ReceivePong(packet.RequestId);
+                        continue;
+                    }
+#endif
                     if (packet.Type == "pending")
                     {
                         connecting = false;
@@ -383,6 +405,11 @@ namespace Holdem
                         if (connecting || retrying || awaitingApproval) { FailEntry(packet.Message); return; }
                         if (!string.IsNullOrEmpty(packet.RequestId))
                         {
+                            if (handlingRequests.Remove(packet.RequestId))
+                            {
+                                Notify(packet.Message);
+                                continue;
+                            }
                             if (pendingAway?.Id == packet.RequestId)
                             {
                                 ClearAwayRequest();
@@ -392,7 +419,7 @@ namespace Holdem
                             continue;
                         }
                         if (modal == Window.Scores && fetchingScores) ScoreRequestFailed();
-                        handlingRequest = null;
+                        handlingRequests.Clear();
                         if (awayRequest) ClearAwayRequest();
                         movePending = false;
                         Notify(packet.Message);
@@ -423,10 +450,11 @@ namespace Holdem
                 return;
             }
 #if !UNITY_WEBGL || UNITY_EDITOR
-            if (!retrying && !connecting && Now >= nextPing)
+            if (!retrying && !connecting && (room != null || awaitingApproval) && Now >= nextPing)
             {
                 nextPing = Now + 7;
-                SendRoom(new RoomCommand { Op = "ping" });
+                string id = Guid.NewGuid().ToString("N");
+                wire.SendProbe(Pack(new RoomCommand { Op = "ping", Id = id }), id);
             }
 #endif
         }
@@ -461,7 +489,8 @@ namespace Holdem
             connecting = retrying = awaitingApproval = false;
             SyncAwayRequest(self);
             if (modal == Window.Scores) RefreshScores();
-            if (handlingRequest != message.RequestId) handlingRequest = null;
+            handlingRequests.RemoveWhere(id => !HasApplication(id));
+            if (modal == Window.Applications && (!MultipleApplications || WaitingForSeat)) modal = Window.None;
             dirty = true;
             if (!message.HasHand)
             {
@@ -505,7 +534,7 @@ namespace Holdem
             if (newHand) previous = null;
             movePending = remoteSwept = showRaise = false;
             if (modal != Window.RoomLeave && modal != Window.HandRanks && modal != Window.Scores && modal != Window.Leaders &&
-                modal != Window.Members && modal != Window.KickMember && modal != Window.ForceAway &&
+                modal != Window.Members && modal != Window.Applications && modal != Window.KickMember && modal != Window.ForceAway &&
                 modal != Window.Settings && !(modal == Window.Actions && !newHand)) modal = Window.None;
             liveMotion = null;
             liveSweep = null;
@@ -597,7 +626,8 @@ namespace Holdem
             room = null;
             resumeToken = inviteUrl = null;
             connecting = retrying = awaitingApproval = applyingSeat = false;
-            handlingRequest = null;
+            lastReactionId = 0;
+            handlingRequests.Clear();
             memberPin = joinPin = "";
             modal = Window.None;
             ResetRemoteHand();

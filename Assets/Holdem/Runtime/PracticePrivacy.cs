@@ -28,6 +28,7 @@ namespace Holdem
 
         void OnApplicationPause(bool paused)
         {
+            ResetLatencyOnVisibility(!paused);
             if (paused) InterruptPeek();
         }
 

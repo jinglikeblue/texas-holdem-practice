@@ -80,7 +80,7 @@ namespace Holdem
         {
             if (elapsedLabel == null || turnBadge == null) return;
             int ms = OnlineTable ? CurrentTurnMs : clock.Milliseconds;
-            int seconds = ms / 1000;
+            int seconds = DecisionClock.DisplaySecond(ms);
             if (lastClockValue == seconds) return;
             lastClockValue = seconds;
             // Keep the badge centred as the digit count changes.
@@ -92,7 +92,7 @@ namespace Holdem
             turnBadge.style.left = x;
             turnBadge.style.width = w;
             elapsedLabel.style.width = w - h * .85f;
-            elapsedLabel.text = DecisionClock.Format(ms);
+            elapsedLabel.text = seconds + " 秒";
         }
 
         Vector2 SafeWager(int index, Vector2 origin, float width, float height)

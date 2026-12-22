@@ -28,7 +28,10 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             {
                 // Leave enough time between the local readiness probe and its create command.
                 if (embedded && peer.Address == "127.0.0.1") idleUntil = now + IdleMs;
-                peer.Send(new RoomMessage { Type = "pong" });
+                // Echo only the bounded correlation id to this connection. Legacy
+                // readiness checks and heartbeats can still omit it entirely.
+                string probe = cmd.Id is { Length: > 0 and <= 64 } ? cmd.Id : null;
+                peer.Send(new RoomMessage { Type = "pong", RequestId = probe });
                 return;
             }
             if (cmd.Op == "leave")
@@ -37,7 +40,14 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
                 peer.Send(new RoomMessage { Type = "left" });
                 return;
             }
-            if (peer.PendingRoom != null) { peer.Error("已有申请，请等待房主处理"); return; }
+            if (peer.PendingRoom != null)
+            {
+                // A retransmitted join must not eject a PIN applicant from the waiting screen.
+                if (cmd.Op == "join" && cmd.Code == peer.PendingRoom.Code)
+                    peer.Send(new RoomMessage { Type = "pending", Code = cmd.Code });
+                else peer.Error("已有申请，请等待房主处理");
+                return;
+            }
             // WebGL has one game socket. Keep public lookups independent of the
             // player's room commands, revision and turn state.
             if (cmd.Op == "leaders")
@@ -51,7 +61,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             {
                 string error = peer.Room.Execute(peer.Player, cmd, now);
                 // Reject only the matching pending request on a client that has several actions in flight.
-                if (error != null && cmd.Op == "away" && cmd.Id?.Length <= 64)
+                if (error != null && cmd.Op is ("away" or "approve" or "reject") && cmd.Id?.Length <= 64)
                     peer.Send(new RoomMessage { Type = "error", RequestId = cmd.Id, Message = error });
                 else if (error != null) peer.Error(error);
                 return;

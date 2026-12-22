@@ -37,6 +37,22 @@ static class TableLayoutChecks
         Check(!pocket.Overlaps(head) && Fits(head, w, h) && Fits(pocket, w, h), "own cards");
         var pool = t.PoolBounds;
         Check(!pool.Overlaps(board) && !pool.Overlaps(stake) && !pool.Overlaps(pocket) && Fits(pool, w, h), "pot touches cards");
+        foreach (var amount in new[] { "15", "155", "1,250", "12,345", "123,456" })
+        {
+            var badge = new TableLayout.PotBadge(t, p, amount);
+            var rect = badge.Bounds;
+            Check(Math.Abs(rect.center.x - board.center.x) < .01f && Fits(rect,w,h) &&
+                rect.yMax <= board.yMin - 2.99f, "pot centre and gap " + amount);
+            Check(rect.width - badge.Split >= (amount.Length - .5f) * badge.Size * .56f, "pot digits");
+            for (int k = 1; k < t.Points.Length; k++)
+            {
+                var pos = t.Points[k];
+                var back = Box(pos + new Vector2(.5f * t.Diameter, .24f * t.Diameter), .406f * t.Diameter, .318f * t.Diameter);
+                var timer = Box(pos - new Vector2(0, .45f * t.Diameter + t.ClockHeight / 2), t.ClockHeight * 2.92f, t.ClockHeight);
+                Check(!rect.Overlaps(Box(pos,t.Diameter,t.Diameter)) && !rect.Overlaps(back) && !rect.Overlaps(timer),
+                    "pot/seat " + k + " " + amount);
+            }
+        }
         if (pools > 0) CheckPiles(t, pools, small, scale);
         for (int i = 0; i < pools; i++)
         {

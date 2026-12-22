@@ -12,7 +12,7 @@ namespace Holdem
     {
         enum Window { None, Pause, Leave, Actions, Ranks, History, Erase, ReviewDetails, Audio, AllIn, Keypad, Credits,
             Invite, RoomLeave, RoomPin, HandRanks, Tutorial, WebShare, Scores, ReleaseNotes,
-            Members, KickMember, ForceAway, Settings, Nickname, Leaders, Trips, LocalServices, LocalConfirm }
+            Members, Applications, KickMember, ForceAway, Settings, Nickname, Leaders, Trips, LocalServices, LocalConfirm }
 
         UIDocument document;
         PanelSettings runtimePanel;
@@ -45,6 +45,7 @@ namespace Holdem
             (OnlineTable || modal == Window.None || modal == Window.Keypad || modal == Window.AllIn ||
              modal == Window.Settings || modal == Window.Actions || modal == Window.HandRanks);
         int target;
+        RaisePreset selectedPreset;
         Decision pending;
         string digits;
         int historyPage;
@@ -71,6 +72,7 @@ namespace Holdem
 
         void OnApplicationFocus(bool focused)
         {
+            ResetLatencyOnVisibility(focused);
             if (focused) nextNameCheck = 0;
             if (!focused) { InterruptPeek(); ClearReactions(); }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
@@ -197,17 +199,24 @@ namespace Holdem
             if (modal == Window.Keypad) ReadAmountKeyboard();
             else if ((!DealLocked || OnlineTable) && Input.GetKeyDown(KeyCode.Escape)) BackAction();
             else if (Application.isFocused && modal == Window.None && CanActNow &&
+                string.IsNullOrEmpty(Input.compositionString) &&
+                !Input.GetKey(KeyCode.LeftShift) && !Input.GetKey(KeyCode.RightShift) &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
                 !Input.GetKey(KeyCode.LeftCommand) && !Input.GetKey(KeyCode.RightCommand))
             {
-                if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SelectRaiseMultiple(2);
-                else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SelectRaiseMultiple(3);
+                if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SelectPreset(RaisePreset.TwoBlinds);
+                else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SelectPreset(RaisePreset.ThreeBlinds);
+                else if (Input.GetKeyDown(KeyCode.Q)) SelectPreset(RaisePreset.ThirdPot);
+                else if (Input.GetKeyDown(KeyCode.W)) SelectPreset(RaisePreset.HalfPot);
+                else if (Input.GetKeyDown(KeyCode.E)) SelectPreset(RaisePreset.Pot);
+                else if (Input.GetKeyDown(KeyCode.R)) SelectPreset(RaisePreset.DoublePot);
             }
             if (noticeLife > 0 && (!JoinRequestVisible || toast != null) && (noticeLife -= Time.unscaledDeltaTime) <= 0)
             {
                 toast?.RemoveFromHierarchy();
                 toast = null;
+                if (roomNotice.width > 0) dirty = true;
             }
 
             clock.Sample(Time.realtimeSinceStartupAsDouble, Timing);
@@ -305,6 +314,7 @@ namespace Holdem
             }
             // Keep the paused value visible even when the overlay rebuilds the table underneath.
             RefreshActionBadge();
+            RefreshPing();
         }
 
         // Hidden browser tabs may deliver frames infrequently. Don't stretch the AI wait by 10x.
@@ -331,6 +341,8 @@ namespace Holdem
             if (View == null) { pocketRecord = null; peekFolded = false; }
             ResetEffectBindings();
             ReleaseSeatBindings();
+            ResetPingHeader();
+            toast = null;
             ReleasePocketBindings();
             Array.Clear(previewCurls, 0, previewCurls.Length);
             if (View == null && previewHand != null) ClearPreviews();
@@ -370,13 +382,11 @@ namespace Holdem
         void DrawToast()
         {
             float w = Mathf.Min(W - 20, Mathf.Max(245, notice.Length * 17 + 32));
-            if (OnlineTable && modal == Window.None)
+            if (roomNotice.width > 0 && modal == Window.None)
             {
-                // Keep every action button accessible even on a 390-unit portrait header.
-                float left = portrait ? 47 : compact ? 63 : 85;
-                float right = portrait ? 220 : compact ? 268 : 340;
-                float area = Mathf.Min(W - left - right, Mathf.Max(w, portrait ? 150 : 320));
-                toast = Text(canvas, notice, left, 2, area, Header - 4, portrait ? 12 : compact ? 14 : 16, Ink);
+                float area = Mathf.Min(roomNotice.width, Mathf.Max(w, portrait ? 150 : 320));
+                toast = Text(canvas, notice, roomNotice.x, roomNotice.y, area, roomNotice.height,
+                    portrait ? 12 : compact ? 14 : 16, Ink);
                 toast.style.whiteSpace = WhiteSpace.Normal;
             }
             else toast = Text(canvas, notice, (W - w) / 2, (Header - 42) / 2, w, 42, 16, Ink);
@@ -511,10 +521,11 @@ namespace Holdem
         }
 
         // Prefill only. The same decision remains active and its timer keeps running.
-        void SelectRaiseMultiple(int multiple)
+        void SelectPreset(RaisePreset preset)
         {
-            if (!CanActNow || modal != Window.None ||
-                View.MinTo == View.MaxTo || !View.TryRaiseMultiple(multiple, out int amount)) return;
+            if (!CanActNow || modal != Window.None || pickedVisit != 0 ||
+                View.RaisePresetTotal(preset, out int amount) != PresetState.Ready) return;
+            selectedPreset = preset;
             target = amount;
             showRaise = true;
             dirty = true;
@@ -522,7 +533,12 @@ namespace Holdem
 
         void Submit(Decision move, bool confirmed = false)
         {
-            if (!CanActNow) return;
+            if (!CanActNow || (confirmed && modal != Window.AllIn)) return;
+            if (move.Move == Move.Raise || move.Move == Move.Bet)
+            {
+                if (!View.CanRaise || View.ClampTo(move.Target) != move.Target ||
+                    (move.Move == Move.Bet) != (View.Price == 0)) return;
+            }
             bool allIn = move.Move == Move.Call ? View.AllInCall :
                          (move.Move == Move.Raise || move.Move == Move.Bet) && move.Target == View.MaxTo;
             if (!confirmed && allIn)

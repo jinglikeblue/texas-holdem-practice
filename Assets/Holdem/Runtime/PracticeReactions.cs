@@ -11,8 +11,15 @@ namespace Holdem
     public sealed partial class PracticeGame
     {
         const float ReactionHold = 2.8f, ReactionFade = .21f;
-        static readonly string[] ReactionLabels = { "催促", "鼓掌", "认可", "调侃" };
-        readonly Texture2D[] emotes = new Texture2D[4];
+        static readonly string[] ReactionLabels = { "催促", "鼓掌", "认可", "调侃", "中指", "倒拇指", "鲜花", "咖啡" };
+        static readonly float[] ReactionDurations = { .92f, .76f, .65f, .82f, .66f, .72f, .98f, 1f };
+        readonly Texture2D[] emotes = new Texture2D[RoomProtocol.ReactionCount];
+        Texture2D reactionAtlas;
+        bool atlasChecked;
+        long lastReactionId;
+        int pickerPage;
+        int AvailableReactions => room != null && room.SupportedReactions >= RoomProtocol.ReactionCount
+            ? RoomProtocol.ReactionCount : RoomProtocol.OriginalReactions;
         readonly List<FloatingReaction> reactions = new List<FloatingReaction>();
         int pickedVisit;
         VisualElement picker, reactionLayer, selectedRim;
@@ -24,6 +31,9 @@ namespace Holdem
             public double Since;
             public float Travel;
             public VisualElement Flying, Bubble, Destination;
+            public Image Pose;
+            public int Frame = -1;
+            public bool Still;
             public Rect Area;
             public void Remove()
             {
@@ -43,14 +53,50 @@ namespace Holdem
         int SeatOf(int visit) => !OnlineTable || room.Visits == null || visit <= 0 ? -1 :
             Array.IndexOf(room.Visits, visit);
 
-        VisualElement Emoji(VisualElement parent, TableReaction kind, float x, float y, float size)
+        // Only the receiving bubble reads atlas frames. A picker option, the
+        // travelling icon and reduced motion all use the independent still PNG.
+        Texture2D ReactionStill(int index)
         {
-            int index = (int)kind - 1;
             if (emotes[index] == null) emotes[index] = Resources.Load<Texture2D>("TableArt/Reaction" + (index + 1));
-            var icon = Box(parent, x, y, size, size, Clear);
-            icon.style.backgroundImage = new StyleBackground(emotes[index]);
-            icon.name = "emote-" + (index + 1);
-            return icon;
+            return emotes[index];
+        }
+
+        Image Emoji(VisualElement parent, TableReaction kind, float x, float y, float size)
+        {
+            var image = At(parent, new Image { image = ReactionStill((int)kind - 1), pickingMode = PickingMode.Ignore },
+                x, y, size, size);
+            image.name = "emote-" + (int)kind;
+            return image;
+        }
+
+        void UpdateReactionPose(FloatingReaction item, float seconds)
+        {
+            if (item.Pose == null) return;
+            int row = (int)item.Kind - 1;
+            if (item.Still)
+            {
+                if (item.Frame >= 0)
+                {
+                    item.Pose.image = ReactionStill(row);
+                    item.Pose.uv = new Rect(0, 0, 1, 1);
+                    item.Frame = -1;
+                }
+                return;
+            }
+            if (!atlasChecked)
+            {
+                reactionAtlas = Resources.Load<Texture2D>("TableArt/ReactionAtlas");
+                atlasChecked = true;
+            }
+            if (reactionAtlas == null) return;
+            const int columns = 16;
+            int frame = Mathf.Clamp((int)(seconds * columns / ReactionDurations[row]), 0, columns - 1);
+            if (frame == item.Frame) return;
+            item.Frame = frame;
+            item.Pose.image = reactionAtlas;
+            // The PNG starts in the upper left, texture UVs in the lower left.
+            item.Pose.uv = new Rect(frame / (float)columns, 1f - (row + 1f) / RoomProtocol.ReactionCount,
+                1f / columns, 1f / RoomProtocol.ReactionCount);
         }
 
         void CloseReactionPicker()
@@ -58,7 +104,8 @@ namespace Holdem
             picker?.RemoveFromHierarchy();
             selectedRim?.RemoveFromHierarchy();
             picker = selectedRim = null;
-            pickedVisit = 0;
+            pickerPage = pickedVisit = 0;
+            if (shiftedResults) LayoutResults();
         }
 
         void ClearReactions()
@@ -94,7 +141,8 @@ namespace Holdem
 
         void SubmitReaction(int visit, TableReaction kind)
         {
-            if (pickedVisit != visit || !CanReactTo(FindVisit(visit)) || SeatOf(visit) < 0)
+            if (pickedVisit != visit || !CanReactTo(FindVisit(visit)) || SeatOf(visit) < 0 ||
+                (int)kind < 1 || (int)kind > AvailableReactions)
             {
                 CloseReactionPicker();
                 return;
@@ -111,83 +159,141 @@ namespace Holdem
             var player = FindVisit(visit);
             if (seat < 0 || modal != Window.None || !CanReactTo(player)) { CloseReactionPicker(); return; }
 
+            // Replacing a page happens without a full table redraw. Detach the
+            // previous controls before adding new hit targets to this layer.
+            picker?.RemoveFromHierarchy();
+            selectedRim?.RemoveFromHierarchy();
+            if (shiftedResults) LayoutResults();
             Rect face = faceRegions[seat];
             selectedRim = Box(reactionLayer, face.x - 3, face.y - 3, face.width + 6, face.height + 6, Clear, face.width);
             Border(selectedRim, Hex(0xFFE2A0), 2);
-            Rect area = AnchoredPicker(seat, out int columns, out float cell);
+            Rect area = AnchoredPicker(seat, out int columns, out float cell, out bool paged);
+            if (winners != null && Array.Exists(spots.Results, r => area.Overlaps(r))) LayoutResults(area);
+            int count = paged ? RoomProtocol.OriginalReactions : AvailableReactions;
+            if (!paged) pickerPage = 0;
             picker = Box(reactionLayer, area.x, area.y, area.width, area.height, FlatUI.Paper, 10);
             picker.name = "reaction-picker";
             picker.pickingMode = PickingMode.Position;
             PointToFace(picker, face, area);
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < count; k++)
             {
-                TableReaction kind = (TableReaction)(k + 1);
-                float left = 3 + (k % columns) * (cell + 2);
-                float top = 3 + (k / columns) * (cell + 2);
-                var option = Tap(picker, "reaction-" + (k + 1), ReactionLabels[k], left, top,
+                int index = pickerPage * count + k;
+                TableReaction kind = (TableReaction)(index + 1);
+                float left = 4 + (k % columns) * (cell + 2);
+                float top = 4 + (k / columns) * (cell + 2);
+                var option = Tap(picker, "reaction-" + (index + 1), ReactionLabels[index], left, top,
                     cell, cell, 1, () => SubmitReaction(visit, kind), "reaction-choice");
-                // Keep a real button name for keyboard and assistive readers.
                 option.style.color = Clear;
-                option.tooltip = ReactionLabels[k];
-                float icon = cell * .76f;
+                option.tooltip = ReactionLabels[index];
+                float icon = cell * .82f;
                 Emoji(option, kind, (cell - icon - 2) / 2, (cell - icon - 2) / 2, icon);
             }
+            if (!paged) return;
+            bool vertical = columns == 1;
+            float x = vertical ? 4 : 4 + columns * (cell + 2);
+            float y = vertical ? 4 + count * (cell + 2) : 4;
+            float h = area.height - y - 4;
+            float pageWidth = area.width - x - 4;
+            var next = Tap(picker, "reaction-page", "", x, y, pageWidth, h, 1, () => {
+                if (pickedVisit != visit) return;
+                pickerPage = 1 - pickerPage;
+                BuildReactionPicker();
+            }, "reaction-choice");
+            next.tooltip = pickerPage == 0 ? "更多表情" : "上一页表情";
+            float side = Mathf.Min(cell * .6f, Mathf.Min(h, pageWidth) - 3);
+            var iconBox = Box(next, (pageWidth - side) * .5f - 1, (h - side) * .5f - 1, side, side, Clear);
+            Icon(iconBox, "back", 0, 0, side, Ink);
+            if (pickerPage == 0) iconBox.transform.rotation = Quaternion.Euler(0, 0, 180);
         }
 
-        // All candidates touch one of the four sides of the target, including
-        // on a full phone table. Prefer one row, then an inward-facing square.
-        Rect AnchoredPicker(int seat, out int columns, out float cell)
+        // Search along all four edges of the selected seat. An eight-item panel
+        // always has priority at full size. A congested corner can show four
+        // icons and an explicit page arrow, without moving down to the action bar.
+        Rect AnchoredPicker(int seat, out int columns, out float cell, out bool paged)
         {
-            Rect target = spots.Exposed[seat].width > 0 ? spots.Exposed[seat] : faceRegions[seat];
-            target.yMax = Mathf.Max(target.yMax, faceRegions[seat].yMax);
-            Vector2 c = target.center;
+            Rect face = faceRegions[seat], open = spots.Exposed[seat];
+            Rect anchor = open.width == 0 ? face : Rect.MinMaxRect(Mathf.Min(face.xMin, open.xMin),
+                Mathf.Min(face.yMin, open.yMin), Mathf.Max(face.xMax, open.xMax), Mathf.Max(face.yMax, open.yMax));
+            Vector2 c = anchor.center;
             Rect best = default;
             float bestCost = float.MaxValue;
             columns = 4;
             cell = 44;
-            for (int mode = 0; mode < 4; mode++)
+            paged = false;
+            int available = AvailableReactions;
+            float inward = c.x < tableWidth / 2 ? 1 : -1;
+            float vertical = c.y < tableHeight / 2 ? 1 : -1;
+            for (int shrink = 0; shrink <= 5; shrink++)
             {
-                int cols = mode % 2 == 0 ? 4 : 2;
-                float size = (portrait || compact ? 44 : 50) - (mode >= 2 ? 9 : 0);
-                float w = cols * (size + 2) + 4, h = 4 / cols * (size + 2) + 4;
-                float inward = c.x < tableWidth / 2 ? 1 : -1;
-                float vertical = c.y < tableHeight / 2 ? 1 : -1;
-                for (int side = 0; side < 4; side++)
+                float size = Mathf.Max(26, 44 - 4 * shrink);
+                for (int mode = 0; mode < (available > 4 ? 5 : 2); mode++)
                 {
-                    bool beside = side % 2 == 0;
-                    float sign = (side < 2 ? 1 : -1) * (beside ? inward : vertical);
-                    for (int step = -4; step <= 4; step++)
+                    bool split = mode >= 2;
+                    int count = split ? 4 : available;
+                    int cols = mode == 4 ? 1 : mode % 2 == 0 ? 4 : 2;
+                    float arrow = split ? Mathf.Max(24, size - 8) + 2 : 0;
+                    float w = cols * (size + 2) + 6 + (cols > 1 ? arrow : 0);
+                    float h = (count / cols) * (size + 2) + 6 + (cols == 1 ? arrow : 0);
+                    if (w > tableWidth - 6 || h > tableHeight - 6) continue;
+                    float penalty = shrink * 9 + (split ? 16 : 0) + mode;
+                    // The smallest layout is a last resort for a fully exposed
+                    // nine-player board. Keep the four choices together.
+                    if (shrink == 5 && !split && available > 4) continue;
+                    if (bestCost <= penalty) continue;
+                    for (int side = 0; side < 4; side++)
                     {
-                        float x = c.x - w / 2 + (beside ? sign * (target.width / 2 + w / 2 + 7) : step * (w + target.width * .60f) * .12f);
-                        float y = c.y - h / 2 + (beside ? step * (h + target.height * .60f) * .12f : sign * (target.height / 2 + h / 2 + 7));
-                        var rect = new Rect(Mathf.Clamp(x, 3, tableWidth - w - 3), Mathf.Clamp(y, 3, tableHeight - h - 3), w, h);
-                        if (rect.Overlaps(target)) continue;
-                        float cost = mode * 7 + Mathf.Abs(step) + side * 2;
-                        if (!SpaceIsFree(rect, true))
+                        bool beside = side % 2 == 0;
+                        float sign = (side < 2 ? 1 : -1) * (beside ? inward : vertical);
+                        // During settlement an award may sit directly against the
+                        // face. Also examine the first unoccupied strip behind it.
+                        for (int band = 0; band < (winners == null ? 2 : 4); band++)
                         {
-                            cost += 40;
-                            if (rect.Overlaps(actionBounds) || rect.Overlaps(spots.PotLabel)) cost += 70;
-                            if (rect.Overlaps(spots.PoolBounds)) cost += 180;
-                            if (CoversTool(rect)) cost += 300;
-                            foreach (var card in spots.Board) if (rect.Overlaps(card.Bounds)) cost += 530;
-                            for (int j = 0; j < spots.Count; j++)
+                            float gap = band == 0 ? 7 : band == 1 ? 3 : band == 2 ? 24 : 43;
+                            float baseCost = penalty + side * 1.5f + band * 4;
+                            if (baseCost >= bestCost) continue;
+                            int steps = shrink >= 4 ? 24 : 8;
+                            for (int step = -steps; step <= steps; step++)
                             {
-                                if (rect.Overlaps(faceRegions[j]) || rect.Overlaps(spots.Exposed[j]))
-                                    cost += rect.Contains(faceRegions[j].center) ? 1200 : 400;
-                                if (rect.Overlaps(spots.Results[j])) cost += 50;
-                                if (rect.Overlaps(spots.Holes[j * 2].Bounds) || rect.Overlaps(spots.Holes[j * 2 + 1].Bounds))
-                                    cost += j == 0 ? 300 : 10;
+                                float shift = step / (float)steps;
+                                float cost = baseCost + Mathf.Abs(shift) * 4.8f;
+                                if (cost >= bestCost) continue;
+                                float x = c.x - w / 2 + (beside ? sign * (anchor.width / 2 + w / 2 + gap) : shift * (w + anchor.width * .55f) * .5f);
+                                float y = c.y - h / 2 + (beside ? shift * (h + anchor.height * .55f) * .5f : sign * (anchor.height / 2 + h / 2 + gap));
+                                var rect = new Rect(Mathf.Clamp(x, 3, tableWidth - w - 3), Mathf.Clamp(y, 3, tableHeight - h - 3), w, h);
+                                if (rect.Overlaps(anchor)) continue;
+                                cost += ReactionObstruction(rect);
+                                if (cost >= bestCost) continue;
+                                best = rect;
+                                columns = cols;
+                                cell = size;
+                                paged = split;
+                                bestCost = cost;
                             }
                         }
-                        if (cost >= bestCost) continue;
-                        best = rect;
-                        columns = cols;
-                        cell = size;
-                        bestCost = cost;
                     }
                 }
             }
             return best;
+        }
+
+        float ReactionObstruction(Rect rect)
+        {
+            // The rendered rectangle can round outwards by a device pixel.
+            rect = new Rect(rect.x - 1.3f, rect.y - 1.3f, rect.width + 2.6f, rect.height + 2.6f);
+            if (SpaceIsFree(rect, true)) return 0;
+            float cost = 70;
+            if (CoversTool(rect) || rect.Overlaps(actionBounds) || rect.Overlaps(spots.PotLabel) ||
+                rect.Overlaps(spots.PoolBounds) || rect.Overlaps(spots.HandLabel)) cost += 1800;
+            foreach (var card in spots.Board) if (rect.Overlaps(card.Bounds)) cost += 2000;
+            for (int j = 0; j < spots.Count; j++)
+            {
+                if (rect.Overlaps(faceRegions[j])) cost += rect.Contains(faceRegions[j].center) ? 900 : 240;
+                if (rect.Overlaps(spots.Exposed[j])) cost += 2200;
+                if (rect.Overlaps(spots.Results[j])) cost += j == 0 && !View.Spectating ? 1400 : 45;
+                if (rect.Overlaps(spots.Holes[j * 2].Bounds) || rect.Overlaps(spots.Holes[j * 2 + 1].Bounds))
+                    cost += j == 0 && !View.Spectating ? 1600 : 12;
+            }
+            return cost;
         }
 
         static void PointToFace(VisualElement bubble, Rect face, Rect rect)
@@ -218,7 +324,7 @@ namespace Holdem
         bool CoversTool(Rect area)
         {
             bool small = portrait || compact;
-            return (room?.CanScore == true && area.yMin < (small ? 50 : 59) && area.xMin < (small ? 55 : 99)) ||
+            return (OnlineTable && area.yMin < (small ? 100 : 114) && area.xMin < (small ? 55 : 89)) ||
                 (area.yMin < (small ? 100 : 114) && area.xMax > tableWidth - (small ? 54 : 74));
         }
 
@@ -232,7 +338,9 @@ namespace Holdem
             if (area.xMin < 2 || area.yMin < 2 || area.xMax > tableWidth - 2 || area.yMax > tableHeight - 2 ||
                 CoversTool(area) ||
                 area.Overlaps(actionBounds) || area.Overlaps(spots.HandLabel) ||
-                area.Overlaps(spots.PotLabel) || area.Overlaps(spots.PoolBounds))
+                area.Overlaps(spots.PoolBounds) ||
+                (area.xMin < spots.PotLabel.xMax + 4 && area.xMax > spots.PotLabel.xMin - 4 &&
+                 area.yMin < spots.PotLabel.yMax + 4 && area.yMax > spots.PotLabel.yMin - 4))
                 return false;
             foreach (var card in spots.Board) if (area.Overlaps(card.Bounds)) return false;
             for (int j = 0; j < spots.Count; ++j)
@@ -293,6 +401,8 @@ namespace Holdem
             foreach (var item in reactions)
             {
                 item.Flying = item.Bubble = item.Destination = null;
+                item.Pose = null;
+                item.Frame = -1;
                 item.Area = default;
             }
         }
@@ -301,8 +411,10 @@ namespace Holdem
         {
             if (!LiveSocial || packet.Code != room.Code || packet.Hand != room.Hand ||
                 packet.SenderVisit == packet.TargetVisit || (int)packet.Reaction < 1 ||
-                (int)packet.Reaction > ReactionLabels.Length ||
+                (int)packet.Reaction > AvailableReactions ||
+                (packet.ReactionId > 0 && packet.ReactionId <= lastReactionId) ||
                 SeatOf(packet.SenderVisit) < 0 || SeatOf(packet.TargetVisit) < 0) return;
+            if (packet.ReactionId > 0) lastReactionId = packet.ReactionId;
             // Keep independent destinations, but never stack two bubbles on one face.
             for (int j = reactions.Count - 1; j >= 0; j--)
                 if (reactions[j].To == packet.TargetVisit)
@@ -314,7 +426,7 @@ namespace Holdem
                 From = packet.SenderVisit, To = packet.TargetVisit, Kind = packet.Reaction,
                 Travel = Mathf.Clamp(.26f + Vector2.Distance(faceRegions[SeatOf(packet.SenderVisit)].center,
                     faceRegions[SeatOf(packet.TargetVisit)].center) * .00042f, .30f, .53f),
-                Hand = packet.Hand, Since = Now
+                Hand = packet.Hand, Since = Now, Still = MotionOff
             });
         }
 
@@ -327,10 +439,11 @@ namespace Holdem
                 var item = reactions[j];
                 int from = SeatOf(item.From), to = SeatOf(item.To);
                 float age = (float)(Now - item.Since);
-                float flight = MotionOff ? 0 : item.Travel;
+                item.Still |= MotionOff;
+                float flight = item.Still ? 0 : item.Travel;
                 if (!LiveSocial || item.Hand != room.Hand || from < 0 || to < 0 ||
                     SeatMember(to)?.Connected != true || SeatMember(from)?.Connected != true ||
-                    age >= flight + ReactionHold + (MotionOff ? 0 : ReactionFade))
+                    age >= flight + ReactionHold + (item.Still ? 0 : ReactionFade))
                 {
                     item.Remove();
                     reactions.RemoveAt(j);
@@ -411,10 +524,16 @@ namespace Holdem
                     fs, Ink, TextAnchor.MiddleCenter, true);
                 sender.name = "reaction-sender";
                 FitNickname(sender, nick, labelW, fs, true);
-                Emoji(bubble, item.Kind, stacked ? (w - icon) / 2 : w - icon - 5, stacked ? 2 : (h - icon) / 2, icon);
+                item.Pose = Emoji(bubble, item.Kind, stacked ? (w - icon) / 2 : w - icon - 5, stacked ? 2 : (h - icon) / 2, icon);
                 item.Bubble = bubble;
             }
-            if (!MotionOff)
+            UpdateReactionPose(item, t);
+            if (item.Still)
+            {
+                item.Bubble.transform.scale = Vector3.one;
+                item.Bubble.style.opacity = item.Destination.style.opacity = 1;
+            }
+            else
             {
                 float enter = Mathf.Clamp01(t / .26f);
                 item.Bubble.transform.scale = Vector3.one * (1 - .28f * (1 - enter) * Mathf.Cos(enter * Mathf.PI * 2));
