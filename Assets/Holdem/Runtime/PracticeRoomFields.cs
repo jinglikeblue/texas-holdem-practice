@@ -29,9 +29,7 @@ namespace Holdem
 
         void RandomRoomDefaults()
         {
-            // A failed PIN attempt or pending application must not replace the last admitted name.
-            automaticName = !RoomProtocol.ValidName(Options.LastNickname);
-            nickname = automaticName ? RoomProtocol.PickName(nameRandom) : Options.LastNickname;
+            // Only the creation PIN is generated when entering the room browser.
 #if UNITY_WEBGL && !UNITY_EDITOR
             int pin = HoldemNewPin();
 #else
@@ -49,24 +47,26 @@ namespace Holdem
         void SyncBrowserFields()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            UnityEngine.WebGLInput.captureAllKeyboardInput = !ShowingRoomForm;
-            HoldemKeepFields(!ShowingRoomForm ? 0 : creating ? 1 : modal == Window.RoomPin ? (manualCode ? 4 : 3) : 2);
+            UnityEngine.WebGLInput.captureAllKeyboardInput = !ShowingRoomForm && !ConfirmingName;
+            HoldemKeepFields(ConfirmingName ? 5 : !ShowingRoomForm ? 0 : creating ? 1 : modal == Window.RoomPin ? (manualCode ? 4 : 3) : 2);
 #endif
         }
 
         void RoomField(VisualElement form, string key, string title, string value, int limit,
-            float y, float width, float step, float font)
+            float y, float width, float step, float font, bool standalone = false)
         {
             float lw = compact ? 78 : portrait ? 78 : 116;
             float copy = compact || portrait ? 56 : 76;
+            if (standalone) lw = copy = 0;
             float fieldW = width - lw - copy, height = step - 6;
-            Left(form, title, 0, y, lw, height, font, Muted);
+            if (!standalone) Left(form, title, 0, y, lw, height, font, Muted);
             float size = key == "address" ? font - 2 : font + 1;
 #if UNITY_WEBGL && !UNITY_EDITOR
             var field = Box(form, lw, y, fieldW, height, Panel, 9);
             field.name = "field-" + key;
             field.RegisterCallback<GeometryChangedEvent>(_ => {
-                if (!ShowingRoomForm || field.panel == null || (modal == Window.RoomPin && form.name != "pin-fields")) return;
+                if ((standalone ? !ConfirmingName : !ShowingRoomForm) || field.panel == null ||
+                    (modal == Window.RoomPin && form.name != "pin-fields")) return;
                 var r = field.worldBound;
                 float dx = density / Screen.width, dy = density / Screen.height;
                 HoldemRoomField(key, title, value, limit, r.x * dx, r.y * dy, r.width * dx, r.height * dy, size * dy);
@@ -75,14 +75,19 @@ namespace Holdem
             var field = new TextField { maxLength = limit, isPasswordField = false, value = value };
             field.RegisterValueChangedCallback(e => ChangeRoomField(key, e.newValue));
             field.RegisterCallback<KeyDownEvent>(e => {
-                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) field.Blur();
+                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
+                {
+                    if (!string.IsNullOrEmpty(Input.compositionString)) return;
+                    field.Blur();
+                    if (standalone) { e.StopPropagation(); ConfirmName(); }
+                }
             });
             field.name = "field-" + key;
             At(form, field, lw, y, fieldW, height);
             field.AddToClassList("room-input");
             field.style.fontSize = size;
 #endif
-            Tap(form, "copy-" + key, "复制", width - copy + 6, y, copy - 6, height,
+            if (!standalone) Tap(form, "copy-" + key, "复制", width - copy + 6, y, copy - 6, height,
                 font - 2, () => CopyRoomValue(RoomValue(key)));
         }
 
@@ -92,7 +97,6 @@ namespace Holdem
             {
                 case "address": return serverAddress;
                 case "pin": return FormPin;
-                case "nick": return nickname;
                 case "code": return roomCode;
                 default: return "";
             }
@@ -101,6 +105,17 @@ namespace Holdem
         // Never draw on every keystroke. Rebuilding the panel would steal focus during IME composition.
         void ChangeRoomField(string key, string value)
         {
+            if (ConfirmingName)
+            {
+                if (key == "confirm") { ConfirmName(); return; }
+                if (key == "cancel") { CancelName(); return; }
+                if (key != "nick") return;
+                changedNameDraft |= nameDraft != value;
+                nameDraft = value;
+                nameIssue = null;
+                UpdateNameHint();
+                return;
+            }
             if (!ShowingRoomForm) return;
             switch (key)
             {
@@ -114,7 +129,6 @@ namespace Holdem
                     }
                     else if (BrowsingRooms) ResetDirectory();
                     break;
-                case "nick": nickname = value; automaticName = false; break;
                 case "pin":
                     if (creating) createPin = value;
                     else joinPin = value;

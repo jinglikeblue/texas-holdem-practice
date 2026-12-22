@@ -170,6 +170,7 @@ namespace Holdem.Editor
             if (publishWeb)
             {
                 VerifyWebBuild(output);
+                StagePCDownload(output);
                 CopyWebFiles(output, path);
                 if (Application.platform == RuntimePlatform.WindowsEditor)
                 {
@@ -178,6 +179,33 @@ namespace Holdem.Editor
                 }
             }
             Debug.Log("Practice build written to " + path);
+        }
+
+        // Stage the matching full distribution before touching either live site.
+        // The same verifier is used for the isolated two-platform release workflow.
+        static void StagePCDownload(string output)
+        {
+            string version = PlayerSettings.bundleVersion;
+            if (!Version.TryParse(version, out var value) || value.Revision >= 0 || value.Build < 0)
+                throw new BuildFailedException("无效的发布版本号");
+            string file = Path.GetFullPath($"Builds/HoldemPractice-{version}-Windows-x64.zip");
+            if (!File.Exists(file) || IsLink(file)) throw new BuildFailedException("请先准备同版 Windows 完整压缩包 " + file);
+            string script = Path.GetFullPath("Tools/Publish-PCDownload.ps1");
+            var start = new System.Diagnostics.ProcessStartInfo {
+                FileName = Application.platform == RuntimePlatform.WindowsEditor ? "powershell.exe" : "pwsh",
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \"{script}\" -WebRoot \"{output}\" " +
+                    $"-Package \"{file}\" -Version {version}"
+            };
+            using (var job = System.Diagnostics.Process.Start(start))
+            {
+                var stdout = job.StandardOutput.ReadToEndAsync();
+                var stderr = job.StandardError.ReadToEndAsync();
+                job.WaitForExit();
+                if (job.ExitCode != 0 || !File.Exists(Path.Combine(output, "downloads", Path.GetFileName(file))))
+                    throw new BuildFailedException("Windows 下载包验证失败，保留现有网页。\n" + stderr.Result);
+                Debug.Log(stdout.Result);
+            }
         }
 
         static void VerifyWebBuild(string folder)
@@ -198,14 +226,21 @@ namespace Holdem.Editor
         {
             Directory.CreateDirectory(destination);
             if (IsLink(source) || IsLink(destination)) throw new BuildFailedException("发布目录不能是链接 " + destination);
-            foreach (string sub in Directory.GetDirectories(source))
+            foreach (string sub in Directory.GetDirectories(source).OrderBy(d => Path.GetFileName(d) != "downloads"))
                 CopyWebFiles(sub, Path.Combine(destination, Path.GetFileName(sub)));
             foreach (string file in Directory.GetFiles(source).OrderBy(f => Path.GetFileName(f) == "index.html"))
             {
                 string target = Path.Combine(destination, Path.GetFileName(file));
                 if (IsLink(file) || (File.Exists(target) && IsLink(target)))
                     throw new BuildFailedException("发布文件不能是链接 " + target);
-                File.Copy(file, target, true);
+                if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(file) == "index.html")
+                {
+                    string pending = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    File.Copy(file, pending);
+                    if (File.Exists(target)) File.Replace(pending, target, null);
+                    else File.Move(pending, target);
+                }
+                else File.Copy(file, target, true);
             }
         }
 

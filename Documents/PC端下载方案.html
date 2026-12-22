@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="德州扑克练习室 PC端下载方案。含主界面交互预览、设备判断、Windows x64 整包发布流程和验收清单。">
+<title>PC端下载方案 · 德州扑克练习室</title>
+<style>
+/* 说明跟随页面宽度，游戏预览按自己的可用空间布局。 */
+:root {
+  --ink:#14362e; --sub:#4d675e; --green:#08694f; --line:#d5e1da;
+  --paper:#f8f9f5; --pad:clamp(16px,3.4vw,88px); --gap:clamp(26px,3.3vw,80px);
+  font:16px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--paper); font-variant-numeric:tabular-nums;
+}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,figure,ol,dl,dd{margin:0}
+h1,h2,h3,dt{line-height:1.35}
+[hidden]{display:none!important}
+svg{display:block}
+.symbols{width:0;height:0;position:absolute}
+.icon{width:1.22em;height:1.22em;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button,select{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button{border:0;background:none;padding:0;font-weight:600}
+a{color:inherit;text-underline-offset:4px}
+:focus-visible{outline:3px solid #249b79;outline-offset:3px}
+::selection{background:#c7ebdb;color:#103c2c}
+code{font: .93em/1.6 Consolas,"Microsoft YaHei",monospace;color:#075d45;overflow-wrap:anywhere}
+header,main,footer{padding-inline:var(--pad)}
+header,.brand,nav,.print,.intro,.platforms,.platforms button,.bar,.bar>span,.tool,.modes span,.share,.share span,
+figcaption,.hint,.scenario,.package,.section-title,footer{display:flex;align-items:center}
+header{gap:clamp(20px,3.2vw,76px);min-height:68px;background:#fff;border-bottom:1px solid var(--line)}
+.brand{gap:10px;font-weight:750;font-size:18px;letter-spacing:.03em;white-space:nowrap}
+.brand svg{width:36px;height:38px}
+nav{margin-left:auto;align-self:stretch;align-items:stretch;gap:clamp(17px,2.3vw,52px);color:#486258;font-size:15px}
+nav a{display:grid;align-items:center;position:relative;text-decoration:none}
+nav a:hover,nav [aria-current]{color:var(--green)}
+nav [aria-current]{font-weight:700}
+nav [aria-current]::after{content:"";height:3px;background:var(--green);border-radius:3px;position:absolute;bottom:0;left:0;right:0}
+.print{gap:8px;border:1px solid #c5d6ce;border-radius:8px;padding:7px 15px;font-size:14px}
+.print:hover,select:hover{background:#eef6ef}
+.intro{justify-content:space-between;gap:18px;flex-wrap:wrap;margin:clamp(22px,2.35vw,46px) 0 clamp(20px,1.8vw,36px)}
+h1{font-size:clamp(32px,2.7vw,56px);letter-spacing:.012em;font-weight:780}
+.intro p{color:var(--sub);margin-top:7px;font-size:clamp(16px,1.13vw,21px)}
+.platforms{gap:3px;border-radius:12px;padding:4px;background:#e7eee8;max-width:100%}
+.platforms button{justify-content:center;gap:8px;padding:8px clamp(11px,1vw,22px);min-height:40px;font-size:clamp(14px,1vw,18px);color:#3e584e;border-radius:9px;white-space:nowrap}
+.platforms button:hover{background:#f5faf6}
+.platforms [aria-pressed="true"],.platforms [aria-pressed="true"]:hover{background:var(--green);color:white;box-shadow:0 2px 4px #104b371f}
+.demo{display:grid;grid-template-columns:minmax(0,1.82fr) minmax(342px,1fr);gap:var(--gap);align-items:start}
+.demo>*,.details>*,.package>*,.notes>*{min-width:0}
+.stage{container-type:inline-size;border-radius:18px;overflow:hidden;background:#123d33;box-shadow:0 4px 15px #062e2414}
+
+/* 首页沿用项目的牌毡、双牌和筹码。只有下载按钮是此次评审的交互目标。 */
+.game{
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:center;
+  min-height:clamp(424px,55cqw,830px);padding:4.5cqw 0 5.2cqw;
+  background:radial-gradient(ellipse at 50% 49%,#14634c 0%,#104c3e 49%,#0a332d 78%,#092923);
+  color:#f6faf6;font:600 clamp(14px,1.74cqw,27px)/1.28 "Microsoft YaHei","PingFang SC",sans-serif;
+}
+.game::before,.game::after{content:"";position:absolute;inset:2.5% -7%;border-radius:50%;border:1px solid #84c6a12b;z-index:-1}
+.game::after{inset:4.1% -5.7%;border-color:#91d7af20}
+.bar{position:absolute;inset:1.95cqw 1.95cqw auto;justify-content:space-between;align-items:flex-start;z-index:1}
+.bar>span{gap:1cqw;align-items:flex-start}
+.tool,.modes span,.share span{justify-content:center;border:1px solid #50776c;background:#163e35;border-radius:.54em;gap:.4em;white-space:nowrap}
+.tool{display:flex;min-width:7.4em;height:2.64em;font-size:.97em;font-weight:500}
+.tool .icon{color:#8fe4ba}
+.tool.rank{background:linear-gradient(120deg,#39442a,#223f30);color:#ffe09b;border-color:#a59557;font-weight:700}
+.rank svg{width:2.2em;height:2.2em}
+#download{position:relative;background:#185b48;border-color:#80dfb4;box-shadow:inset 0 0 0 1px #71d7aa16,0 2px 6px #00191230;font-weight:700}
+#download:hover{background:#20765a;border-color:#afffde}
+#download:active{transform:translateY(1px)}
+#download:focus-visible{outline-color:#ffdc94}
+#download[aria-disabled="true"]{opacity:.7;cursor:wait}
+#target{position:absolute;top:calc(100% + .5em);left:0;right:0;text-align:center;font:500 .79em/1.4 "Segoe UI",sans-serif;letter-spacing:.02em;color:#c6e8d7}
+.center{width:49%;text-align:center}
+.cards{width:clamp(116px,16.1cqw,250px);height:auto;margin:0 auto .25em;filter:drop-shadow(0 .24em .3em #001e1633)}
+.game h3{font-size:clamp(28px,3.84cqw,62px);font-weight:750;letter-spacing:.035em;margin:0 0 .53em;text-shadow:0 .07em .12em #05251c40}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:1.13cqw}
+.modes span{font-size:1.09em;padding:.57em .15em}
+.modes .solo,.modes .online{font-size:1.36em;font-weight:700;padding:.71em .2em;border-radius:.58em}
+.modes .solo{background:#f2d292;border-color:#f8dfa6;color:#112d27}
+.modes .online,.share .web{background:#15805e;border-color:#40a886}
+.share{gap:.48em;margin-top:1.5cqw;font-size:.86em}
+.share span{height:2.9em}
+.share .web{flex:none;padding-inline:.72em}
+.share .address{flex:1;min-width:0;font-weight:400;justify-content:space-between;padding:0 .8em}
+.address i{font-style:normal;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.address b{padding-left:.8em;border-left:1px solid #4b7367;color:#96e7c3}
+.version{position:absolute;bottom:1.65cqw;color:#b2ccc0;font-size:.8em;font-weight:400}
+.toast{position:absolute;z-index:2;top:1.95cqw;left:50%;transform:translateX(-50%);width:max-content;max-width:84%;padding:.7em 1em;border-radius:.65em;background:#f2d292;color:#102e28;box-shadow:0 4px 14px #06292146;text-align:center;font-size:.94em;pointer-events:none}
+figcaption{margin-top:13px;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--sub);font-size:clamp(14px,1vw,17px)}
+.hint{gap:7px;flex:1 1 260px}
+.hint .icon{color:var(--green)}
+.scenario{gap:8px}
+select{border:1px solid #bfcfc6;border-radius:7px;background:#fff;padding:6px 9px;color:#244b40;font-weight:600}
+
+/* 右侧说明始终保留全套规则，切换设备只影响演示画面。 */
+h2{font-size:clamp(22px,1.72vw,34px);letter-spacing:.02em}
+.notes{align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:clamp(16px,1.52vw,36px)}
+.steps{list-style:none;padding:0;counter-reset:step}
+.steps li{position:relative;counter-increment:step;padding:0 0 clamp(17px,1.5vw,38px) 2.95em}
+.steps li:last-child{padding-bottom:0}
+.steps li::before{content:counter(step);display:grid;place-items:center;width:2.08em;height:2.08em;position:absolute;top:0;left:0;border-radius:50%;background:#dcefe4;color:#076248;font-weight:750;line-height:1}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:1.04em;top:2.4em;bottom:.32em;border-left:1px solid #b7d6c6}
+.steps h3,.details h3{font-size:1.12em;line-height:1.65;font-weight:700}
+.notes,.details,table{font-size:clamp(15px,1.09vw,21px)}
+.steps p,.details p{color:var(--sub);margin-top:.34em;line-height:1.78;text-wrap:pretty}
+.steps strong{color:var(--green)}
+.package{gap:1em;background:#ecf3ed;border:1px solid #d3e3d7;padding:1em 1.08em;border-radius:12px}
+.package svg{width:2.7em;height:3.2em;flex:none}
+.package code{display:block;font-weight:700;line-height:1.45}
+.package p{font-size:.91em;margin-top:4px;color:var(--sub)}
+section{border-top:1px solid var(--line);margin-top:clamp(25px,2.25vw,58px);padding-top:clamp(22px,2vw,44px);scroll-margin-top:12px}
+.section-title{gap:12px;margin-bottom:clamp(16px,1.4vw,30px)}
+.section-title::before{content:"";width:4px;height:1.13em;border-radius:4px;background:#0e8161;font-size:clamp(21px,1.7vw,34px)}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.details article+article{border-left:1px solid var(--line);padding-left:var(--gap)}
+.details h3{display:flex;align-items:center;gap:.54em;color:var(--green)}
+.details p+p{margin-top:.82em}
+.details b{color:var(--ink)}
+.path{display:block;margin-top:.65em;background:#e9f1eb;border-radius:7px;padding:.62em .9em}
+table{border-spacing:0;width:100%;text-align:left;table-layout:fixed}
+th,td{padding:.77em 1em;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{background:#e7efe9;color:#204c3f;font-weight:700}
+th:first-child{width:17%;border-top-left-radius:9px}
+th:nth-child(2){width:34%}
+th:last-child{border-top-right-radius:9px}
+td:first-child{font-weight:700}
+td:nth-child(2){color:var(--sub)}
+footer{justify-content:space-between;gap:12px;padding-block:22px 32px;color:var(--sub);font-size:14px}
+footer a{white-space:nowrap;color:var(--green);text-decoration:none}
+
+/* 窄桌面仍保留入口，工具栏折到第二行。移动设备的显隐由场景决定。 */
+@container (max-width:720px){
+  .game{padding:58px 0 44px}
+  .center{width:62%}
+  .game .tool{font-size:13px}
+  .toast{top:68px}
+  .version{bottom:12px}
+  .share{margin-top:13px}
+}
+@container (max-width:530px){
+  .game{padding-top:115px;min-height:475px}
+  .bar{inset:12px 10px auto}
+  .bar>span{gap:6px}
+  .bar>span:first-child{flex-direction:column}
+  .game .tool{min-width:6.9em;font-size:clamp(11px,3.45cqw,13px);height:3em}
+  .center{width:min(90%,360px)}
+  .cards{width:108px}
+  .modes{gap:8px}
+  .toast{top:121px}
+  .game[data-view="mobile"],.game[data-view="native"]{padding-top:64px}
+}
+@container (max-width:360px){
+  .bar{inset:10px 6px auto}
+  .bar>span{gap:4px}
+  .game .tool{min-width:6.5em;gap:.2em}
+  .game h3{font-size:24px}
+  .modes .solo,.modes .online{font-size:1.2em}
+  .game{padding-top:104px}
+  .toast{top:110px}
+}
+@media screen and (min-width:941px) and (min-height:600px){
+  header{position:sticky;top:0;z-index:5}
+  section{scroll-margin-top:70px}
+}
+@media(max-width:1160px){
+  .intro{gap:14px}
+  .intro p{font-size:15px}
+  .demo{grid-template-columns:minmax(0,1.6fr) minmax(322px,1fr)}
+  .notes{gap:14px}
+  .steps li{padding-left:2.7em;padding-bottom:14px}
+  .package{padding:.82em;gap:.7em}
+  .package code{font-size:.87em}
+}
+@media(max-width:940px){
+  .demo,.details{grid-template-columns:1fr}
+  .details article+article{border-left:0;border-top:1px solid var(--line);padding:22px 0 0}
+  .notes{gap:18px}
+  header{min-height:60px}
+  .brand{font-size:16px;gap:7px}
+  .brand svg{width:30px;height:33px}
+  .print{padding:7px 10px}
+  .platforms button{padding-inline:14px}
+}
+@media(max-width:700px){
+  nav{display:none}
+  header{justify-content:space-between}
+  h1{font-size:29px}
+  .intro{margin:20px 0 14px}
+  .intro p{margin-top:6px}
+  .platforms{width:100%}
+  .platforms button{flex:1;gap:5px;padding:6px 2px;font-size:13px}
+  .stage{border-radius:12px}
+  figcaption{gap:9px}
+  .hint{flex-basis:100%}
+  .scenario{width:100%;justify-content:space-between}
+  .notes{gap:15px}
+  .steps li{padding-bottom:19px}
+  table,tbody,tr,td{display:block}
+  thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  tr{padding:14px 0;border-bottom:1px solid var(--line)}
+  tr:first-child{padding-top:0}
+  td{padding:0;border:0}
+  td+td{display:grid;grid-template-columns:3.3em 1fr;margin-top:5px}
+  td+td::before{content:attr(data-label);font-size:.9em;color:var(--green);font-weight:600;padding-top:.13em}
+  footer{font-size:13px}
+}
+@media(max-width:390px){
+  .platforms button{font-size:12px;gap:3px}
+  .platforms .icon{width:15px;height:15px}
+  .package code{font-size:13px}
+}
+@media(max-width:350px){
+  .platforms .icon{display:none}
+  .print{font-size:12px;gap:4px}
+  .brand{font-size:15px}
+}
+@page{size:A4 portrait;margin:13mm}
+@media print{
+  :root{background:#fff;--pad:0;--gap:5mm;font-size:10pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  nav,.platforms,.print,figcaption,footer a,.toast{display:none!important}
+  header{min-height:12mm}
+  .intro{margin:6mm 0}
+  h1{font-size:21pt}
+  h2{font-size:15pt}
+  .demo{grid-template-columns:1fr}
+  .game{min-height:98mm;padding:8mm 0 10mm}
+  .notes,.intro p{font-size:10pt}
+  .details,table{font-size:9.5pt;line-height:1.45}
+  .notes{gap:3mm}
+  .steps li{padding-bottom:3mm}
+  .steps p{line-height:1.6}
+  .details p{line-height:1.48}
+  .details p+p{margin-top:.65em}
+  .path{font-size:.85em;padding:.45em .6em}
+  .package{padding:2.5mm 4mm}
+  .details{grid-template-columns:1fr 1fr}
+  .details article+article{border-top:0;border-left:1px solid var(--line);padding:0 0 0 var(--gap)}
+  #delivery{break-before:page;margin:0;border:0;padding-top:0}
+  section{margin-top:4mm;padding-top:4mm}
+  .section-title{margin-bottom:3mm}
+  table{display:table}
+  thead{position:static;clip-path:none;width:auto;height:auto;overflow:visible}
+  tbody{display:table-row-group}
+  tr{display:table-row;break-inside:avoid}
+  th,td,td+td{display:table-cell;border-bottom:1px solid var(--line);padding:1.7mm 2mm}
+  td+td::before{display:none}
+  footer{font-size:9pt;padding-block:4mm 0}
+}
+</style>
+</head>
+<body id="top">
+<!-- 图形全部内嵌，离线打开文档也能查看游戏首页。 -->
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="brand" viewBox="0 0 36 38">
+      <rect x="4" y="6" width="21" height="28" rx="4" fill="#19956c" transform="rotate(-16 15 20)"/>
+      <g transform="rotate(10 22 18)"><rect x="12" y="3" width="21" height="29" rx="4" fill="#094c38" stroke="#fff" stroke-width="1.5"/><path fill="#ffe1a3" d="M22.5 10q-1 1.5-4.7 5.1c-3.8 4.3.7 8.8 4.2 4.8l-1.8 4.5h4.6L23 20c3.8 3.9 7.8-.9 4.3-4.9Z"/></g>
+    </symbol>
+    <symbol id="print" viewBox="0 0 24 24"><path d="M6 8V3h12v5m0 10h2a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M6 14h12v7H6zM17 11h1"/></symbol>
+    <symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M9 21h6m-3-4v4M2 7h20"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="pc" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M2 5 10.5 3.8v7.5H2zm10-1.4L22 2v9.3H12zM2 12.8h8.5v7.6L2 19zm10 0h10V22l-10-1.4z"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="player" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.5"/><path d="M3.5 21v-1a8.5 6 0 0 1 17 0v1Z"/></symbol>
+    <symbol id="people" viewBox="0 0 24 24"><circle cx="9.5" cy="7" r="4"/><path d="M2 20v-1a7.5 5.5 0 0 1 15 0v1ZM16 3.4a3.7 3.7 0 0 1 0 7.2m1 3.5q5 1 5 6h-2"/></symbol>
+    <symbol id="web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.7"/><ellipse cx="12" cy="12" rx="4" ry="9.7"/><path d="M3 12h18"/></symbol>
+    <symbol id="pointer" viewBox="0 0 24 24"><path d="m8 8 14 5-6 2 4 5-2 2-5-5-2 5Z M3 3l2 2M2 10h2m6-8v2M4 16l1.5-1.5M16 4l-1.5 1.5"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v.2M11 11h1v6h1"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5M14 3l-4 18"/></symbol>
+    <symbol id="box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm-9 5 9 5 9-5m-9 5v10m-4.5-17.5 9 5"/></symbol>
+    <symbol id="archive" viewBox="0 0 44 52">
+      <path d="M6 1h21l12 12v34a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4Z" fill="#fff" stroke="#81aa93" stroke-width="1.5"/>
+      <path d="M27 1v9a3 3 0 0 0 3 3h9" fill="#bedbca" stroke="#81aa93"/>
+      <path d="M14 2v18m4-15v15" stroke="#308264" stroke-width="4" stroke-dasharray="3 3"/>
+      <rect x="12" y="20" width="8" height="7" rx="2" fill="#308264"/><rect x="14" y="23" width="4" height="2" fill="#fff"/>
+      <rect x="9" y="30" width="35" height="16" rx="4" fill="#087052"/>
+      <text x="26" y="42" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="bold" fill="#fff">ZIP</text>
+    </symbol>
+    <linearGradient id="gold"><stop stop-color="#f2a73b"/><stop offset=".33" stop-color="#fff2a5"/><stop offset=".71" stop-color="#ffcd58"/><stop offset="1" stop-color="#df8a23"/></linearGradient>
+    <symbol id="trophy" viewBox="0 0 48 48">
+      <path d="M12 11H4q0 15 15 16m17-16h8q0 15-15 16" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M11 6h26q0 21-11 24v5l7 3v3H15v-3l7-3v-5Q11 27 11 6" fill="url(#gold)" stroke="#eeb54b"/>
+      <rect x="13" y="40" width="22" height="4" rx="1.5" fill="url(#gold)"/>
+      <use href="#spade" x="17" y="11" width="14" height="14" color="#49301e"/>
+    </symbol>
+    <symbol id="spade" viewBox="0 0 100 100"><path fill="currentColor" d="M50 0C41 15 2 44 2 64a22 22 0 0 0 42 10c-1 10-5 19-12 24h36c-7-5-11-14-12-24a22 22 0 0 0 42-10C98 44 59 15 50 0"/></symbol>
+    <symbol id="heart" viewBox="0 0 100 100"><path fill="currentColor" d="M50 99C38 81 1 58 1 31 1 1 33-8 50 17 67-8 99 1 99 31c0 27-37 50-49 68Z"/></symbol>
+    <symbol id="chip" viewBox="-50 -50 100 100">
+      <circle r="49" fill="#08261e" opacity=".6"/><circle r="46" fill="currentColor" stroke="#ffe5ae" stroke-width="2"/>
+      <circle r="39" fill="none" stroke="#fff6da" stroke-width="11" stroke-dasharray="16 14.63"/>
+      <circle r="28" stroke="#fff2cc" stroke-width="2.5" fill="none"/><circle r="25" fill="#fff5cd" opacity=".15"/>
+    </symbol>
+    <symbol id="homeart" viewBox="0 0 200 200">
+      <circle cx="100" cy="100" r="96" fill="#174b3d" stroke="#51836c" stroke-width="1.3"/><circle cx="100" cy="100" r="86" stroke="#51836c" fill="none"/>
+      <g transform="rotate(-14 78 101)"><rect x="33" y="36" width="92" height="125" fill="#fffdf5" rx="9"/><text x="79" y="86" text-anchor="middle" font-size="52" fill="#be293f" font-weight="bold">Q</text><use href="#heart" x="54" y="96" width="50" height="50" color="#be293f"/></g>
+      <g transform="rotate(12 126 95)"><rect x="79" y="26" width="92" height="125" fill="#fffdf5" stroke="#174b3d" stroke-width="2" rx="9"/><text x="125" y="78" text-anchor="middle" font-size="52" fill="#15232a" font-weight="bold">A</text><use href="#spade" x="100" y="88" width="50" height="50" color="#15232a"/></g>
+      <use href="#chip" color="#c76151" x="32" y="130" width="51" height="51"/><use href="#chip" color="#338e79" x="75" y="140" width="46" height="46"/><use href="#chip" color="#edb549" x="108" y="114" width="66" height="66"/>
+    </symbol>
+  </defs>
+</svg>
+<header>
+  <div class="brand"><svg aria-hidden="true"><use href="#brand"/></svg>德州扑克练习室</div>
+  <nav aria-label="方案目录">
+    <a href="#top" aria-current="location">主界面预览</a>
+    <a href="#delivery">接入与发布</a>
+    <a href="#checks">验收清单</a>
+  </nav>
+  <button class="print" id="print-page" type="button"><svg class="icon" aria-hidden="true"><use href="#print"/></svg>打印方案</button>
+</header>
+<main>
+  <div class="intro">
+    <div>
+      <h1>PC端下载方案</h1>
+      <p>用桌面浏览器打开网页版，玩家可在主界面一键下载同版本的 Windows x64 整包。</p>
+    </div>
+    <div class="platforms" role="group" aria-label="切换主界面预览设备">
+      <button type="button" data-view="desktop" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#desktop"/></svg>桌面浏览器</button>
+      <button type="button" data-view="mobile" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#phone"/></svg>手机 / 平板</button>
+      <button type="button" data-view="native" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pc"/></svg>PC 客户端</button>
+    </div>
+  </div>
+
+  <div class="demo">
+    <figure aria-label="主界面交互预览">
+      <div class="stage">
+        <div class="game" id="home" data-view="desktop">
+          <div class="bar">
+            <span>
+              <span class="tool"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>版本日志</span>
+              <button id="download" class="tool" type="button" aria-label="PC端下载" aria-describedby="target hint">
+                <svg class="icon" aria-hidden="true"><use href="#down"/></svg>PC端下载
+                <span id="target">Windows x64</span>
+              </button>
+            </span>
+            <span>
+              <span class="tool"><svg class="icon" aria-hidden="true"><use href="#player"/></svg>修改昵称</span>
+              <span class="tool rank"><svg aria-hidden="true"><use href="#trophy"/></svg>排行榜</span>
+            </span>
+          </div>
+          <div class="center">
+            <svg class="cards" viewBox="0 0 200 200" aria-hidden="true"><use href="#homeart"/></svg>
+            <h3>德州扑克练习室</h3>
+            <div class="modes">
+              <span class="solo"><svg class="icon" aria-hidden="true"><use href="#player"/></svg>单机练习</span>
+              <span class="online"><svg class="icon" aria-hidden="true"><use href="#people"/></svg>联机对战</span>
+              <span>玩法与牌型</span><span>新手引导</span>
+            </div>
+            <div class="share">
+              <span class="web"><svg class="icon" aria-hidden="true"><use href="#web"/></svg>网页版</span>
+              <span class="address"><i id="address">https://example.com/Holdem/</i><b>复制</b></span>
+            </div>
+          </div>
+          <span class="version">v0.9.12</span>
+          <div id="toast" class="toast" hidden></div>
+        </div>
+      </div>
+      <figcaption>
+        <div class="hint" role="status" aria-atomic="true">
+          <svg class="icon" aria-hidden="true"><use id="hint-icon" href="#pointer"/></svg>
+          <span id="hint">点击「PC端下载」试用。预览不会下载真实文件。</span>
+        </div>
+        <label class="scenario" id="scenario">模拟场景
+          <select id="result">
+            <option value="ready">正常下载</option>
+            <option value="missing">地址未配置</option>
+            <option value="error">调用失败</option>
+          </select>
+        </label>
+      </figcaption>
+    </figure>
+
+    <aside class="notes" aria-labelledby="flow">
+      <h2 id="flow">从主界面到启动游戏</h2>
+      <ol class="steps">
+        <li>
+          <h3>在「版本日志」旁找到入口</h3>
+          <p>左上角新增<strong>「PC端下载」</strong>，下方标明 Windows x64。手机、平板和 PC 客户端隐藏入口，不留空位。</p>
+        </li>
+        <li>
+          <h3>点击一次，留在当前页面</h3>
+          <p>游戏直接请求下载 ZIP，不弹确认框。提示「已请求下载，请查看浏览器下载列表」后，玩家可继续练习或联机。</p>
+        </li>
+        <li>
+          <h3>完整解压，运行主程序</h3>
+          <p>在 Windows 上解压整个 ZIP，打开 <code>HoldemPractice</code> 文件夹，双击 <code>HoldemPractice.exe</code>。保留同目录的运行库和数据文件。</p>
+        </li>
+      </ol>
+      <div class="package">
+        <svg aria-hidden="true"><use href="#archive"/></svg>
+        <div>
+          <code>HoldemPractice-0.9.12-Windows-x64.zip</code>
+          <p>整包示例 · 约 90.3 MiB · 含房间服务和网页版</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <section id="delivery" aria-labelledby="delivery-title">
+    <h2 class="section-title" id="delivery-title">接入与发布</h2>
+    <div class="details">
+      <article>
+        <h3><svg class="icon" aria-hidden="true"><use href="#code"/></svg>按钮显示与点击处理</h3>
+        <p><b>只在网页版主界面创建按钮。</b>在 <code>PracticeMenu.cs</code> 的 <code>HomeTools()</code> 中增加 <code>pc-download</code>，限 <code>UNITY_WEBGL &amp;&amp; !UNITY_EDITOR</code>。沿用顶部工具按钮样式。宽度不足时移到「版本日志」下方，给牌面图案留出空间。弹窗打开时禁止穿透点击。</p>
+        <p><b>按设备判断。</b>在 <code>Practice.jslib</code> 中结合浏览器平台、移动标识和触控信息识别设备。Windows、macOS、Linux 等桌面浏览器均显示。排除 Android、iOS 和使用桌面标识的 iPad。窄窗口、横屏或触屏本身不改变判断。</p>
+        <p><b>一次点击发起一个请求。</b>在点击回调中通过 WebGL 桥接触发同源 <code>&lt;a download&gt;</code>，随后移除链接。两秒内忽略重复点击。无需预载整包或把 ZIP 读入游戏内存。</p>
+        <p><b>失败可重试。</b>地址缺失或调用异常时用 <code>Notify()</code> 短暂提示，保留入口。请求发出后的拦截、取消、404 或中断由浏览器显示。游戏不报告「下载完成」。</p>
+      </article>
+      <article>
+        <h3><svg class="icon" aria-hidden="true"><use href="#box"/></svg>同版整包与下载地址</h3>
+        <p><b>按网页版本选包。</b>从 <code>Application.version</code> 取版本号，基于网页所在目录解析下方相对路径。保留 <code>/Holdem/</code> 等部署子目录，去掉查询参数和房间邀请片段。</p>
+        <code class="path">./downloads/HoldemPractice-{版本号}-Windows-x64.zip</code>
+        <p><b>先制作整包。</b>在 <code>Library/</code> 暂存同版 WebGL，再构建包含网页的 Windows x64 版并压缩。验证解压后能启动。<code>Builds/HoldemPractice.exe</code> 仅是本机启动器，不能单独分发。</p>
+        <p><b>再发布网页。</b>在 <code>PracticeBuild.cs</code> 正式同步前，将已验证的 ZIP 加入 WebGL 暂存目录的 <code>downloads/</code>。按现有流程更新 <code>Builds/WebGL/</code> 并同步至 <code>E:\www\Holdem\</code>，先传包、后更新首页。下载响应使用 <code>application/zip</code> 和 <code>Content-Disposition: attachment</code>。缺包或版本不符时保留上一份可用发布。</p>
+        <p><b>局域网分享页。</b>内嵌与独立房间服务只复制首页和 <code>Build/</code>。建议在 <code>Server/Program.cs</code> 为上述路径增加同源代理，只从配置的正式站点取同版整包，避免把 ZIP 打进自身。上线前验证下载源。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="checks" aria-labelledby="checks-title">
+    <h2 class="section-title" id="checks-title">验收清单</h2>
+    <table aria-labelledby="checks-title">
+      <thead><tr><th scope="col">检查项</th><th scope="col">操作</th><th scope="col">预期结果</th></tr></thead>
+      <tbody>
+        <tr><td>桌面浏览器</td><td data-label="操作">在 Windows、macOS、Linux 上测试，覆盖窄窗和触屏电脑。</td><td data-label="预期">入口始终可见，标明 Windows x64。按钮与昵称、排行榜、牌面图案互不遮挡。</td></tr>
+        <tr><td>隐藏范围</td><td data-label="操作">检查手机横竖屏、平板桌面模式、PC 客户端、二级页与牌桌。</td><td data-label="预期">均无入口和空白占位。桌面网页版返回首页后只有一个下载按钮，原有分享与复制功能正常。</td></tr>
+        <tr><td>下载与防连点</td><td data-label="操作">在站点根目录、IIS 子目录和局域网分享页分别连点两次。</td><td data-label="预期">每处两秒内只请求一次 ZIP。地址保留子目录，不带房号或邀请信息。游戏不跳转、不刷新。</td></tr>
+        <tr><td>整包可用性</td><td data-label="操作">比对下载文件与发布包，在全新 Windows x64 环境解压启动。</td><td data-label="预期">文件名、字节数、校验值一致，客户端与网页同版。可单机开局、联机建房和共享网页。</td></tr>
+        <tr><td>异常与恢复</td><td data-label="操作">模拟地址为空、调用异常、文件缺失和断网，恢复后重试。</td><td data-label="预期">发起前失败有提示，发起后可在浏览器查看结果。游戏仍可操作，下载可重试。</td></tr>
+        <tr><td>版本更新</td><td data-label="操作">缺少同版 ZIP 时试发布，再补齐新包并刷新网页。</td><td data-label="预期">缺包时旧版仍可用。验证通过后新页面只请求同版整包，程序不写死示例版本号和大小。</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<footer><span>德州扑克练习室 · PC端下载方案</span><a href="#top">返回顶部 ↑</a></footer>
+<script>
+(() => {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  // 桌面目录始终标明当前章节，滚到底部时选中验收清单。
+  const links = document.querySelectorAll('nav a');
+  function markSection() {
+    const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    const section = end || byId('checks').getBoundingClientRect().top <= 85 ? '#checks'
+      : byId('delivery').getBoundingClientRect().top <= 85 ? '#delivery' : '#top';
+    for (const link of links) {
+      if (link.hash === section) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  window.addEventListener('scroll', markSection, {passive:true});
+  markSection();
+  const home = byId('home'), download = byId('download'), toast = byId('toast');
+  const views = document.querySelectorAll('.platforms button');
+  const hints = {
+    desktop: byId('hint').textContent,
+    mobile: '手机和平板不显示下载入口，横屏时也保持隐藏。',
+    native: 'PC 客户端不显示下载入口，原有的网页版分享功能保持不变。'
+  };
+  const messages = {
+    ready: '已请求下载，请查看浏览器下载列表',
+    missing: '下载地址未配置，请稍后重试',
+    error: '未能发起下载，请重试'
+  };
+  let dismiss, unlock;
+
+  // 切换场景时同时清理旧提示和防连点计时，保证预览可重复操作。
+  function reset() {
+    clearTimeout(dismiss);
+    clearTimeout(unlock);
+    toast.hidden = true;
+    download.removeAttribute('aria-disabled');
+    byId('hint').textContent = hints[home.dataset.view];
+  }
+  function show(view) {
+    home.dataset.view = view;
+    views.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.view === view)));
+    download.hidden = byId('scenario').hidden = view !== 'desktop';
+    byId('hint-icon').setAttribute('href', view === 'desktop' ? '#pointer' : '#info');
+    byId('address').textContent = view === 'native' ? 'http://192.168.1.20:18788/' : 'https://example.com/Holdem/';
+    reset();
+  }
+  views.forEach(item => item.addEventListener('click', () => {
+    if (home.dataset.view !== item.dataset.view) show(item.dataset.view);
+  }));
+  byId('result').addEventListener('change', reset);
+
+  // 文档只演示游戏反馈，不请求资源，也不创建浏览器下载任务。
+  download.addEventListener('click', () => {
+    if (download.hidden || download.getAttribute('aria-disabled') === 'true') return;
+    reset();
+    const message = messages[byId('result').value];
+    toast.textContent = message;
+    toast.hidden = false;
+    byId('hint').textContent = '模拟反馈 · ' + message;
+    download.setAttribute('aria-disabled', 'true');
+    unlock = setTimeout(() => download.removeAttribute('aria-disabled'), 2000);
+    dismiss = setTimeout(() => { toast.hidden = true; }, 2400);
+  });
+
+  // 固定打印桌面入口，退出打印预览后还原读者选择。
+  let previousView;
+  window.addEventListener('beforeprint', () => {
+    previousView = home.dataset.view;
+    show('desktop');
+  });
+  window.addEventListener('afterprint', () => show(previousView || 'desktop'));
+  byId('print-page').addEventListener('click', () => window.print());
+})();
+</script>
+</body>
+</html>

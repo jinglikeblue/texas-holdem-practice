@@ -187,10 +187,12 @@ namespace Holdem
             bool small = portrait || compact;
             float fs = compact ? 14 : portrait ? 16 : 18;
             float d = small ? 29 : 35, gap = small ? 6 : 11;
-            float kw = small ? 56 : 76;
+            // Ordinary viewers have no removal button. Give its entire
+            // column back to the full nickname, keeping role/status aligned.
+            float kw = AmHost ? (small ? 56 : 76) : 0;
             float statusW = lobby ? (small ? 48 : 79) : (small ? 76 : 112);
             float roleW = small ? 40 : 58;
-            float kickX = w - kw, statusX = kickX - gap - statusW, roleX = statusX - gap - roleW;
+            float kickX = w - kw, statusX = kickX - (AmHost ? gap : 0) - statusW, roleX = statusX - gap - roleW;
             float nickX = d + gap + 3, nickW = roleX - gap - nickX;
             Box(list, 0, top, w, 1, Line);
             if (p == null)
@@ -204,13 +206,11 @@ namespace Holdem
                 fs - 1, owner ? Ink : White, TextAnchor.MiddleCenter, true);
             index.style.backgroundColor = owner ? Gold : Panel;
             Round(index, d / 2);
-            float markW = self ? fs * 1.68f : 0, labelH = lobby ? height : height * .56f;
+            float markW = self && lobby ? fs * 1.68f : 0, labelH = lobby ? height : height * .56f;
             var label = Left(list, p.Nick, nickX, top, nickW - markW, labelH, fs, White, true);
             label.name = "member-nick-" + p.Visit;
-            label.style.overflow = Overflow.Hidden;
-            label.style.textOverflow = TextOverflow.Ellipsis;
-            label.tooltip = p.Nick;
-            if (self)
+            FitNickname(label, p.Nick, nickW - markW, fs, false, inspect:true);
+            if (self && lobby)
             {
                 float units = 0;
                 foreach (char c in p.Nick) units += c > 255 ? 1.06f : "MWmw".IndexOf(c) >= 0 ? .95f : .68f;
@@ -218,7 +218,11 @@ namespace Holdem
                 Left(list, "· 你", markX, top, markW, labelH, fs - 1, Mint, true).name = "member-self";
             }
             if (!lobby)
-                Left(list, "#" + p.Visit, nickX, top + labelH - 1, nickW, height - labelH, fs - 3, Muted);
+            {
+                var visit = Left(list, "#" + p.Visit + (self ? " · 你" : ""), nickX, top + labelH - 1,
+                    nickW, height - labelH, fs - 3, self ? Mint : Muted);
+                if (self) visit.name = "member-self";
+            }
             if (owner) Text(list, "房主", roleX, top, roleW, height, fs - 1, Gold);
             Color tone = !p.Connected || p.KickPending ? Loss : p.Away ? Gold : Mint;
             Text(list, MemberStatus(p), statusX, top, statusW, height, fs - 1, tone).name = "member-state-" + p.Visit;

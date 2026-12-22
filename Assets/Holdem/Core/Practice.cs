@@ -40,7 +40,7 @@ namespace Holdem
                     if ((!Online && i > 0 && StartingSeats[i] <= StartingSeats[i - 1]) ||
                         (uint)StartingSeats[i] >= Practice.Maximum || !slots.Add(StartingSeats[i])) return false;
             }
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (string name in Names)
             {
                 if (!RoomProtocol.ValidName(name) || !seen.Add(name)) return false;
@@ -87,7 +87,7 @@ namespace Holdem
             (Watching || View.Seats[0].Chips == 0);
         TableView Snapshot() => Watching ? hand.PublicView() : hand.ViewFor(0);
 
-        public Practice(int count, int seed, bool watchAfterBust = false)
+        public Practice(int count, int seed, bool watchAfterBust = false, string playerName = null)
         {
             if (count < Minimum || count > Maximum) throw new ArgumentOutOfRangeException(nameof(count));
             this.watchAfterBust = watchAfterBust;
@@ -103,9 +103,25 @@ namespace Holdem
                 roster[i] = candidates[j];
                 candidates[j] = candidates[i];
             }
+            if (RoomProtocol.ValidName(playerName))
+            {
+                int duplicate = Array.IndexOf(roster, playerName);
+                if (duplicate > 0) roster[duplicate] = roster[0];
+                roster[0] = playerName;
+            }
+            // Use the same distributed nine-seat ring as a newly opened room.
+            // Numbering stays clockwise and survives all later eliminations.
+            var slots = new int[count];
+            int occupied = 0;
+            for (int i = 0; i < count; i++)
+            {
+                slots[i] = RoomProtocol.AvailableSeat(occupied) - 1;
+                occupied |= 1 << slots[i];
+            }
+            Array.Sort(slots);
             var chips = new int[count];
             for (int i = 0; i < count; i++) chips[i] = Hand.BuyIn;
-            Begin(1, chips, dealer.Next(count), roster);
+            Begin(1, chips, dealer.Next(count), roster, slots);
         }
 
         void Begin(int number, int[] chips, int button, string[] roster, int[] slots = null)

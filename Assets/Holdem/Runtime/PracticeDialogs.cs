@@ -23,7 +23,7 @@ namespace Holdem
             // closes a reference panel, so touches inside it cannot reach the table.
             if (modal == Window.Scores || modal == Window.HandRanks || modal == Window.Ranks ||
                 modal == Window.ReleaseNotes || modal == Window.Members || modal == Window.Settings ||
-                modal == Window.Actions || modal == Window.Keypad)
+                modal == Window.Actions || modal == Window.Keypad || modal == Window.Leaders)
                 shield.RegisterCallback<ClickEvent>(evt =>
                 {
                     if (evt.button != 0 || evt.target != shield) return;
@@ -46,17 +46,24 @@ namespace Holdem
                 case Window.Ranks: RulesPanel(); break;
                 case Window.HandRanks: HandRanksPanel(); break;
                 case Window.Tutorial: TutorialPanel(); break;
+                case Window.Trips: TripsPanel(); break;
+                case Window.Nickname: NameDialog(); break;
+                case Window.Leaders: LeaderPanel(); break;
                 case Window.History: HistoryPanel(); break;
                 case Window.Keypad: NumberPad(); break;
                 case Window.Invite: InvitePanel(); break;
                 case Window.WebShare: WebSharePanel(); break;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                case Window.LocalServices: LocalPanel(); break;
+                case Window.LocalConfirm: LocalConfirmation(); break;
+#endif
                 case Window.Scores: ScorePanel(); break;
                 case Window.RoomPin: JoinPinPanel(); break;
                 case Window.RoomLeave:
                     bool folding = OnlineTable && !Watching && !View.Settled && !View.Seats[0].Folded;
                     string watchNote = room?.Reserved == true ? "退出后将释放为你保留的座位。" :
                         room?.Applying == true || applyingSeat ? "退出后将撤回本次入座申请。" : "确定结束观战并离开房间？";
-                    Confirm(quitAfterLeave ? "离开房间并退出游戏" : room?.Watching == true ? "退出观战" : "离开房间", room?.Watching == true ? watchNote : retrying ? "正在重连。离开后将按掉线规则处理。" : folding ?
+                    Confirm(room?.Watching == true ? "退出观战" : "离开房间", room?.Watching == true ? watchNote : retrying ? "正在重连。离开后将按掉线规则处理。" : folding ?
                         "离开会立即弃牌，放弃本手争池资格。\n已投入的筹码留在底池。" : "确定离开当前房间？",
                         folding && !retrying ? "弃牌并离开" : "确认离开", LeaveRoom, Close, true);
                     break;
@@ -77,7 +84,7 @@ namespace Holdem
             }
         }
 
-        void Dialog(float width, float height, string title, Action onClose)
+        void Dialog(float width, float height, string title, Action onClose, float titleInset = 0)
         {
             pw = Mathf.Min(W - 24, width);
             ph = Mathf.Min(H - 22, height);
@@ -85,7 +92,8 @@ namespace Holdem
             panel.name = "dialog";
             panel.pickingMode = PickingMode.Position;
             Border(panel, Line);
-            Left(panel, title, Pad, 0, pw - Pad - 60, TitleH, Font + 5, White, true);
+            var heading = Left(panel, title, Pad + titleInset, 0, pw - Pad - 60 - titleInset, TitleH, Font + 5, White, true);
+            if (title.Length > 11) FitNickname(heading, title, pw - Pad - 60 - titleInset, Font + 5, true, inspect:true);
             float closeSize = compact ? 48 : 50;
             Symbol(panel, "dialog-close", "close", pw - closeSize - 7, (TitleH - closeSize) / 2, closeSize, onClose);
             Box(panel, Pad, TitleH, pw - 2 * Pad, 1, Line);
@@ -292,8 +300,8 @@ namespace Holdem
                 "联机时，在线入座两人即可由房主发牌。掉线保座 30 秒。局中打开邀请会直接观战，有空位时自动申请入座。",
                 "满座后空出位置或出局后，可点「入座」。获批后继续观战，下一次在线发牌时入座并记带入。",
                 "进入暂离时正在行动会立即弃牌。期间轮到你仍会自动弃牌，盲注照扣。单次行动超过 1 分钟，房主可强制暂离。",
-                "联机默认开启防窥，鼠标悬停或手指长按自己的圆形座位、牌背即可看牌，移开或松手后收起。可在牌桌顶部切换防窥。",
-                "弃牌后底牌用灰蓝色显示。防窥开启时悬停或长按自己的座位查看，单机或关闭防窥时点击座位查看，再点收起。",
+                "单机和联机共用本机防窥设置，默认开启。悬停或长按自己的头像、牌背即可看牌，移开或松手后收起。可在牌桌右上角的设置中切换。",
+                "弃牌后底牌用灰蓝色显示。防窥开启时悬停或长按自己的座位查看，关闭防窥时点击座位查看，再点收起。",
                 "派彩后保留桌面 5 秒，期间锁定下注。已暂离时，仍可点「我回来了」。轮到你时只记录用时，没有时限。",
                 "点在线对手的头像或亮牌可发表情，派彩和结算时也可以。观战者只能接收。",
                 "提前结束时，结算的 5 秒内可点未发公牌的牌背逐张预览。只有自己可见，结果和牌谱不变。",

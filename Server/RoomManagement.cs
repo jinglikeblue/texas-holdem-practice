@@ -8,6 +8,44 @@ internal sealed partial class Room
 {
     readonly List<Player> observers = new();
     IEnumerable<Player> Everyone => people.Concat(observers);
+
+    // Count the people attached to this room, including connected spectators,
+    // reserved seats and away players. A PIN request outside the room has no seat.
+    public void CountPresence(LocalStatus status)
+    {
+        foreach (var p in Everyone)
+        {
+            if (p.Link == null) status.Offline++;
+            else status.Online++;
+        }
+    }
+
+    // End the whole room at once. Calling Detach/Retire for each member could
+    // fold a live hand and record an artificial winner during an admin stop.
+    public void CloseForShutdown(HashSet<Peer> departing)
+    {
+        const string reason = "服务器已关闭，房间已解散。未结算的牌局不计入排行榜。";
+        foreach (var member in Everyone)
+        {
+            var peer = member.Link;
+            if (peer == null) continue;
+            departing.Add(peer);
+            peer.Send(new RoomMessage { Type = "removed", Code = Code, Message = reason });
+            peer.Room = null;
+            peer.Player = null;
+            member.Link = null;
+        }
+        foreach (var request in waitingForHost)
+        {
+            // An applicant who was already watching received the room notification above.
+            var peer = request.Peer;
+            if (peer.PendingRoom != this) continue;
+            departing.Add(peer);
+            peer.PendingRoom = null;
+            peer.Send(new RoomMessage { Type = "denied", Code = Code, Message = reason });
+        }
+        waitingForHost.Clear();
+    }
     int rosterVersion, turnId;
     bool betweenHands, allAway;
     TableView publicFrame;

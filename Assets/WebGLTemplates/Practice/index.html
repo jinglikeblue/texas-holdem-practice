@@ -36,9 +36,94 @@
   </main>
   <script>
     const canvas = document.querySelector('canvas');
+    // Only the browser can confirm tab close, navigation or reload. Keep the
+    // existing room token and socket intact when the player chooses to stay.
+    window.addEventListener('beforeunload', function (event) {
+      event.preventDefault();
+      event.returnValue = true;
+    });
     const loading = document.getElementById('loading');
     const message = loading.querySelector('p');
     const progress = loading.querySelector('progress');
+    // Fetch only a local Windows user's nickname. Room credentials, fragments,
+    // hands and other settings stay in this tab's original storage.
+    function playerNameStore() {
+      const here = new URL(location.href);
+      const localIis = here.protocol === 'http:' && !here.port && here.pathname.lastIndexOf('/') > 0;
+      const route = '/_holdem/nickname';
+      let target = new URL(route, here.origin);
+      if (localIis) target.port = '18788';
+      // Local IIS remains usable when only the preview listener is active.
+      // A remote game origin needs explicit trust on the player's Windows host.
+      const other = new URL(target);
+      if (localIis) other.port = '18763';
+      const loopback = here.hostname === '127.0.0.1' || here.hostname === 'localhost';
+      const windows = /win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+      const state = {name:'', active:false, busy:false, generation:0, reading:false};
+      async function request(url, operation, body) {
+        const controller = new AbortController();
+        const timed = setTimeout(() => controller.abort(), 1600);
+        try {
+          const response = await fetch(url, {
+            method:'POST', body:body || '', credentials:'omit', cache:'no-store', redirect:'error',
+            referrerPolicy:'no-referrer', headers:{ 'X-Holdem-Profile':operation },
+            signal:controller.signal, keepalive:operation !== 'read'
+          });
+          if (!response.ok) return null;
+          const result = await response.json();
+          return typeof result.nickname === 'string' && result.nickname.length <= 12 ? result.nickname : null;
+        } catch (_) { return null; }
+        finally { clearTimeout(timed); }
+      }
+      async function reload() {
+        if (state.busy || state.reading || document.hidden && state.active) return;
+        const version = ++state.generation;
+        state.reading = true;
+        try {
+          const urls = [target];
+          if (localIis) urls.push(other);
+          if (windows && !loopback && !state.active) urls.push(new URL(route, 'http://127.0.0.1:18788/'));
+          for (const url of urls) {
+            const name = await request(url, 'read');
+            if (state.generation !== version || state.busy) return;
+            if (name === null) continue;
+            const resolved = new URL(url);
+            if (localIis && url === other) other.port = target.port;
+            target = resolved;
+            state.active = true;
+            state.name = name;
+            break;
+          }
+        } finally { state.reading = false; }
+      }
+      state.write = async function (name, seed) {
+        if (!state.active) return true; // A remote browser retains its own IndexedDB profile.
+        const version = ++state.generation;
+        state.busy = true;
+        if (!seed) state.name = name;
+        const result = await request(target, seed ? 'seed' : 'save', name);
+        if (state.generation !== version) return true;
+        state.busy = false;
+        if (result === null) return false;
+        state.name = result;
+        return true;
+      };
+      state.ready = reload();
+      window.addEventListener('focus', () => { if (state.active || localIis) reload(); });
+      document.addEventListener('visibilitychange', () => { if ((state.active || localIis) && !document.hidden) reload(); });
+      setInterval(() => { if (state.active && !document.hidden) reload(); }, 3000);
+      return state;
+    }
+    // Unity chooses its IndexedDB directory during startup. Strip room path
+    // segments before that step, then pass the invitation once in memory.
+    // Opening a QR link and a normal launch must share the same local profile.
+    let startupRoom = '';
+    if (location.hash.indexOf('#/room/') === 0) {
+      startupRoom = location.hash.length <= 320 ? location.hash : '#/room/';
+      try {
+        history.replaceState(history.state, '', location.pathname + location.search);
+      } catch (_) { /* The room bridge can also read the original fragment. */ }
+    }
     function failed(reason) {
       loading.hidden = false;
       message.textContent = reason;
@@ -56,11 +141,15 @@
         failed('当前环境无法启用 WebGL 2 或 WebAssembly，请开启图形加速或更换浏览器。');
         return;
       }
+      const profile = playerNameStore();
       const script = document.createElement('script');
       script.src = 'Build/{{{ LOADER_FILENAME }}}';
       script.onerror = () => failed('未能加载启动文件，请检查站点和网络连接。');
-      script.onload = () => {
+      script.onload = async () => {
+        await profile.ready;
         createUnityInstance(canvas, {
+          holdemPlayerName: profile,
+          holdemStartupRoom: startupRoom,
           dataUrl: 'Build/{{{ DATA_FILENAME }}}',
           frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
           codeUrl: 'Build/{{{ CODE_FILENAME }}}',
@@ -83,6 +172,7 @@
           progress.value = percent;
           message.textContent = percent >= .99 ? '正在准备牌桌…' : '正在加载  ' + Math.floor(percent * 100) + '%';
         }).then(() => {
+          startupRoom = '';
           loading.hidden = true;
           canvas.focus();
         }).catch(err => {

@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PC 本地服务器管理 · 同机共享排行榜 · 评审稿 02 | 德州扑克练习室</title>
+<style>
+/* 独立离线评审页。正文沿用项目文档的浅色纸面，深色区域仅表示客户端预览。 */
+:root{--paper:#f6f6f0;--ink:#132f2a;--muted:#526b64;--line:#cddbd3;--jade:#00694e;--pale:#e2f1e8;--gold:#ffda8c;--mint:#88e9bb;--pad:clamp(14px,2.55vw,68px);--gap:clamp(16px,2.1vw,44px);scroll-padding-top:86px;font:16px/1.7 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body,h1,h2,h3,h4,p,ul,ol,figure,dl,dd{margin:0}
+h1,h2,h3,h4{line-height:1.32;text-wrap:balance}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:var(--jade);text-underline-offset:4px}
+button,select{cursor:pointer}
+button{border:none;background:transparent;padding:0;line-height:1.4}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #19b992;outline-offset:3px}
+button:not(:disabled):hover{filter:brightness(1.09)}
+[hidden]{display:none!important}
+svg{vertical-align:middle}
+.i{display:inline-block;flex:none;width:1.18em;height:1.18em;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+code,kbd,.mono{font-family:Consolas,"Courier New",monospace;font-size:.95em;overflow-wrap:anywhere}
+code,kbd{background:#e5ebe4;border-radius:4px;padding:2px 4px}
+p,td,li,dd,.wrap{overflow-wrap:anywhere}
+small,.micro{font-size:13px;line-height:1.55}
+.flex,.brand,nav,.row,.actions,.pill,.textbtn,.status,.demohead,.toolbar,.chip,.navright{display:flex;align-items:center;gap:10px}
+.row{justify-content:space-between;flex-wrap:wrap}
+.row>*{min-width:0}
+.brand{color:var(--ink);font-weight:750;white-space:nowrap}
+.brand svg{width:34px;height:34px}
+nav{position:sticky;top:0;z-index:5;padding:12px var(--pad);background:#fcfdf8f7;border-bottom:1px solid var(--line);gap:2vw}
+.navright{margin-left:auto;gap:clamp(12px,2vw,40px)}
+.navright a{font-size:14px;font-weight:600;color:#415e55;text-decoration:none}
+.navright a:hover,.textbtn:hover{color:var(--jade);text-decoration:underline}
+.textbtn{font-size:14px;font-weight:650;color:var(--jade);gap:6px}
+main{padding:0 var(--pad)}
+header{display:flex;align-items:end;justify-content:space-between;gap:18px;padding:clamp(19px,2vw,38px) 0 22px}
+h1{font-size:clamp(30px,2.8vw,54px);letter-spacing:-.035em}
+header p{margin-top:7px;color:var(--muted);font-size:clamp(15px,1.14vw,19px)}
+.stamp{text-align:right;font-size:13px;color:var(--muted);flex:none}
+.stamp b,.pill{display:inline-flex;border-radius:6px;align-items:center;font-size:13px;color:var(--jade);font-weight:700;background:#dfede2;padding:3px 10px;gap:6px}
+.stamp b{margin-bottom:5px;border:1px solid #c1daca}
+#demo{display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,23vw,430px);gap:var(--gap);align-items:start}
+.casebar{display:grid;gap:8px}
+.casebar>button{border:1px solid var(--line);background:#fdfdf9;border-radius:10px;display:grid;grid-template-columns:26px 1fr 14px;gap:10px;align-items:center;text-align:left;padding:clamp(8px,.68vw,13px) 12px}
+.casebar .caseid{font-size:13px;font-weight:750;color:var(--jade);background:#e7f0e8;text-align:center;border-radius:6px;line-height:26px}
+.casebar small,.advice small{display:block;color:var(--muted);margin-top:4px}
+.casebar .i{width:15px;color:var(--muted)}
+.casebar button[aria-pressed=true]{background:#e1f3e9;border-color:#248069;box-shadow:inset 3px 0 #167057}
+.casebar button[aria-pressed=true] .caseid,.positive{background:var(--jade);color:#fff}
+aside h2{font-size:19px}
+aside>.row{margin-bottom:14px}
+.advice{margin-top:15px;padding:14px 0 0;border-top:1px solid var(--line);font-size:14px}
+.advice b{color:var(--jade)}
+.advice p{margin-top:5px}
+/* 首页保留已有工具位。服务按钮与列表共享同一个已验证数量。 */
+.game{min-width:0;color:#f7fdf8;background:radial-gradient(ellipse at 48% 18%,#1d5948,#09392f 70%,#082f28);border:1px solid #143b30;border-radius:16px;box-shadow:0 8px 26px #0c3d3014;overflow:hidden;font-size:clamp(14px,1.02vw,18px)}
+.demohead{background:#082e27;justify-content:space-between;padding:9px 1.3em;color:#ccdfd7;font-size:13px;flex-wrap:wrap}
+.demohead .flex{gap:7px}
+.demohead .i{color:var(--mint)}
+.game button{transition:background .16s,border-color .16s}
+.toolbar{justify-content:space-between;padding:1.12em 1.4em .25em;flex-wrap:wrap;gap:8px}
+.toolbar>div{display:flex;gap:8px;flex-wrap:wrap}
+.ghost,.game .btn,.homebtn,.status{min-height:39px;border-radius:8px;padding:.56em .9em;display:inline-flex;align-items:center;justify-content:center;gap:.45em;border:1px solid #ffffff30;background:#ffffff09;color:#e2f0eb;font-weight:600}
+.ghost{color:#c0d7ce;font-weight:500}
+.ghost.gold{color:var(--gold)}
+.homebtn{color:#e7fff4;border-color:#8bdbb1;background:#1d6952}
+.homebtn .num{display:inline-grid;place-items:center;min-width:1.6em;height:1.6em;border-radius:6px;background:#a0f6c6;color:#103d31;font-weight:800}
+.homebtn[aria-expanded=false]{box-shadow:0 0 0 4px #b2ffd92a}
+.stage{padding:1em 1.4em 1.4em;display:grid;min-height:33em}
+.stage>*{grid-area:1/1;min-width:0}
+#home{align-self:center;display:grid;justify-items:center;gap:12px;padding:.6em 0 2em;text-align:center}
+.homeart{width:clamp(135px,13vw,235px)}
+#home h2{font-size:2.1em;margin-bottom:5px}
+.homemodes{width:min(100%,31em);display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:1.07em}
+.homemodes span:nth-child(-n+2){font-size:1.2em;padding:1em .3em;font-weight:700}
+.homemodes span:nth-child(1){background:var(--gold);color:#14372f}
+.homemodes span:nth-child(2){background:#218764;color:white}
+.panel{align-self:center;border-radius:13px;border:1px solid #65988491;box-shadow:0 7px 22px #001e1940;background:#0d302a;color:white;min-width:0}
+.paneltop{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:1em 1.3em;border-bottom:1px solid #365750;flex-wrap:wrap}
+.paneltop h2{font-size:1.35em;display:flex;align-items:center;gap:.4em}
+.paneltop h2 .i{color:var(--mint)}
+.paneltop .flex{gap:.75em}
+.game .dim{color:#b3cec4}
+button.x,button.refresh{color:#d9ede5;display:flex;align-items:center;gap:6px;min-height:32px}
+button.x{font-size:1.3em;padding:0 4px}
+button.refresh{color:var(--mint)}
+.mgr{display:grid;grid-template-columns:clamp(185px,18vw,320px) minmax(0,1fr)}
+.sidebar{background:#092a24;padding:.85em;display:flex;flex-direction:column;gap:.65em;border-right:1px solid #365750}
+.sidecap{display:flex;align-items:center;justify-content:space-between;font-size:.9em;color:#b5cdc4;padding:.14em .3em;gap:4px}
+.port{position:relative;text-align:left;padding:.72em;border:1px solid #36574e;border-radius:9px;background:#143831;display:grid;gap:.38em}
+.port[aria-pressed=true]{border-color:#83dfad;background:#1a5140}
+.port strong{font:700 1.3em/1.25 Consolas,monospace;letter-spacing:.02em}
+.port small{display:block;color:#c0dbd0;font-size:.9em}
+.dot{width:.55em;height:.55em;display:inline-block;border-radius:50%;background:currentColor;flex:none}
+.port .row{gap:5px}
+.up{color:var(--mint)}
+.down{color:#c3d3ce}
+.warn{color:var(--gold)}
+.port .up,.port .down,.port .warn,.status{display:inline-flex;align-items:center;gap:.35em;font-size:.88em}
+
+.content{padding:1em 1.28em;min-width:0;display:grid;align-content:start;gap:.68em}
+.servername{display:flex;align-items:center;gap:.6em;flex-wrap:wrap}
+.servername h3{font-size:1.24em}
+.chip{display:inline-flex;background:#214b40;color:var(--mint);font-weight:600;border-radius:5px;font-size:.86em;padding:.22em .55em}
+.chip.read{background:#455047;color:#ffdfaa}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.facts div{display:grid;gap:1px}
+.facts b{font-weight:650}
+.facts small{color:#afcbc0;font-size:.87em}
+.actions{flex-wrap:wrap;gap:.6em}
+.game .btn{font-size:.96em;min-height:38px;color:white;background:#1c473c}
+.game .btn.main{background:#91eab9;color:#0d302a;border-color:transparent}
+.game .btn.red{color:#ffd1c6;border-color:#ab7165;background:#482f29}
+.game .btn.red.solid{background:#ad493c;color:white}
+.game .btn:not(:disabled):hover,.port:hover{border-color:#abf5ce}
+.ledger{border-bottom:1px solid #507366;padding:1em 1.25em;background:#163f35}
+.ledger h3{font-size:1.12em;display:flex;align-items:center;gap:7px;color:var(--gold)}
+.ledger p{margin:.4em 0 0;font-size:.94em}
+.explain{font-size:.93em;background:#1d443a;padding:.65em .85em;border-radius:7px;line-height:1.6;color:#d2ecdf}
+.explain.alert{background:#493c2a;color:#ffe0a4}
+.path{color:#d0e9d9;font-size:.9em;overflow-wrap:anywhere}
+.switcharea{padding:.86em 1.25em;border-top:1px solid #365750}
+.switch{display:flex;align-items:center;width:100%;justify-content:space-between;gap:10px;text-align:left;font-weight:600}
+.switch span{display:flex;align-items:center;gap:8px;color:#bfd1cc}
+.switch[aria-checked=true] span{color:var(--mint)}
+.rail{display:block;width:48px;height:27px;background:#536c64;border-radius:16px;padding:3px;flex:none}
+.rail:after{content:"";display:block;width:21px;height:21px;background:white;border-radius:50%;transition:transform .16s}
+.switch[aria-checked=true] .rail{background:#228765}
+.switch[aria-checked=true] .rail:after{transform:translateX(21px)}
+.switcharea small{display:block;margin-top:.22em}
+.footnote{color:var(--muted);font-size:13px;margin-top:9px;display:flex;align-items:baseline;gap:.55em}
+.footnote .i{transform:translateY(2px)}
+#modal{margin:auto;width:min(92vw,490px);padding:0;border:1px solid #578570;border-radius:16px;background:#11382f;color:white;box-shadow:0 26px 85px #0005}
+#modal::backdrop{background:#041a16ab}
+#modal>div{padding:23px}
+#modal p{margin:12px 0;color:#daeee5}
+#modal .actions{justify-content:flex-end;margin-top:20px}
+#modal label{display:block;color:#ffdf9e;font-weight:600}
+#modal input{width:100%;background:#092b25;color:white;padding:9px 12px;border:1px solid #689988;border-radius:7px;margin-top:6px}
+#modal h3{font-size:21px}
+#modal small{display:block;color:#b8d6cb;margin-bottom:8px}
+
+/* 排行榜位于端口详情以外。浅色试算区的按钮专供评审，产品内只可查询。 */
+.subtitle{color:var(--jade);font-size:.68em;display:inline-block;letter-spacing:-.03em;margin-left:.62em;border-left:1px solid #9ab6a6;padding-left:.85em;vertical-align:12%}
+#board .actions{gap:.5em}
+#board .btn{font-size:.91em;padding:.48em .78em;min-height:35px}
+#board .chip{font-size:.85em;background:#0f3128}
+#board .notice{color:var(--gold);line-height:1.55}
+.boardline{display:flex;align-items:center;flex-wrap:wrap;gap:.62em}
+#board .metricline{color:#d0e4d9}
+#board .metricline b{color:white}
+#board .metricline strong{color:var(--mint)}
+.game .negative{color:#ffb59f}
+.game .divider{color:#729c89;margin:0 .65em}
+#lab{padding:14px 15px;background:#e5eee3;border:1px solid #bad2c0;border-radius:11px;margin-bottom:16px}
+#labhead .textbtn{font-size:13px;min-height:26px}
+#labhead{gap:7px}
+#labtext{font-size:13px;line-height:1.55;margin:7px 0;color:#365649}
+#lab .simactions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+#lab .simactions button{background:#fcfffa;border:1px solid #aac5b4;color:#0b5d46;flex:1;font-size:13px;font-weight:650;padding:8px 3px;border-radius:7px;white-space:nowrap}
+#lab .simactions button:hover:not(:disabled){background:#135c46;color:white}
+#lab .simactions button.primary{color:white;background:#0c634c}
+.math{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:8px;text-align:center}
+.math>div{background:#ffffffa8;border-radius:8px;padding:6px 3px}
+.math span{display:block;font-size:12px;font-weight:600;color:#516a61}
+.math b{display:block;font:700 clamp(19px,1.55vw,26px)/1.22 Consolas,monospace;color:#0a7856;overflow-wrap:anywhere}
+.math b.loss{color:#ac4534}
+.math .sum{background:#0d503e;color:white}
+.math .sum b{color:#ffdc95}
+.math .sum span{color:#d0ebdb}
+#lab small{font-size:12px}
+#labhead .textbtn:disabled{color:#536d62}
+.ghost.gold#rankButton{background:#72592733;border-color:#d2ba785e}
+.ghost.gold#rankButton:hover{border-color:var(--gold)}
+#rankDialog{width:min(480px,93vw);padding:0;margin:auto;border:1px solid #578570;border-radius:16px;color:white;background:#10372e;box-shadow:0 25px 90px #0005}
+#rankDialog::backdrop{background:#041a16ab}
+#rankDialog .game{padding:20px}
+#rankDialog .btn{flex:1}
+#rankDialog [aria-pressed=true]{border-color:var(--mint);background:#195a46;color:white}
+#rankDialog .actions{margin:16px 0 10px}
+#rankRows{margin:14px 0;font-size:1em}
+#rankRows .rankline{display:grid;grid-template-columns:18% 45% 37%;align-items:center;gap:0;padding:10px 14px;text-align:left;font-size:1.07em;border-bottom:1px solid #ffffff22}
+.rankline span:last-child{text-align:right}
+#rankRows .colname{font-size:.9em;font-weight:600;color:var(--mint);background:#081e1b55}
+#rankRows .rankline span:first-child{color:var(--gold)}
+#rankRows .rankline:not(.colname) span:last-child{color:var(--mint);font-weight:650}
+#rankTitle{font-size:1.28em}
+#rankOrigin{line-height:1.55}
+#rankDialog .dim{line-height:1.65;font-size:.92em}
+h3 a, .copy a{font-weight:600}
+#statusMsg:empty{display:none}
+#statusMsg{padding:.65em 1.25em;background:#28483d;color:#fff0bb;font-size:.92em;overflow-wrap:anywhere}
+#lab .tiny{font-size:12px;color:var(--muted)}
+#demo .advice{font-size:13px}
+#demo .advice p{display:inline;line-height:1.7}
+#demo .casebar small{font-size:12.5px}
+#demo .casebar b{font-size:15px}
+#compactCases,#paperNotes{display:none}
+#compactCases select{min-width:0;flex:1;background:#fffefa;border:1px solid #b5cfc1;font-size:14px;padding:9px;border-radius:8px}
+#demo #reviewTitle{font-size:18px}
+#demo .casebar{gap:7px}
+#demo aside>.row{margin-bottom:10px}
+#demo .casebar small{margin-top:2px}
+/* 审核与验收。大屏并排放置短段落，小屏把表头转为行内标签。 */
+.chapter{margin-top:clamp(32px,3.4vw,60px);border-top:1px solid #b7ccc1;padding-top:clamp(18px,1.8vw,32px)}
+.chapter h2{font-size:clamp(23px,1.9vw,36px);display:flex;align-items:baseline;gap:.58em;margin-bottom:.8em}
+.chapter h2 span{font:600 .7em/1 Consolas,monospace;color:#358269}
+h3{font-size:1.1em}
+.split,.triple{display:grid;gap:var(--gap);align-items:start}
+.split{grid-template-columns:repeat(2,minmax(0,1fr))}
+.triple{grid-template-columns:repeat(3,minmax(0,1fr))}
+.copy h3{margin-bottom:.5em}
+.copy p,.copy li,.copy dd{color:#425e55}
+.copy strong,.copy b{color:var(--ink)}
+.copy p+p,.copy li+li{margin-top:.55em}
+ul,ol{padding-left:1.35em}
+li::marker{color:var(--jade);font-weight:700}
+.caption,.note{font-size:14px;color:var(--muted);margin-top:12px}
+.note{padding:13px 18px;background:#e3eee5;border-left:3px solid #368367;border-radius:0 8px 8px 0;color:#244c40;line-height:1.8}
+table{border-collapse:separate;border-spacing:0;width:100%;text-align:left;line-height:1.65;font-size:clamp(14px,1vw,17px);border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#fefefa}
+thead{color:#204e41;background:#e2ede5}
+th,td{vertical-align:top;padding:.83em 1.15em}
+td{border-top:1px solid #dae4dd;color:#3b564c}
+td:first-child{color:var(--ink);font-weight:700}
+tbody tr:hover{background:#f4f9f4}
+.data th:first-child{width:15%}
+.data th:nth-child(2){width:38%}
+#check th:first-child{width:16%}
+#check th:nth-child(2){width:36%}
+.subhead{margin:1.45em 0 .75em}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-radius:11px;overflow:hidden;border:1px solid var(--line);background:#fdfefa;margin-top:16px}
+.flow div{padding:clamp(14px,1.5vw,26px);border-left:1px solid var(--line)}
+.flow div:first-child{border-left:0}
+.flow b{display:block;color:var(--jade);margin-bottom:.42em}
+.flow p{font-size:.95em;color:#39574f}
+details{padding:1em 0;border-bottom:1px solid var(--line)}
+summary{cursor:pointer;color:var(--jade);font-weight:700}
+details .split,details p{margin-top:.85em}
+.review{background:#e4efe7;margin:38px calc(-1 * var(--pad)) 0;padding:30px var(--pad);border:0}
+.review label{display:grid;gap:6px;font-weight:650;min-width:0}
+.review textarea,.review select{width:100%;max-width:100%;min-width:0;font-size:15px;font-weight:400;background:#fffefa;border:1px solid #b5cfc1;border-radius:7px;padding:10px;color:var(--ink)}
+.review textarea{resize:vertical}
+.review .row{margin-top:12px}
+.positive{padding:11px 18px;border-radius:8px;font-weight:650}
+footer{background:#10372e;color:#d2e8dd;padding:17px var(--pad);font-size:14px}
+footer a{color:var(--mint)}
+@media(min-width:1650px){.game{font-size:clamp(17px,1vw,21px)}.casebar button{font-size:18px}.casebar small,.advice,.copy{font-size:17px}aside h2{font-size:23px}}
+@media(max-width:1170px){#demo{grid-template-columns:1fr}aside{display:grid;gap:12px}aside>.row{margin:0}.casebar{grid-template-columns:repeat(3,minmax(0,1fr))}.casebar>button{display:block;padding:12px;font-size:14px}.casebar .caseid,.casebar .i{display:none}.advice{margin:0;padding-top:10px}.advice p{display:inline}.mgr{grid-template-columns:26% minmax(0,1fr)}.stage{min-height:0}.game{font-size:16px}}
+@media(max-width:920px){.navright a:nth-child(2),.navright a:nth-child(4){display:none}.triple,.split{grid-template-columns:1fr}.flow{grid-template-columns:1fr 1fr}.flow div:nth-child(odd){border-left:0}.flow div:nth-child(n+3){border-top:1px solid var(--line)}.game{font-size:14px}.casebar>button small{display:none}.casebar>button{text-align:center}.stage{padding:.95em}.toolbar{padding:.9em .95em .1em}.mgr{grid-template-columns:192px minmax(0,1fr)}.content{padding:1em}.stamp{display:none}}
+@media(max-width:720px){nav{position:static;padding:10px var(--pad)}.brand{font-size:15px}.brand svg{width:29px;height:29px}.navright a{display:none}.navright a:last-of-type{display:inline}.navright button{font-size:0}.navright button .i{font-size:17px}.navright{gap:14px}.stage{padding:9px}.toolbar{padding:10px 9px 2px}.ghost,.homebtn{padding:7px 9px;min-height:36px;font-size:13px}.toolbar .ghost .i{display:none}.paneltop{padding:10px 12px;gap:4px}.paneltop h2{font-size:17px}.paneltop .flex{gap:7px}.mgr{grid-template-columns:1fr}.sidebar{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:0;border-bottom:1px solid #365750;padding:12px}.sidecap{grid-column:1/-1;padding:0}.port{padding:9px;gap:3px}.port strong{font-size:16px}.content{padding:13px;gap:12px}.switcharea{padding:12px}.demohead{padding:9px 11px;font-size:12px;gap:4px}.casebar{grid-template-columns:1fr 1fr}.flow{grid-template-columns:1fr}.flow div+div{border:0;border-top:1px solid var(--line)}table,tbody,tr,td{display:block;width:100%}thead{display:none}tr+tr{border-top:1px solid var(--line)}tr{padding:10px 13px}td{border:0;padding:.25em 0}td:first-child{font-size:16px;color:var(--jade)}td+td:before{content:attr(data-label) "　";font-weight:700;color:var(--ink)}.chapter h2{font-size:22px}.switch{font-size:14px}header{padding:18px 0}.review .row{align-items:start}.game .btn{font-size:13px}.toolbar>div{gap:5px}}
+@media(max-width:510px){.toolbar>div{display:contents}.toolbar .ghost{display:flex;padding:5px 8px;min-height:32px}.toolbar{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.toolbar .homebtn{grid-row:2;grid-column:1/-1}.demohead>span:first-child{display:none}.toolbar .ghost{font-size:12px}.paneltop small{display:none}.paneltop h2 .i{display:none}.port .row{gap:3px}.facts{column-gap:8px}.game .btn{padding:.45em .65em}.demohead .flex .i{display:none}#home h2{font-size:1.65em}.homemodes{font-size:.92em}.port small{font-size:12px}.game{border-radius:11px}.switcharea small{font-size:12px}.demohead{justify-content:center}.servername+.dim{font-size:12px}}
+@media(min-width:1171px) and (max-height:810px){nav{padding-block:8px}header{padding:14px 0}header p{margin-top:4px}.stage{padding-block:12px}.paneltop{padding-block:.65em}.content{gap:.75em;padding-block:.85em}.switcharea{padding-block:.6em}.toolbar{padding-top:12px}.casebar>button{padding-block:10px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(min-width:1640px){#demo .casebar b{font-size:18px}#demo .casebar small,#demo .advice,#labtext,#lab .simactions button{font-size:15px}}
+@media(max-width:1260px){#board .btn{padding:.42em .59em}.subtitle{margin-left:.24em;padding-left:.6em}}
+@media(min-width:1171px) and (max-height:850px){#demo .casebar small{display:none}#demo .casebar>button{padding:10px 12px}#lab{margin-bottom:12px}#demo .advice{margin-top:11px;padding-top:10px}.ledger{padding:.75em 1.2em}.sidebar{padding:.7em}.port{gap:.22em;padding:.69em}}
+@media(max-width:1170px){#demo aside{gap:6px}#lab{display:grid;grid-template-columns:1fr 1fr;align-items:center;column-gap:18px;margin-bottom:6px}#labhead{grid-column:1/-1}#labtext{grid-area:2/1}#mathRow{grid-area:2/2}#lab .simactions{grid-column:1/-1}#demo .advice{margin-top:3px}#demo aside>.row{margin:4px 0}#lab .simactions button{padding:10px 6px}}
+@media(max-width:920px){#board .actions{gap:6px}.ledger .row{gap:6px}.ledger{padding:.95em 1em}#board .metricline{margin-top:8px}.facts{grid-template-columns:repeat(4,1fr)}.subtitle{border:0;padding:0;margin:0;display:block;line-height:1.6}#demo .casebar b{font-size:14px}}
+@media(max-width:720px){#lab{display:block;margin:0 0 6px}#board .btn{font-size:13px}.facts{gap:6px}.facts small{font-size:12px}#labtext{font-size:14px}.content{gap:10px}.ledger{padding:12px}.sidebar{padding:10px 11px}.game .divider{margin:0 4px}#board .boardline{gap:6px}#rankDialog .game{padding:14px}#rankRows .rankline{padding:9px 8px}#rankDialog .btn{white-space:nowrap;padding-left:4px;padding-right:4px}.navbar{display:none}.demohead>span:first-child{display:none}#demo .casebar b{font-size:13px}.casebar>button{padding:11px 5px}}
+@media(max-width:390px){#board .btn{font-size:12px;min-height:33px;padding:6px}.ledger .row{display:block}.ledger .actions{margin-top:9px}.facts{grid-template-columns:1fr 1fr}.boardline h3{font-size:14px}}
+/* 窄屏先放试算控件，避免反复滚动才能换场景。 */
+@media screen and (max-width:1170px){
+ #demo{gap:12px}
+ #demo aside{display:contents}
+ #compactCases{display:flex;align-items:center;gap:14px;font-weight:700;grid-row:1}
+ #lab{grid-row:2;margin:0}
+ #demo aside>.row,#cases{display:none}
+ #demo figure{grid-row:3}
+ #demo .advice{grid-row:4}
+ #compactCases .textbtn{font-weight:600}
+ #labtext{margin-block:5px}
+}
+@media screen and (max-width:510px){#compactCases{gap:8px;font-size:13px}#compactCases select{font-size:13px}#compactCases .textbtn{font-size:13px}#lab{padding:10px 12px}#labtext{font-size:13px}.demohead{padding:7px 10px}}
+@media screen and (min-width:1171px) and (max-width:1360px){#demo .casebar small{display:none}#demo .casebar>button{padding-block:11px}}
+@media print{
+ @page{size:A4;margin:12mm}
+ :root{font-size:9.6pt;line-height:1.55;--pad:0px;--gap:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ nav{position:static;background:white}#lab .simactions,#labhead button,#rankDialog{display:none!important}#lab{padding:8px 10px;margin-bottom:5px}.math{margin:0}.math>div{padding:3px}.math b{font-size:15px}.subtitle{display:inline-block}.advice{display:none}.navright,.textbtn,.positive,#copyHint,dialog,.review textarea,#suggestionLabel{display:none!important}
+ header{padding:12px 0}.stamp{display:block}.game{font-size:10pt;box-shadow:none}.mgr{grid-template-columns:27% 1fr}.stage{padding:10px}.casebar{grid-template-columns:repeat(3,1fr)}.casebar>button{padding:6px;font-size:9pt}.casebar small{display:none}
+ #demo{display:block}aside{margin-top:10px}.chapter{margin-top:15px;padding-top:12px}.chapter h2{font-size:16pt}h2,h3,summary{break-after:avoid}
+ .split{grid-template-columns:repeat(2,minmax(0,1fr))}.triple{grid-template-columns:1fr}.flow{grid-template-columns:1fr 1fr}
+ table{font-size:9.2pt;line-height:1.55}th,td{padding:5px 8px}.note,.caption{font-size:9.2pt;line-height:1.55}#check{break-before:page}tr,.game,.flow,.review,.note,.copy>div,details{break-inside:avoid}.review{padding:12px}#decisions{display:none}#paperNotes{display:block}
+ #paperNotes p{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border:1px solid #abcabb;border-radius:6px;padding:14px;line-height:1.85}
+ #paperNotes h3{margin:17px 0 9px}#paperNotes li{margin:8px 0}
+ #paperNotes .notelines{background:repeating-linear-gradient(transparent 0 31px,#abc2b7 31px 32px);height:224px;break-inside:avoid}
+ #paperNotes .signature{display:flex;justify-content:space-between;margin:20px 0 12px;color:#425e55}
+ .review{break-inside:auto}.review>p{display:none}
+}
+@media print{#migration,#reset-rules,#build h3.subhead,#review{break-before:page}#build .split.copy{line-height:1.48;font-size:9.3pt}#build table{font-size:9pt}#migration .flow div,#reset-rules .flow div{padding:10px 13px}#now td:first-child{white-space:nowrap}.chapter>.copy,.chapter .copy p,.chapter .copy li{orphans:2;widows:2}#reset-rules .copy li+li{margin-top:.3em}#build .copy h3{margin-bottom:.2em}#build .copy p+p{margin-top:.35em}}
+</style>
+</head>
+<body id="top">
+<!-- 紧凑的线性图标与牌桌配色，文件可单独复制到其他电脑打开。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.1M6 17.5h.1M15 6.5h3M15 17.5h3"/></symbol>
+<symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></symbol>
+<symbol id="ico-refresh" viewBox="0 0 24 24"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0114-3l3 4M3 14l3 4a8.5 8.5 0 0014-3"/></symbol>
+<symbol id="trophy" viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 01-12 0zM6 5H2v2q0 6 6 6M18 5h4v2q0 6-6 6M12 15v5m-5 1h10"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/></symbol>
+<symbol id="log" viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 8h7M9 12h7M9 16h4"/></symbol>
+<symbol id="ico-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+<symbol id="print" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v7H6zM17 11h1"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></symbol>
+</defs></svg>
+<nav aria-label="评审导航">
+<div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#0b4b3b"/><path d="M18 5C14 11 7 13 7 20c0 5 6 8 10 3l-3 7h8l-3-7c4 5 10 2 10-3 0-7-7-9-11-15" fill="#ffdb90"/></svg>德州扑克练习室</div>
+<div class="navright"><a href="#demo">交互预览</a><a href="#rules">互通规则</a><a href="#migration">历史合并</a><a href="#reset-rules">清榜保护</a><a href="#build">实现方案</a><a href="#check">验收清单</a><a href="#review">审核意见</a><button type="button" class="textbtn" id="printDoc" aria-label="打印评审稿"><svg class="i"><use href="#print"/></svg>打印</button></div>
+</nav>
+<main>
+<header>
+<div><h1>PC 本地服务器管理 <span class="subtitle">同机共享排行榜</span></h1><p>同一台电脑上的新版房间服务共用一份榜单。玩家在 18788 赢 120，再到 18763 输 40，从两个端口查到的都是 <b>+80</b>。</p></div>
+<div class="stamp"><b>开发评审稿 &nbsp; 02　·　待审核</b><br>Windows 客户端　/　2026.12.22</div>
+</header>
+<section id="demo" aria-label="本地服务器交互预览">
+<div id="compactCases"><label for="caseSelect">试用场景</label><select id="caseSelect"></select><button class="textbtn" id="caseReset">重置</button></div>
+<figure>
+<div class="game">
+<div class="demohead"><span class="flex"><svg class="i"><use href="#monitor"/></svg>PC 首页　/　交互预览</span><span>模拟数据 · 不会访问本机服务或文件</span></div>
+<div class="toolbar">
+<div><span class="ghost"><svg class="i"><use href="#log"/></svg>版本日志</span>
+<button class="homebtn" id="entry" aria-controls="panel" aria-expanded="true"><svg class="i"><use href="#server"/></svg>本地服务器 <span class="num" id="total">2</span></button></div>
+<div><span class="ghost"><svg class="i"><use href="#user"/></svg>修改昵称</span><button class="ghost gold" id="rankButton"><svg class="i"><use href="#trophy"/></svg>排行榜</button></div>
+</div>
+<div class="stage">
+<div id="home" hidden>
+<svg class="homeart" viewBox="0 0 220 210" aria-hidden="true">
+<circle cx="110" cy="107" r="94" fill="#174b3d" stroke="#57816d"/><circle cx="110" cy="107" r="83" fill="none" stroke="#437565"/>
+<g transform="rotate(-15 75 105)"><rect x="36" y="39" width="81" height="117" fill="#fdfbf0" rx="9"/><g fill="#b9493c" font-family="Georgia" font-weight="bold"><text x="43" y="65" font-size="22">Q</text><text x="57" y="117" font-size="49">♥</text></g></g>
+<g transform="rotate(12 143 100)"><rect x="96" y="30" width="82" height="119" fill="#061e1b" opacity=".2" rx="9"/><rect x="99" y="28" width="82" height="119" fill="#fffef5" rx="9"/><g fill="#153832" font-family="Georgia" font-weight="bold"><text x="106" y="55" font-size="23">A</text><text x="118" y="111" font-size="56">♠</text></g></g>
+<g stroke="#0c362a" stroke-width="3"><circle cx="75" cy="164" r="23" fill="#c76151"/><circle cx="114" cy="170" r="21" fill="#338e79"/><circle cx="155" cy="153" r="28" fill="#ffda8c"/></g>
+<g fill="none" stroke="#fff1bd" stroke-dasharray="6 7" stroke-width="5"><circle cx="75" cy="164" r="17"/><circle cx="114" cy="170" r="15"/><circle cx="155" cy="153" r="22" stroke="#b28743"/></g>
+</svg>
+<h2>德州扑克练习室</h2><div class="homemodes"><span class="ghost">单机练习</span><span class="ghost">联机对战</span><span class="ghost">玩法与牌型</span><span class="ghost gold">新手引导</span></div>
+<small class="dim" id="homeWeb"></small><p class="warn">点左上角「本地服务器」查看后台服务</p>
+</div>
+<section class="panel" id="panel" aria-label="本地服务器管理面板">
+<div class="paneltop">
+<h2><svg class="i"><use href="#server"/></svg>本地服务器</h2>
+<div class="flex"><small class="dim" id="updated"></small><button class="refresh" id="refresh"><svg class="i"><use href="#ico-refresh"/></svg>刷新</button><button class="x" id="close" aria-label="关闭面板，返回首页"><svg class="i"><use href="#ico-close"/></svg></button></div>
+</div>
+<section id="board" class="ledger" aria-live="polite" aria-label="所有接入端口共用的排行榜"></section>
+<div class="mgr">
+<div class="sidebar" id="list" role="group" aria-label="选择本机端口"></div>
+<div class="content" id="detail" aria-live="polite"></div>
+</div>
+<div id="statusMsg" role="status"></div>
+<div class="switcharea">
+<button id="share" class="switch" role="switch" aria-checked="true" aria-label="启动时自动共享网页版">启动时自动共享网页版<span><b id="onoff">开</b><i class="rail"></i></span></button>
+<small class="dim" id="shareNote"></small>
+</div>
+</section>
+</div>
+</div>
+<figcaption class="footnote"><svg class="i"><use href="#info"/></svg><span>点「排行榜」对照 PC 和网页版的查询结果。点 × 返回首页。所有操作均为离线模拟，切换场景会还原示例。</span></figcaption>
+</figure>
+<aside>
+<section id="lab" aria-label="仅用于评审的模拟结算">
+<div class="row" id="labhead"><h2 id="reviewTitle">模拟结算 · 飞鱼</h2><button type="button" class="textbtn" id="again">重发上一手</button></div>
+<div id="mathRow" class="math" aria-live="polite"></div>
+<p id="labtext"></p>
+<div class="simactions" id="simactions"></div>
+</section>
+<div class="row"><h2>试用场景</h2><button class="textbtn" id="reset"><svg class="i"><use href="#ico-refresh"/></svg>重置演示</button></div>
+<div class="casebar" role="group" aria-label="试用场景" id="cases">
+<button data-case="normal" aria-pressed="true"><span class="caseid">01</span><span><b>两个端口，同一份排名</b><small>再结算一手，切换查询入口看结果。</small></span><svg class="i"><use href="#next"/></svg></button>
+<button data-case="migration"><span class="caseid">02</span><span><b>合并各端口的旧成绩</b><small>还原每手盈亏，重试导入也不会多记。</small></span><svg class="i"><use href="#next"/></svg></button>
+<button data-case="busy"><span class="caseid">03</span><span><b>另一个端口还有房间</b><small>空闲服务可以停，整台电脑暂不能清榜。</small></span><svg class="i"><use href="#next"/></svg></button>
+<button data-case="off"><span class="caseid">04</span><span><b>全部停服后再开</b><small>手动启动一个服务，查看保留的总成绩。</small></span><svg class="i"><use href="#next"/></svg></button>
+<button data-case="old"><span class="caseid">05</span><span><b>旧版服务尚未接入</b><small>分别查看共享榜和旧版独立榜。</small></span><svg class="i"><use href="#next"/></svg></button>
+<button data-case="missing"><span class="caseid">06</span><span><b>共享数据文件丢失</b><small>暂停记分，恢复后重新核对两个端口。</small></span><svg class="i"><use href="#next"/></svg></button>
+</div>
+<div class="advice"><b>审核提示　</b><p id="guide"></p></div>
+</aside>
+</section>
+<noscript>当前浏览器已禁用脚本。下方仍可阅读完整规则、实现方案和验收清单。</noscript>
+
+<section class="chapter" id="rules">
+<h2><span>01</span>同机互通的范围</h2>
+<div class="triple copy">
+<div><h3>当前版本按端口各自记分</h3><p>各服务分别读取 <code>%LOCALAPPDATA%\HoldemPractice\RoomServer\&lt;端口&gt;\profits.jsonl</code>。当前源码会独占旧数据目录，直接把两个进程指向同一目录无法互通。升级前请保留各自的目录。</p></div>
+<div><h3>拟改为一台开服电脑一份总榜</h3><p>内嵌联机、网页试玩、<code>Start-LAN.cmd</code> 和其他本机新版房间服务默认接入同一份榜。PC 和网页只要连接到这台电脑的任一已接入服务，都会看到相同的累计盈亏和排名。</p></div>
+<div><h3>每个服务仍独立运行</h3><p>共享范围限于联机盈利榜。房间列表、房号、口令、邀请、座位、带入、房间积分、单机牌谱和服务启停仍互相独立。关闭一个服务不扣回它已结算的成绩，全部关闭后总榜仍保存在本机。</p></div>
+</div>
+<div class="note"><b>例子　飞鱼在两桌的总成绩</b>　从 18788 赢 150，再输 30，该端口累计 +120。换到 18763 又输 40。两端下一次查询均为 <b>+80</b>。若再输 100，累计变成 −20，两个入口都看不到飞鱼上榜，之后赢回 30 才以 +10 重新上榜。</div>
+<h3 class="subhead">玩家从哪里进入，看到哪份榜</h3>
+<table class="data"><thead><tr><th>连接场景</th><th>排行榜显示</th><th>管理边界</th></tr></thead><tbody>
+<tr><td>同机多个新版服务</td><td>18788、18763、18789、18790 和自定义端口共用本机总榜。端口只标明从哪里查询。服务启停顺序不影响结果。</td><td>本地面板只显示一个「本机共享榜」区域。选中端口仅改变进程详情，不能切出单端口分榜。无需手动打开互通开关。</td></tr>
+<tr><td>网页版、手机或其他 PC</td><td>以实际连接的房间服务器所在电脑为准。从这台电脑任一可达的新版端口进入都能看到同一总榜。18763 默认仅本机可访问，互通不改变网络权限。</td><td>游戏客户端只能查询排名。清榜、备份和目录仅经开服电脑的受信管理入口操作。连接远程时明确标明「远程主机共享榜」，本机管理不会操作远程数据。</td></tr>
+<tr><td>试玩或独立启动</td><td>同机新版服务正常结算并共享。18763 即使显示「服务只读」，也会计入总榜。</td><td>「服务只读」表示 PC 面板不能启停该进程。清榜会影响它读到的成绩，确认时必须列出此端口。独立进程也要参与全机空闲检查。</td></tr>
+<tr><td>旧版或能力未知</td><td>旧版继续显示「旧版独立榜 · 未接入」。无法确认时标「待确认」，不可用版本号或两个端口恰好同分推断互通。</td><td>升级和迁移前可能出现两份榜。保留旧记录，明确列出尚未接入的端口。发现仍在写入的旧服或未核实的历史时先处理，禁止误清。</td></tr>
+<tr><td>不同电脑和隔离测试</td><td>不同开服电脑各自记分。自动化测试显式指向临时测试库，禁止进入玩家总榜。其他 Windows 账户运行的服务需获得同一机器数据目录的访问权限。</td><td>未授权或数据库打不开时明确报错，禁止悄悄新建私有榜。跨设备联网同步、跨机账户体系和个人改分均不在本次范围内。</td></tr>
+</tbody></table>
+<h3 class="subhead">计分和刷新规则</h3>
+<div class="split copy">
+<div><p><b>沿用完整昵称。</b>同名合计，大小写有别，<code>Alex</code> 和 <code>alex</code> 各自累计。昵称没有账号认证，同名的不同玩家也会合并。只计服务器结算的每手净额，即派彩加退款再减投入。单机、教学、复盘、观战、带入带出和未结算下注均不写入。</p></div>
+<div><p><b>先合计，再取前 100 名。</b>保留亏损、持平及未上榜昵称。按净盈利降序、达到当前金额的时间升序、昵称原始字符顺序排列。净额为零时不刷新已有达成时间。提交成功后各端口的新查询读取同一结果，已打开的新版榜单提供刷新按钮，并在前台每 5 秒重查。</p></div>
+</div>
+</section>
+<section class="chapter" id="manage">
+<h2><span>02</span>PC 端保留服务管理，清榜独立放置</h2>
+<div class="split copy">
+<div><h3>首页与端口详情</h3>
+<ul><li>保留「版本日志」右侧的「本地服务器」和运行数。窄窗口移到第二行。未查完显示「…」，未核实的条目标「待确认」，无关程序不计数。打开和刷新不改变联机地址。</li>
+<li>分别显示监听范围、端口、PID、启动时间、版本、协议、房间、共享 PC、手动保持、待写入和管理权限。只读服务取不到的字段显示「未知」。首页默认选中当前连接的本机端口。其他情形选择默认联机端口。</li>
+<li>管理面板和排行榜分开显示「本机共享榜」「当前查询端口」。连接的是远程主机时，面板明确写出本地管理范围，避免清错榜。展示的地址剔除口令、重连信息和邀请参数。</li></ul></div>
+<div><h3>启动、停止和网页共享</h3>
+<ul><li>手动启动仅作用于随包内嵌服务，提示局域网影响。复用已有启动流程，避免连点重复开服。缺少组件、占用冲突或 15 秒超时显示原因。手动保持到本次游戏退出或主动停止。</li>
+<li>停止只检查目标实例。有房间、断线保座、其他客户端持有、待入账或状态不明时拒绝。确认后仅暂停目标的自动重连，等原进程退出才报成功。其他运行服务继续读写总榜。</li>
+<li>「启动时自动共享网页版」与原面板共用一份设置。开时绿轨、白块在右，关时灰轨、白块在左。关闭只释放本客户端的网页共享。内嵌服务无房间、无持有、无维护且无待入账时约 15 秒退出。查看榜单和检查状态不保活。</li></ul></div>
+</div>
+<p class="note"><b>共享榜的入口始终固定。</b>总榜区只放一组「查看排名」「打开总榜目录」「清空共享榜」。本机存在已验证且获授权的内嵌管理通道时，才允许打开目录或清榜。只有独立服务运行时仍能看榜，不能借它获得管理权限。服务全部停止时不显示伪造的 0 人榜，提示启动后再查。</p>
+<details id="now"><summary>现有版本如何检查后台服务，以及为什么删除文件后还能看到排名</summary>
+
+<div class="split copy">
+<div>
+<h3>先看端口，再对照进程</h3>
+<ol>
+<li>在开服电脑的浏览器里输入 <code>http://127.0.0.1:18788/health</code>。检查另一个服务时，把端口换成 <code>18763</code>。看到 <b>service 为 Holdem</b>，并返回版本、协议号，说明这个端口的房间服务在响应。</li>
+<li>按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd>，打开任务管理器的「详细信息」，找 <code>Holdem.RoomServer.exe</code>。同名进程可能有多个，进程号（PID）在重启后会变。</li>
+<li>要核对端口归属，可在 PowerShell 运行下面的只读命令。对照输出中的 <code>LocalPort</code> 和 <code>OwningProcess</code>。有程序监听但健康检查失败时，先确认程序身份。</li>
+</ol>
+<p><code>Get-NetTCPConnection -State Listen -LocalPort 18788,18763 | Select-Object LocalAddress,LocalPort,OwningProcess</code></p>
+</div>
+<div>
+<h3>本机检查记录 · 2026 年 12 月 22 日</h3>
+<table><thead><tr><th>端口</th><th>监听地址</th><th>09:03 版本 / PID</th><th>09:14 版本 / PID</th></tr></thead>
+<tbody><tr><td>18788</td><td>0.0.0.0 · 全部 IPv4 网卡</td><td>v0.9.12 / 145036</td><td>v0.9.13 / 145980</td></tr>
+<tr><td>18763</td><td>127.0.0.1 · 仅本机</td><td>v0.9.12 / 116696</td><td>v0.9.13 / 147484</td></tr></tbody></table>
+<p class="caption">两次都返回 Holdem、协议 6。端口相同，进程已经更换，之前的操作确认必须作废。以上为检查记录，打开文档不会再次查询。监听全部网卡时，其他设备能否连入还受防火墙和网络环境影响。</p>
+<div class="note"><b>为什么删了文件还有成绩？</b><br>此前检查时，两份默认路径下的文件都已不存在。18788 仍返回 1 名上榜玩家，18763 返回 0 名。当时的服务启动后将累计成绩保存在内存里，平时直接从内存读取。手工删文件既不会刷新内存，也可能影响后续写入。游戏里已经打开的榜单还会保留上次查询结果。</div>
+</div>
+</div>
+</details>
+</section>
+
+<section class="chapter" id="migration">
+<h2><span>03</span>旧排行榜如何合并</h2>
+<p>建议首次升级时先给出合并预览，核对后一次性导入。以后重启或新增端口直接读总榜。服务程序升级、换端口和清榜都不能触发旧数据重新导入。</p>
+<div class="flow">
+<div><b>01　列出来源</b><p>列出已知旧端口目录和用户明确指定的旧 <code>--data-dir</code>。展示来源、是否在写入、手数、昵称数及异常。其他账户的资料由获授权的运行者提供。跳过备份、测试目录和链接。</p></div>
+<div><b>02　冻结旧成绩</b><p>等各旧服无房间且待写入为 0。先核实文件和内存一致，再关闭旧服。逐份保留可验证的原始副本，核对文件身份、字节数和内容，导入过程中发现变化立即停止。</p></div>
+<div><b>03　预览与去重</b><p>按源文件的原始顺序，逐昵称计算本行累计值与该来源上一值之差。还原完每手净额后，按原始手牌编号去重，列出重复手数、冲突和新总额。冲突需处理后再继续。</p></div>
+<div><b>04　核对后启用</b><p>在临时库重放每笔唯一结算，核对总手数、逐人余额、时间、净额合计及前百。确认后一次提交总榜和导入清单。失败保留原库及各端口备份，不发布半份总榜。</p></div>
+</div>
+<h3 class="subhead">为什么旧文件不能直接拼在一起</h3>
+<table><thead><tr><th>旧记录</th><th>飞鱼的累计值</th><th>还原出的本手净额</th><th>飞鱼的总榜成绩</th></tr></thead>
+<tbody>
+<tr><td>18788 · 第 1 手</td><td>+150</td><td>+150 − 0 = +150</td><td>+150</td></tr>
+<tr><td>18788 · 第 2 手</td><td>+120</td><td>+120 − 150 = −30</td><td>+120</td></tr>
+<tr><td>18763 · 第 1 手</td><td>−40</td><td>−40 − 0 = −40</td><td><b>+80</b></td></tr>
+<tr><td>重试导入同一批</td><td>3 个已知手牌编号</td><td>内容相同，跳过 3 手</td><td><b>仍为 +80</b></td></tr>
+</tbody></table>
+<div class="split copy subhead">
+<div><h3>来源完整且无冲突</h3><p>使用旧 <code>Hand</code> 作为全机唯一编号，不能给它加上端口再去重。文件有相同前缀时，先在各自文件中更新上一累计值，再对还原后的结果去重。比较完整昵称与本手净额、可核实的结算时间。相同编号但结果不同的条目一律暂停核查。</p>
+<p>旧流水中，净额变化玩家的 <code>Reached</code> 应指向同一手的结算时刻。按可核实的时间与手牌编号稳定重放。全员净额为零时只补缺失昵称，不改变已有达成时间。保留手牌去重记录和来源清单，防止备份或复制件被二次相加。</p></div>
+<div><h3>旧文件丢失或只剩内存成绩</h3><p>显示「缺少逐手流水，暂不能自动合并」。先通过旧服务支持的只读导出或保护流程保全资料。若该版不支持导出，不要通过清榜、强杀或重启来获取备份。只剩正盈利前百名无法重建所有玩家成绩。</p>
+<p>文件截断、缺少起始余额、只有汇总、上次清榜未完成或历史清空边界不明时，保留证据并提示恢复完整副本。经明确确认可将无法核实的来源排除并记录原因。预览列出排除项，不能宣称全部历史已合并。已清除的旧数据与 <code>Backups</code> 不自动回流。</p></div>
+</div>
+<p class="note">旧版仍在运行时，必须标出「未接入」，不能把它的独立榜当成共享榜。切换前保留完整备份。切换后若旧进程重新启动并继续记分，提示有未合并记录。核对清榜边界后仅预览新增手牌，禁止自动追加。回退前先停止记分并备份新记录。</p>
+</section>
+
+<section class="chapter" id="reset-rules">
+<h2><span>04</span>清空一次，所有接入端口一起生效</h2>
+<div class="split copy">
+<div><h3>确认框示例</h3><p><strong>清空本机共享榜？</strong></p>
+<p>当前接入 18788、18763。即将清空本机全部 3 个昵称的累计盈亏，包含已停服端口留下的成绩、亏损、持平和未上榜记录。所有接入服务重新从 0 开始记分。会先保存并校验完整备份。</p>
+<p>输入 <strong>清空共享榜</strong> 后才能点「备份并清空」。单独输入端口号无效，按 Esc 或点「取消」不执行。其他电脑、未接入的旧榜、昵称设置、单机牌谱和已导出的房间积分文件保留。</p></div>
+<div><h3>哪些情况会拦截清榜</h3>
+<ul><li>任一已接入服务仍有房间、断线保留座位、其他客户端持有或待写入的结算。只读试玩、独立服务、自定义端口也必须检查。</li>
+<li>成员状态未知、接入清单发生变化、旧数据待处理、已有维护任务或缺少获授权的本机管理通道。</li>
+<li>共享数据损坏、丢失、疑似替换，或无法生成完整且可验证的备份。禁止拿某个服务的内存副本覆盖总榜。</li>
+<li>总榜确实没有累计记录。若只有负数或持平，仍需显示累计人数，不能根据榜单可见人数判断为空。</li></ul></div>
+</div>
+<div class="flow">
+<div><b>01　重新确认范围</b><p>确认绑定共享库标识、榜单代次、内容版本、成员版本与操作编号。确认前后任一变化均取消。已完成的操作仅回传原结果，不能再清一次。</p></div>
+<div><b>02　暂停全机写入</b><p>在一个写事务内复核全部参与者并登记维护状态。新实例接入、建房、占座、保持和结算都要检查此状态。在库外做备份时维持保护，不长时间占用房间锁。</p></div>
+<div><b>03　校验备份再清空</b><p>保存唯一的整库快照并验证。复核版本后，在同一事务中移除本期成绩和明细、切换代次并写操作回执。保留阻止旧手牌和旧导入回流所需的最少标识。</p></div>
+<div><b>04　跨端口复查</b><p>确认新代次、累计昵称数和榜单均已归零，再解除维护。所有已接入服务按新代次读写。发起端立即重查，其他已开启的新版面板在下一次刷新时更新。</p></div>
+</div>
+<div class="note"><b>结果不确定时禁止重复提交。</b>备份前或提交前失败，旧榜保持可读。提交时中断，用操作编号和回执确认是否已提交。提交后校验失败保留维护状态，先核对快照和回执，禁止旧客户端再次清榜。恢复经过验证的备份时需让所有参与者离线，另存当前数据，重建实例登记并使用全新代次，拒收恢复前滞留的请求。</div>
+</section>
+
+<section class="chapter" id="build">
+<h2><span>05</span>开发实现与兼容性</h2>
+<div class="split copy">
+<div><h3>一个本机数据库，无需额外常驻进程</h3>
+<p>建议每台 Windows 开服电脑使用一个本地 SQLite 数据库。各新版房间服务直接读写同一份数据，无需指定哪一个端口为主服。停掉最先打开的服务后，其他服务继续工作。客户端沿用现有 <code>leaders</code> 查询。</p>
+<p>建议路径为 <code>%ProgramData%\HoldemPractice\Leaderboard\board.sqlite</code>，备份放在同级 <code>Backups\</code>。首次初始化核对目录权限和已有标记，只允许受信服务账户读写。目录放在本机固定磁盘、网页根目录和版本目录之外。禁止把网络共享盘作为默认库。</p>
+<p><code>--data-dir</code> 继续标识实例数据和旧记录来源，不作为新版总榜的分区。显式隔离测试使用独立参数及专用空目录。非 Windows 的独立部署维持原配置。未经授权的账户不能访问或管理本机共享数据。</p></div>
+<div><h3>读到同一笔已提交的结算</h3>
+<p>沿用 <code>Room.cs</code> 发牌时生成的全局手牌编号。结算时冻结本手全部昵称、净额、原始时间和发牌代次，由服务器提交。一个事务内依次核对代次、登记手牌编号、累加所有玩家、更新达成时间和内容版本。任何一步失败都回滚。</p>
+<p>多进程并发提交时，依据 <a href="https://www.sqlite.org/lang_transaction.html" target="_blank" rel="noopener noreferrer">SQLite 事务规则</a> 将写入串行化。写事务保持简短，遇到锁冲突时限次重试。每次查询新开一个短读事务，一起读代次、版本和排名，不依赖进程启动时的内存快照。</p>
+<p>由 <a href="https://www.sqlite.org/backup.html" target="_blank" rel="noopener noreferrer">SQLite 备份接口</a> 生成一致快照。备份需检验完整性、库标识、版本、记录数和抽样余额。恢复时不得把快照中的旧进程登记、维护锁或未完成的清榜请求当作当前状态。</p></div>
+</div>
+<h3 class="subhead">改动位置与约束</h3>
+<table class="data"><thead><tr><th>模块</th><th>当前代码</th><th>本次设计改动</th></tr></thead>
+<tbody>
+<tr><td>存储与迁移</td><td><code>Server/Program.cs</code>、<code>ProfitBook.cs</code>、<code>ProfitStorage.cs</code>、<code>ProfitMaintenance.cs</code></td><td>将旧 JSONL 读取保留给迁移工具。新增总榜存储、来源清单、逐手去重、快照及全局清榜回执。替换每端口常驻内存榜和对同一旧目录的单写者假设，保留旧文件独占保护。将 SQLite 依赖只打入服务器包。</td></tr>
+<tr><td>房间与入账</td><td><code>Server/Room.cs</code>、<code>RoomHub.cs</code>、<code>LocalManagement.cs</code></td><td>用共享登记表记录全部参与服务的实例、端口、真实房间、其他持有者和待写入状态。任何建房或保持须先成功登记，释放时先完成本地退出再移除登记。原进程内的房间锁继续保护牌局，不能代替跨进程事务。</td></tr>
+<tr><td>本地管理</td><td><code>Server/LocalPipe.cs</code>、<code>Assets/Holdem/Core/LocalControl.cs</code>、<code>WindowsService.cs</code></td><td>复用受限命名管道和同账户进程验证，升级本地管理消息版本。保留 <code>stop</code> 的实例核对。共享清榜使用独立的 <code>clearShared</code>，拒绝旧式端口确认。公共接口不提供管理操作、成员地址清单、数据路径或本机账户信息。</td></tr>
+<tr><td>PC 首页与面板</td><td><code>PracticeMenu.cs</code>、<code>PracticeLocalPanel.cs</code>、<code>PracticeManagement.cs</code>、<code>PracticeHosting.cs</code>、<code>PracticeWebShare.cs</code></td><td>进程信息与全机榜单信息分开显示。共享榜状态包括接入服务数、累计昵称数、上榜人数、阻塞原因及上次备份。域内任一端口变化都要刷新共享信息。保留手动保持、停服暂停重连及现有网页开关。</td></tr>
+<tr><td>PC 与 WebGL 排行榜</td><td><code>RoomProtocol.cs</code>、<code>PracticeLeaders.cs</code>、<code>RoomHub.cs</code></td><td>给榜单响应添加可选的范围、代次和内容版本。旧客户端仍读原名次数组，旧服务缺字段时不声称互通。重开、刷新、切换连接时重新取数。按查询序号和代次丢弃迟到回包，关闭窗口停止轮询。清榜失效范围改为同一共享榜的全部查询。</td></tr>
+</tbody></table>
+<details><summary>开发细节 · 并发、断电、异常文件与旧进程</summary>
+<div class="split copy">
+<div><h3>结算一致性</h3>
+<ul><li>每个房间服务生成一次结算事件。手牌编号全局唯一，不能用房号、端口或本地第几手代替。相同编号与内容的重试只返回原回执。编号相同但内容不同则阻止写入并告警。</li>
+<li>同一昵称跨端口累加有符号 64 位整数，溢出整手失败。用原始结算时间维护当前余额的达成时刻，迟到的非零结算不得把时刻往前移。已存在昵称遇零净额时保留原时间。昵称比较沿用 <code>StringComparer.Ordinal</code>。</li>
+<li>在向客户端确认记分前，在受保护的实例目录按手牌编号持久化待入账记录，等总榜提交后再移除。锁忙时短暂重试，超限后标记待写入，阻止新手、自动退出和清榜。重启后按原编号和原代次补写，禁止用新的手牌编号重试。若连待办都无法持久化，明确提示未保存，暂停发牌并保留待处理状态。</li></ul></div>
+<div><h3>跨进程保护</h3>
+<ul><li>用共享库而非四个已知端口的扫描结果判定清榜资格。实例登记、房间和持有状态变化均推进成员版本。参与者异常退出后，先核对原实例和待入账日志，无法确认时保持阻塞，不能仅凭心跳超时认定空闲。</li>
+<li>新服务启动、数据库维护和恢复互斥。库文件丢失、被替换、目录权限异常或不兼容时停写并禁用清榜，不回退到端口独立文件。区分首次安装与已初始化后丢库，后者需核查备份。允许导出可验证的待处理数据，禁止把单进程汇总当作完整快照。</li>
+<li>列表继续检查本机 18763、18788–18790 及已知地址，补充共享登记中的自定义端口。仅使用本机 <code>/health</code> 和私有状态查询，避免用 <code>ping</code> 或 <code>web</code> 续期。管理操作不得通过网页、房主权限或公开游戏消息授权。</li></ul></div>
+</div></details>
+</section>
+
+<section class="chapter" id="check">
+<h2><span>06</span>验收清单</h2>
+<p class="copy" style="margin-bottom:14px">下表是正式开发后的通过条件。测试使用临时目录和虚构成绩。至少启动两个独立的房间服务进程，分别连接 PC 与 WebGL，不能仅在同一个进程里切换端口标签。</p>
+<table><thead><tr><th>编号与场景</th><th>操作</th><th>通过条件</th></tr></thead>
+<tbody>
+<tr><td>01　同机跨端口</td><td>18788 先赢 150 再输 30，同名在 18763 输 40。依次从 PC、网页和手机打开榜单。</td><td>三个入口均为 +80，名次、榜单代次和内容版本一致。切换查看端口不改变联机地址。</td></tr>
+<tr><td>02　同时结算</td><td>两个服务各对同一昵称提交 100 手，一边每手 +120，另一边 −40。每手用原编号重发一次。</td><td>从零开始最终是 +8,000。只有 200 手生效，所有玩家合计净额为 0。相同编号、不同内容被拦截。</td></tr>
+<tr><td>03　排名边界</td><td>跨端口加入大小写不同的昵称、同额同时间、净额零、先负后正以及超过 100 个正盈利昵称。</td><td>先汇总再截取前百。两端前百顺序一致。全部负数或持平时上榜为 0，累计昵称数仍保留。</td></tr>
+<tr><td>04　旧榜迁移</td><td>使用多手绝对累计值、重叠文件、同一批重试、冲突编号、缺失汇总及已清过榜的目录。</td><td>正确恢复增量，不重复加分，不静默略过异常。显示排除项，保留原件，异常中断不覆盖原库。重启后不二次导入。</td></tr>
+<tr><td>05　停服与重启</td><td>先关最早启动的 18788，从 18763 继续查询和结算。全部停止后再从自定义端口启动。</td><td>剩余服务可独立工作，总成绩不减少。全部重启后不丢失记录，无额外常驻榜单进程。</td></tr>
+<tr><td>06　跨端口保护</td><td>在 18763 或自定义端口保留房间、断线座位、其他客户端持有或待入账。尝试从 18788 清榜或停服。</td><td>清榜显示具体阻塞来源，无法执行。若 18788 本身可以安全停止，允许单独停止。其他服务不被关闭。</td></tr>
+<tr><td>07　共享清榜</td><td>成员全部空闲。测试输入端口号、取消、确认前插入新结算或新服务、重新确认后清空。</td><td>输错或状态变化均拒绝。一次确认只生成一份可复核的完整备份。所有接入端口新查为 0，已打开面板在正常网络下下一轮更新。未接入旧榜、其他电脑及单机数据不变。</td></tr>
+<tr><td>08　延迟和重复请求</td><td>清榜后新增一手，重发旧清榜请求、清榜前的滞留事件和旧客户端回包。</td><td>保留新成绩，不重复清空，不将旧手牌带入新代次，不显示清空前的过期数据。</td></tr>
+<tr><td>09　损坏与恢复</td><td>模拟数据库缺失、写锁争用、磁盘满、备份校验失败、进程崩溃与提交回包丢失。</td><td>无静默空榜、无私自分榜。失败明确报告，按回执查询结果，恢复后两端校验一致。未提交的清空不得发布。</td></tr>
+<tr><td>10　版本和权限</td><td>旧版与新版并存，测试旧式端口清榜请求、未授权用户、不同 Windows 账户、远程主机和独立服务。</td><td>只有确实接入同一数据库的服务标为共享。不同账户需要授权。旧协议及网页不能触发清榜。服务管理权限和是否计入榜单互相独立。</td></tr>
+<tr><td>11　服务生命周期</td><td>连点启动，开关自动共享，手动停止，保持页面打开并轮询。模拟端口更换进程。</td><td>不重复启服、不误停、不自动重拉已手动停止的进程。无持有者时内嵌空闲约 15 秒退出。PID 或实例变更后旧确认作废。</td></tr>
+<tr><td>12　交互和布局</td><td>检查 1920×1080、1280×720、紧凑横屏和竖窗，测试键盘、Esc 及前后台切换。</td><td>共享榜与单个服务按钮不混淆。可滚动、无横向溢出，开关文案与滑块同步，刷新不吞输入，Esc 优先取消确认。</td></tr>
+</tbody></table>
+<div class="note"><b>评审阶段已做的验证</b>　独立的 Python / SQLite 临时模型用两个进程对同一个库记分。先从旧记录合并出 +80，再提交 200 手及 200 次重复请求，验证得到 +8,080。另测了跨端口房间阻止清榜、冻结后拒绝写入、快照校验、旧代次拒收和重启保留成绩。该模型使用虚构数据，未运行 Unity 或替换当前游戏服务。表中游戏端到端验收仍待开发后执行。</div>
+<p class="caption">正式开发可扩展 <code>Server/Tests/ProfitChecks.cs</code>、<code>Tools/test-profit-board.mjs</code> 与 <code>Tools/test-web-share.mjs</code>，显式隔离测试总榜和实例数据。保留旧 JSONL 独占保护测试，另增新版共享库的双进程测试。</p>
+</section>
+<section class="chapter review" id="review">
+<h2><span>07</span>审核意见</h2>
+<p style="margin-bottom:16px">同机互通是本稿的确定需求。下方可选择迁移、刷新和清榜细节，复制意见后发回对话。</p>
+<div class="triple" id="decisions">
+<label>01　旧成绩迁移<select id="pos"><option>先预览，再合并核实过的旧记录</option><option>保留旧文件，新总榜从零开始</option></select></label>
+<label>02　已打开的榜单<select id="scope"><option>每 5 秒刷新，也可手动刷新</option><option>只在打开和手动刷新时更新</option></select></label>
+<label>03　清榜操作<select id="loss"><option>全机空闲，备份后输入「清空共享榜」</option><option>首版只查看，不开放清榜操作</option></select></label>
+</div>
+<label class="subhead" id="suggestionLabel">补充意见<textarea id="remarks" rows="2" placeholder="可填写关于共享范围、旧数据或管理操作的建议"></textarea></label>
+<div class="row"><small id="copyHint" role="status">意见只保留在本页，不会自动提交。默认选项是本稿建议。</small><button class="positive" id="copy">复制审核意见</button></div>
+<textarea id="feedback" hidden readonly aria-label="审核意见文本" rows="6"></textarea>
+<div id="paperNotes">
+<h3>评审选项与补充意见</h3><p id="paperText"></p>
+<h3>审核时请核对</h3>
+<ul><li>本机正式联机和试玩服务均计入同一份榜单。单独停服不会减去历史成绩。</li>
+<li>首次导入前，核对来源、完整手数、重复手数和无法还原的历史。</li>
+<li>清空范围包括所有已接入服务和已停服服务的历史。先验证整份备份，旧手牌不能回流。</li></ul>
+<h3>手写意见</h3><div class="notelines"></div>
+<div class="signature"><span>审核人　____________________</span><span>日期　____________________</span></div>
+</div>
+</section>
+</main>
+<footer class="row"><span>德州扑克练习室　/　PC 本地服务器管理 · 同机共享排行榜　·　评审稿 02</span><a href="#top">返回顶部 ↑</a></footer>
+<dialog id="modal" aria-labelledby="modtitle">
+<div class="game">
+<small>离线演示 · 不会执行真实操作</small>
+<h3 id="modtitle"></h3><p id="modbody"></p>
+<label id="verify">请输入「清空共享榜」确认<input id="verifyText" type="text" maxlength="20" autocomplete="off" spellcheck="false"></label>
+<div class="actions"><button class="btn" id="cancel" autofocus>取消</button><button class="btn red solid" id="confirm" disabled>确认</button></div>
+</div>
+</dialog>
+<dialog id="rankDialog" aria-labelledby="rankTitle">
+<div class="game">
+<div class="row"><h2 id="rankTitle" class="warn"><svg class="i"><use href="#trophy"/></svg> 联机盈利榜</h2><button id="rankClose" class="x" aria-label="关闭排行榜" autofocus><svg class="i"><use href="#ico-close"/></svg></button></div>
+<p class="dim">在演示中切换查询入口，对照两端的名次和盈利。</p>
+<div class="actions" id="rankTabs" role="group" aria-label="模拟查询入口">
+<button class="btn" data-source="18788">PC · 18788</button><button class="btn" data-source="18763">网页 · 18763</button>
+</div>
+<div id="rankPreview" aria-live="polite"><div id="rankOrigin"></div><div id="rankRows"></div></div>
+<div class="row"><small class="dim">仅显示净盈利为正的前 100 名</small><button id="rankRefresh" class="refresh"><svg class="i"><use href="#ico-refresh"/></svg>刷新</button></div>
+</div>
+</dialog>
+<script>
+'use strict';
+// 离线模型不访问网络、磁盘或真实玩家。进程状态和共享成绩分开保存，停服不移除已入账的手牌。
+const $=id=>document.getElementById(id);
+const svg=id=>'<svg class="i" aria-hidden="true"><use href="#'+id+'"/></svg>';
+const stamp=()=>new Date().toLocaleTimeString('zh-CN',{hour12:false});
+const signed=n=>n>0?'+'+n:n<0?'−'+Math.abs(n):'0';
+const guides={
+ normal:'切换端口只改变进程详情。点击「查看排名」分别从 18788 和 18763 查询，验证每笔成绩在两端一致。',
+ migration:'先预览两个端口的 3 手历史。合并后可重试导入，检查总额仍是 +80。',
+ busy:'18763 的房间会拦住全机清榜，但不影响安全停止 18788。模拟结束房间后再试。',
+ off:'两项服务都已停止，保存在共享库中的成绩仍然存在。手动启动不会修改自动共享偏好。',
+ old:'旧版 18763 还在使用自己的旧榜。查看两端结果时会看到明确标记，升级并核实历史后才能接入。',
+ missing:'禁止把旧缓存或空文件当作总榜。先恢复已验证的快照，再允许两个端口继续记分。'
+};
+// 来源文件中的数字是该来源的累计余额。去重前先为各文件分别求差。
+const oldFiles=[
+ {port:18788,rows:[['A',1,{'飞鱼':150,'松林':-150}],['B',2,{'飞鱼':120,'松林':-120}]]},
+ {port:18763,rows:[['C',3,{'飞鱼':-40,'阿青':40}]]}
+];
+function unpack(source){
+ const last=new Map();
+ return source.rows.map(([id,at,players])=>{
+   const delta={};
+   for(const [nick,now] of Object.entries(players)){
+     delta[nick]=now-(last.get(nick)??0);
+     last.set(nick,now);
+   }
+   return {id,at,port:source.port,delta,epoch:1};
+ });
+}
+const events=oldFiles.flatMap(unpack);
+let state,mode,selected,action,confirmed,idle,activeSource,notice;
+function ledger(){
+ return {epoch:1,revision:0,rows:new Map(),seen:new Map(),byPort:new Map([[18788,0],[18763,0]])};
+}
+function put(book,hand){
+ if(hand.epoch!==book.epoch)return 'stale';
+ const key=JSON.stringify([hand.at,Object.entries(hand.delta).sort()]);
+ if(book.seen.has(hand.id))return book.seen.get(hand.id)===key?'duplicate':'conflict';
+ if(Object.values(hand.delta).reduce((n,d)=>n+d,0)!==0)return 'conflict';
+ for(const [nick,net] of Object.entries(hand.delta)){
+   const old=book.rows.get(nick),total=(old?.net??0)+net;
+   const time=old?(net===0?old.at:Math.max(hand.at,old.at)):hand.at;
+   book.rows.set(nick,{nick,net:total,at:time});
+ }
+ book.byPort.set(hand.port,book.byPort.get(hand.port)+hand.delta['飞鱼']);
+ book.seen.set(hand.id,key);book.revision++;return 'ok';
+}
+function ranking(book){
+ return [...book.rows.values()].filter(p=>p.net>0).sort((a,b)=>b.net-a.net||a.at-b.at||(a.nick<b.nick?-1:a.nick>b.nick?1:0)).slice(0,100);
+}
+function showPanel(on){
+ $('entry').setAttribute('aria-expanded',on);
+ $('panel').hidden=!on;$('home').hidden=on;
+ if(on)state.checked=stamp();
+}
+function reset(key){
+ clearTimeout(idle);mode=key;selected=18788;notice='';
+ const running=key!=='off';
+ state={run:running,preview:running,legacy:key==='old',migrating:key==='migration',missing:key==='missing',share:running,
+  manual:false,paused:false,rooms:key==='busy'?1:0,pid:24812,start:'09:02',checked:stamp(),
+  book:ledger(),legacyBook:ledger(),last:null,sequence:3,backup:false};
+ for(const hand of events){
+    if(state.migrating)continue;
+    if(state.legacy&&hand.port===18763)put(state.legacyBook,hand);
+    else{put(state.book,hand);state.last=hand}
+ }
+ document.querySelectorAll('[data-case]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.case===key));
+ $('guide').textContent=guides[key];$('caseSelect').value=key;showPanel(true);render();
+}
+function members(){
+ return [state.run?18788:null,state.preview&&!state.legacy?18763:null].filter(Boolean);
+}
+function card(port,title,sub,status,style){
+ return '<button class="port" data-port="'+port+'" aria-pressed="'+(selected===port)+'"><span class="row"><strong>'+port+
+ '</strong><span class="'+style+'"><i class="dot"></i>'+status+'</span></span><b>'+title+'</b><small>'+sub+'</small></button>';
+}
+function cmd(id,label,disabled=false,look=''){
+ return '<button data-cmd="'+id+'" class="btn '+look+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
+}
+const fact=(name,value)=>'<div><small>'+name+'</small><b>'+value+'</b></div>';
+const joined=()=>state.missing?'共享库异常':state.migrating?'待合并':'已接入总榜';
+function services(){
+ const x=state, count=Number(x.run)+Number(x.preview), sharing=x.share&&!x.paused&&x.run;
+ $('total').textContent=count;$('total').style.background=count?'':'#ccd8d2';
+ $('entry').setAttribute('aria-label','本地服务器，'+count+' 个运行中');
+ $('updated').textContent='检查于 '+x.checked;
+ $('share').setAttribute('aria-checked',x.share);$('onoff').textContent=x.share?'开':'关';
+ $('shareNote').textContent=x.paused&&x.share?'本次已暂停共享，下一次启动游戏时恢复。也可手动启动服务。':
+   x.share?'关闭只释放当前客户端的网页共享，不会关闭总榜互通。':'自动共享已关。按需开房和手动启动仍会接入同一份总榜。';
+ $('homeWeb').textContent=sharing?'网页版　　http://192.168.1.20:18788/　　复制':'网页版　　'+(x.share?'本次共享已暂停':'自动共享已关闭');
+ $('list').innerHTML='<div class="sidecap"><span>本机端口</span><span>'+count+' 个运行中</span></div>'+
+ card(18788,'默认联机',x.run?'内嵌 · '+joined():'可手动启动',x.run?'运行中':'未运行',x.run?'up':'down')+
+ (x.preview?card(18763,'本机试玩 · 只读',x.legacy?'旧版 · 未接入':joined(),'运行中','up'):'')+
+ (x.legacy?card(18789,'其他程序','未识别为房间服务','被占用','warn'):'');
+ if(selected===18789){
+   $('detail').innerHTML='<div class="servername"><h3>端口 18789</h3><span class="chip read">被占用</span></div><p class="explain alert">此端口由其他程序使用，不计入房间服务数量，无法在这里管理。</p>';return;
+ }
+ const demo=selected===18763;
+ if(demo){
+   $('detail').innerHTML='<div class="row"><div class="servername"><h3>本机试玩 · 18763</h3><span class="chip read">服务只读</span></div></div>'+
+    '<small class="dim">'+(x.legacy?'v0.9.13':'新版示意')+'　·　协议 6　·　PID 38120　·　09:01 启动</small>'+
+    '<div class="facts">'+fact('监听范围','仅本机')+fact('房间',x.legacy?'未知':x.rooms+' 个')+fact('共享 PC','未知')+fact('手动保持','未知')+'</div>'+
+    '<p class="explain '+(x.legacy?'alert':'')+'">'+(x.legacy?'旧版服务独立记分。其成绩尚未进入总榜，请在结束房间后升级并迁移。':
+    '独立服务不能在此启停。'+(x.missing?'当前共享数据异常，暂停记分。':x.migrating?'旧成绩仍待核对。':'这台服务的联机结算同样计入本机共享榜。'))+'</p>';return;
+ }
+ if(!x.run){
+   $('detail').innerHTML='<div class="row"><div class="servername"><h3>默认联机 · 18788</h3><span class="chip read">未运行</span></div>'+cmd('start','启动服务',false,'main')+'</div>'+
+    '<p class="dim">当前端口空闲，启动后会接入本机共享榜。请仅在可信网络中开放局域网服务。</p>'+
+    '<p class="explain">本次手动启动会持续到退出游戏或主动停止。已有成绩保持不变。</p>';return;
+ }
+ const reason=x.missing?'共享数据异常，先核实存储和待写入状态。':x.migrating?'正在核对两份旧记录，迁移完成前暂停服务变更。':
+   x.manual?'本次手动启动，退出游戏后释放保持。':sharing?'本客户端正在共享网页版。停服只影响 18788，已入账的成绩会保留。':
+    '没有房间或其他保持时，约 15 秒后自动退出。已入账成绩不变。';
+ $('detail').innerHTML='<div class="row"><div class="servername"><h3>内嵌服务 · 18788</h3><span class="chip">可管理</span></div>'+cmd('stop','停止服务',x.missing||x.migrating)+'</div>'+
+    '<small class="dim">新版示意　·　协议 6　·　PID '+x.pid+'　·　'+x.start+' 启动　·　待写入 '+(x.missing?'未知':'0 笔')+'</small>'+
+    '<div class="facts">'+fact('监听范围','局域网')+fact('房间','0 个')+fact('共享 PC',sharing?'1 台':'0 台')+fact('手动保持',x.manual?'1 个':'0 个')+'</div>'+
+    '<div class="explain '+(x.missing?'alert':'')+'">'+reason+'</div>';
+}
+// 总榜操作始终面向所有参与者。清榜依据全机状态，停止只依据选中进程的状态。
+function blocked(){
+ if(state.missing)return '共享数据文件丢失。暂停记分与清榜，请核查完整备份。';
+ if(state.migrating)return '两个端口的历史成绩正等待合并。';
+ if(!members().length)return '没有已接入的服务在运行。启动后可读取保留的成绩。';
+ if(state.rooms)return '18763 仍有 1 个房间，暂不能清空共享榜。';
+ if(state.legacy)return '发现仍在记分的旧版 18763，升级并核实历史后才可清榜。';
+ if(!state.run)return '当前只有独立服务可用。查看排名不受影响，管理总榜需启动受信内嵌服务。';
+ if(!state.book.rows.size)return '没有可清空的记录。';
+ return '';
+}
+function board(){
+ const x=state,b=x.book,n=members().length,why=blocked();
+ const ready=n>0&&!x.missing&&!x.migrating;
+ const flag=x.missing?'暂停写入':x.migrating?'迁移预览':n+' 个服务接入';
+ let info=ready?'<p class="metricline">上榜 <b>'+ranking(b).length+' 人</b><span class="divider">·</span>累计 <b>'+b.rows.size+' 个昵称</b><span class="divider">·</span>接入端口 '+members().join('、')+'</p>':'';
+ if(why)info+='<p class="notice">'+why+'</p>';
+ if(x.backup)info+='<p class="path">示例备份　Backups&#92;board-before-clear-'+(b.epoch-1)+'.sqlite</p>';
+ $('board').innerHTML='<div class="row"><div class="boardline"><h3>'+svg('trophy')+'本机共享榜</h3><span class="chip">'+flag+'</span></div>'+
+    '<div class="actions">'+cmd('view','查看排名',!ready,'main')+cmd('folder','打开总榜目录',!x.run||!ready)+cmd('clear','清空共享榜',!!why,'red')+'</div></div>'+info;
+}
+// 试算区域与游戏面板分离，允许评审人模拟另一台设备结算和同一请求重发。
+function trial(){
+ const x=state,b=x.book,canPlay=!x.missing&&!x.migrating&&members().length;
+ const math=(name,n,style='')=>'<div class="'+style+'"><span>'+name+'</span><b class="'+(n<0?'loss':'')+'">'+(typeof n==='number'?signed(n):n)+'</b></div>';
+ const first=b.byPort.get(18788),second=b.byPort.get(18763),sum=b.rows.get('飞鱼')?.net??0;
+ const sim=(id,txt,disabled=false)=>'<button data-sim="'+id+'" '+(disabled?'disabled':'')+'>'+txt+'</button>';
+ $('reviewTitle').textContent=x.migrating?'模拟合并 · 飞鱼':'模拟结算 · 飞鱼';
+ $('again').disabled=!canPlay||!x.last;
+ $('again').hidden=x.migrating||x.missing;
+ $('mathRow').innerHTML=x.migrating?math('旧 18788',120)+math('旧 18763',-40)+math('预计合计',80,'sum'):
+   x.missing||!members().length?math('18788','—')+math('18763','—')+math('总榜','待查','sum'):
+   math('18788',first)+math('18763',x.legacy?'未接入':second)+math('共享合计',sum,'sum');
+ let explanation='仅供评审试算。下方每次点击模拟一手新结算，游戏内不可手动改分。';
+ let controls=sim('win','18788 再赢 120',!x.run)+sim('lose','18763 再输 40',!x.preview||x.legacy);
+ if(x.migrating){
+   explanation='18788 的两次累计值为 +150、+120，实际净额为 +150 和 −30。18763 另有 −40。';
+   controls=sim('merge','预览并合并 3 手记录');
+ }else if(x.missing){
+   explanation='共享库不可用时，两个入口都应报错，不会用旧成绩或 0 代替。';controls=sim('recover','模拟恢复已核实的备份');
+ }else if(x.rooms){
+   explanation='18763 有 1 个房间，18788 空闲。可试着单独停止 18788。';
+   controls=sim('end','模拟结束 18763 的房间');
+ }else if(x.legacy){
+   explanation='飞鱼的旧版 −40 尚未计入新版总榜。点「排行榜」切换入口进行对照。';controls=sim('compare','查看新旧两份榜');
+ }else if(!members().length){
+   explanation='服务全部停止，成绩仍保留。请点击面板内的「启动服务」。';controls='';
+ }else if(mode==='migration'&&!x.backup){
+   explanation='已按原始编号合并 3 手。重试只核对记录，不能重复增加累计成绩。';controls=sim('repeat','重试导入同一批');
+ }else if(!x.run||!x.preview){
+   explanation='已停服端口之前的得分仍保留，另一个端口可以独立查询并结算。';
+ }
+ $('labtext').textContent=explanation;$('simactions').innerHTML=controls;
+}
+function render(){
+ services();board();trial();$('statusMsg').textContent=notice;
+ if($('rankDialog').open)rankScreen();
+}
+function update(text=''){notice=text;state.checked=stamp();render()}
+function play(port){
+ const x=state;
+ if(!members().includes(port)||x.missing||x.migrating)return;
+ const seq=++x.sequence;
+ const h={id:'demo-'+seq,at:seq,port,epoch:x.book.epoch,delta:port===18788?{'飞鱼':120,'松林':-120}:{'飞鱼':-40,'阿青':40}};
+ if(put(x.book,h)!=='ok')return;
+ x.last=h;
+ const net=x.book.rows.get('飞鱼').net;
+ update(port+' 已模拟结算，飞鱼累计 '+signed(net)+'。'+(net>0?'点击「查看排名」核对。':'净盈利不为正，暂不上榜。'));
+ $('simactions').querySelector(port===18788?'[data-sim=win]':'[data-sim=lose]')?.focus({preventScroll:true});
+}
+function rankScreen(){
+ const x=state,legacy=activeSource===18763&&x.legacy;
+ const online=activeSource===18788?x.run:x.preview;
+ document.querySelectorAll('[data-source]').forEach(button=>{
+   button.setAttribute('aria-pressed',Number(button.dataset.source)===activeSource);
+ });
+ const book=legacy?x.legacyBook:x.book;
+ const err=!online?'该服务未运行，无法从此端口查询。':x.missing?'共享数据异常，请核查后重试。':x.migrating?'等待合并旧成绩。':'';
+ $('rankOrigin').textContent=(legacy?'旧版独立榜 · 未接入':!online?'服务未运行':'本机共享榜')+'　·　查询端口 '+activeSource;
+ const data=ranking(book);
+ $('rankRows').innerHTML=err?'<p class="explain alert">'+err+'</p>':data.length?
+    '<div class="rankline colname"><span>名次</span><span>昵称</span><span>累计盈利</span></div>'+
+    data.map((r,i)=>'<div class="rankline"><span>'+(i+1)+'</span><span>'+r.nick+'</span><span>'+signed(r.net)+'</span></div>').join(''):
+    '<p class="explain">暂时没有累计净盈利为正的玩家。</p>';
+}
+function openRank(){
+ activeSource=state.run?18788:state.preview?18763:18788;
+ rankScreen();$('rankDialog').showModal();
+}
+$('rankButton').onclick=openRank;
+$('rankClose').onclick=()=>$('rankDialog').close();
+$('rankTabs').onclick=e=>{
+ const button=e.target.closest('[data-source]');if(!button)return;
+ activeSource=Number(button.dataset.source);rankScreen();
+};
+$('rankRefresh').onclick=()=>{rankScreen();$('rankOrigin').textContent+='　·　已刷新'};
+$('list').onclick=e=>{
+ const b=e.target.closest('[data-port]');if(!b)return;
+ selected=Number(b.dataset.port);notice='';render();
+ $('list').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+};
+$('cases').onclick=e=>{
+ const b=e.target.closest('[data-case]');if(!b)return;
+ reset(b.dataset.case);if(innerWidth<=1170)$('demo').scrollIntoView({block:'start'});
+};
+document.querySelectorAll('[data-case]').forEach(btn=>{
+ $('caseSelect').add(new Option(btn.querySelector('b').textContent,btn.dataset.case));
+});
+$('caseSelect').onchange=e=>reset(e.target.value);
+$('caseReset').onclick=$('reset').onclick=()=>reset(mode);
+$('close').onclick=()=>{showPanel(false);$('entry').focus({preventScroll:true})};
+$('entry').onclick=()=>{showPanel($('panel').hidden);render()};
+$('refresh').onclick=()=>update('已刷新模拟服务与共享榜状态。');
+function start(){
+ clearTimeout(idle);state.run=true;state.paused=false;state.pid+=12;state.start=stamp().slice(0,5);
+}
+// 只对空闲的内嵌服务模拟 15 秒退出。独立试玩服务不随客户端关闭。
+function checkIdle(){
+ const x=state;
+ clearTimeout(idle);
+ if(x.share||x.manual||!x.run||x.missing||x.migrating)return;
+ idle=setTimeout(()=>{
+   if($('modal').open)$('modal').close();
+   x.run=false;update('内嵌服务 18788 已空闲退出，所有端口的历史成绩仍然保留。');
+ },15000);
+}
+$('share').onclick=()=>{
+ state.share=!state.share;
+ if(state.share){if(!state.run)start();state.paused=false}
+ checkIdle();update();
+};
+$('again').onclick=()=>{
+ const x=state;if(!x.last||x.migrating||x.missing||!members().length)return;
+ const status=put(x.book,x.last);
+ showPanel(true);
+ update(status==='stale'?'此手属于清榜前的旧记录，已拒绝。新榜未变。':'同一手已入账，跳过重复请求。所有端口的累计成绩保持不变。');
+};
+$('simactions').onclick=e=>{
+ const btn=e.target.closest('[data-sim]');if(!btn||btn.disabled)return;
+ showPanel(true);
+ switch(btn.dataset.sim){
+   case 'win':play(18788);break;
+   case 'lose':play(18763);break;
+   case 'end':state.rooms=0;update('18763 房间已结束。已重新核对全部参与服务。');break;
+   case 'merge':ask('merge');break;
+   case 'repeat':{
+     const count=events.filter(h=>put(state.book,h)==='duplicate').length;
+     update('重试完成，跳过 '+count+' 手重复记录。总榜仍为 +80。');break;
+   }
+   case 'recover':state.missing=false;checkIdle();update('模拟恢复完成。共享库和接入状态已复核，两端重新读取同一份成绩。');break;
+   case 'compare':openRank();break;
+ }
+};
+// 确认时同时核对模拟服务身份与共享榜版本，避免把单个端口作为整机操作的授权。
+function token(){
+ const x=state;
+ return [x.pid,x.run,x.preview,x.rooms,x.legacy,x.missing,x.migrating,x.book.epoch,x.book.revision].join('/');
+}
+function ask(id){
+ const x=state;
+ if(id==='clear'&&blocked())return;
+ action=id;confirmed=token();
+ const clear=id==='clear',stop=id==='stop',merge=id==='merge';
+ $('modtitle').textContent=clear?'清空本机共享榜？':stop?'停止 18788 的服务？':merge?'合并两份已核实的旧记录？':'启动 18788 的服务？';
+ $('modbody').textContent=clear?'当前接入 '+members().join('、')+'。将清空本机全部 '+x.book.rows.size+' 个昵称的累计盈亏，包含已停服端口的历史、亏损、持平和未上榜记录。所有接入服务一起归零。先校验完整备份，其他电脑及单机牌谱不受影响。':
+ stop?'PID '+x.pid+'，此端口没有房间。服务和网页访问将中断，本次暂停自动重连。保留共享总榜和启动偏好，其他服务继续运行。':
+ merge?'18788 共 2 手，18763 共 1 手。原始记录没有冲突，合并后累计 3 个昵称，飞鱼 +80，阿青 +40，松林 −120。保留两份原始记录，按手牌编号去重。':
+ '将在本机启动局域网房间服务并接入本机共享榜。请确认处于可信网络。手动保持到本次游戏退出或主动停止。';
+ $('verify').hidden=!clear;$('verifyText').value='';
+ $('confirm').textContent=clear?'备份并清空':stop?'确认停止':merge?'确认合并':'确认启动';
+ $('confirm').className='btn '+(clear||stop?'red solid':'main');
+ $('confirm').disabled=clear;
+ $('modal').showModal();
+}
+$('panel').addEventListener('click',e=>{
+ const btn=e.target.closest('[data-cmd]');if(!btn||btn.disabled)return;
+ const id=btn.dataset.cmd;
+ if(id==='view')openRank();
+ else if(id==='folder')update('共享目录示例　%ProgramData%\\HoldemPractice\\Leaderboard\\　（预览不会打开真实目录）');
+ else ask(id);
+});
+$('verifyText').oninput=()=>{$('confirm').disabled=$('verifyText').value!=='清空共享榜'};
+$('cancel').onclick=()=>$('modal').close();
+$('confirm').onclick=()=>{
+ const x=state;
+ if(token()!==confirmed){
+   $('modal').close();update('服务或榜单已有变化。操作已取消，请重新核对。');return;
+ }
+ let result='';
+ if(action==='clear'&&!blocked()&&$('verifyText').value==='清空共享榜'){
+   // 保留去重信息与旧代次标识，模拟丢失回包后重试不会恢复旧成绩。
+   const b=x.book;b.epoch++;b.revision++;b.rows.clear();b.byPort.set(18788,0);b.byPort.set(18763,0);
+   x.backup=true;result='已模拟备份并清空整台电脑的共享榜。所有已接入端口都从 0 开始。';
+ }else if(action==='merge'&&x.migrating){
+   const next=ledger();
+   for(const h of events)put(next,h);
+   x.book=next;x.last=events.at(-1);x.migrating=false;checkIdle();
+   result='已模拟合并 3 手，累计 3 个昵称。两端查询结果相同。';
+ }else if(action==='stop'&&x.run&&!x.missing&&!x.migrating){
+   clearTimeout(idle);x.run=false;x.manual=false;x.paused=true;
+   result='已模拟停止 18788。不影响其他服务，全部累计成绩仍保留。';
+ }else if(action==='start'&&!x.run){
+   start();x.manual=true;result='已模拟启动 18788 并接入共享榜，自动共享偏好未变。';
+ }else return;
+ $('modal').close();update(result);
+};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('modal').open&&!$('rankDialog').open&&!$('panel').hidden&&document.activeElement.closest('.game'))$('close').click();
+});
+// 审核意见只在显式点击时写入剪贴板，浏览器不支持时让用户手动复制。
+function getNotes(){
+ const notes=['PC 本地服务器管理 · 同机共享排行榜 · 评审稿 02','旧成绩迁移　'+$('pos').value,'榜单刷新　'+$('scope').value,'清榜操作　'+$('loss').value];
+ if($('remarks').value.trim())notes.push('补充意见　'+$('remarks').value.trim());
+ return notes.join('\n');
+}
+$('copy').onclick=async()=>{
+ const text=getNotes();$('feedback').value=text;
+ try{await navigator.clipboard.writeText(text);$('copyHint').textContent='已复制审核意见，可以粘贴到对话中。';$('feedback').hidden=true}
+ catch{$('feedback').hidden=false;$('feedback').focus();$('feedback').select();$('copyHint').textContent='请按 Ctrl+C 复制下方已选中的文字。'}
+};
+$('review').oninput=()=>{$('feedback').hidden=true;$('copyHint').textContent='意见已更改，点击复制后可粘贴到对话中。'};
+document.querySelectorAll('table').forEach(table=>{
+ const titles=[...table.querySelectorAll('th')].map(t=>t.textContent);
+ table.querySelectorAll('tr').forEach(row=>[...row.querySelectorAll('td')].forEach((td,i)=>td.dataset.label=titles[i]));
+});
+let wasOpen;
+window.onbeforeprint=()=>{wasOpen=[...document.querySelectorAll('details')].map(d=>d.open);document.querySelectorAll('details').forEach(d=>d.open=true);$('paperText').textContent=getNotes()};
+window.onafterprint=()=>{document.querySelectorAll('details').forEach((d,i)=>d.open=!!wasOpen?.[i])};
+$('printDoc').onclick=()=>window.print();
+reset('normal');
+</script>
+</body>
+</html>

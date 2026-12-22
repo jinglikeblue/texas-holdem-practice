@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using UnityEngine;
+using UnityEngine.UIElements;
 using static Holdem.FlatUI;
 
 namespace Holdem
@@ -14,21 +15,89 @@ namespace Holdem
         Vector2 tableOrigin;
         enum PeekInput { None, Mouse, Press, Hold }
 
-        bool PrivatePocket => OnlineTable && !Watching && !Options.ShowOnlineCards &&
+        // Keep the saved preference across both modes. Recorded hands and public reveals stay visible.
+        bool HasLivePocket => !Reviewing && View != null && !Watching;
+        bool PrivatePocket => HasLivePocket && !Options.ShowOnlineCards &&
             (View.Seats[0].Folded || !(View.AllInRevealed || (View.Settled && View.Showdown)));
         bool Looking => lookingAtPocket && modal == Window.None && !retrying;
-        bool Covered => PrivatePocket && !Looking;
+        readonly PocketCurl[] curls = new PocketCurl[2];
+        float peel;
+        Label peekHint;
+        VisualElement peekFocus;
+        bool mustReenter, previousRead;
 
         void OnApplicationPause(bool paused)
         {
-            if (paused) EndPeek();
+            if (paused) InterruptPeek();
+        }
+
+        void InterruptPeek()
+        {
+            if (PrivatePocket) mustReenter = true;
+            EndPeek();
         }
 
         void EndPeek()
         {
-            pressingPocket = false;
-            if (lookingAtPocket) dirty = true;
-            lookingAtPocket = false;
+            lookingAtPocket = pressingPocket = false;
+            peel = 0;
+            PosePocket();
+        }
+
+        void ReleasePocketBindings()
+        {
+            curls[0] = curls[1] = null;
+            peekFocus = peekHint = null;
+            previousRead = false;
+        }
+
+        void PosePocket()
+        {
+            if (curls[0] == null) return;
+            foreach (var curl in curls) curl.Pose(peel, Looking);
+            if (peekHint == null) return;
+            bool read = Looking && peel >= .74f && !Dealing;
+            if (previousRead == read) return;
+            previousRead = read;
+            peekHint.name = read ? "current-hand" : "pocket-help";
+            peekHint.text = read ? View.CurrentHand() : "悬停或长按";
+            peekHint.style.color = read ? Gold : Muted;
+        }
+
+        void AnimatePocket(float dt)
+        {
+            if (curls[0] == null) return;
+            float goal = Looking ? 1 : 0;
+            peel = MotionOff ? goal : Mathf.MoveTowards(peel, goal, dt / (Looking ? .30f : .16f));
+            PosePocket();
+        }
+
+        void BindPrivatePocket(VisualElement table, TableView view)
+        {
+            var me = view.Seats[0];
+            for (int k = 0; k < 2; k++)
+                curls[k] = new PocketCurl(table, spots.Holes[k], k == 0 ? me.First : me.Second, k, me.Folded);
+            float w = layout.Pocket, x = layout.Hand.x, y = layout.Hand.y;
+            if (!view.Settled && !me.Folded)
+            {
+                peekHint = Text(table, "悬停或长按", x - w * 1.105f, y + w * .73f + 2, w * 2.21f,
+                    layout.RankHeight, Mathf.Min(16, layout.RankHeight * .70f), Muted);
+                peekHint.name = "pocket-help";
+                peekHint.style.backgroundColor = Hex(0x092F27);
+                Round(peekHint, layout.RankHeight / 2);
+            }
+            // A focusable target provides keyboard peek without turning a
+            // click or a brief tap into a persistent reveal.
+            peekFocus = Box(table, x - w * 1.11f, y - w * .70f, w * 2.22f, w * 1.4f, Clear, 6);
+            peekFocus.name = "peek-pocket";
+            peekFocus.focusable = true;
+            peekFocus.tabIndex = 0;
+            peekFocus.pickingMode = PickingMode.Position;
+            peekFocus.tooltip = "按住空格看牌";
+            var focus = peekFocus;
+            focus.RegisterCallback<FocusInEvent>(_ => Border(focus, Mint));
+            focus.RegisterCallback<FocusOutEvent>(_ => Border(focus, Clear, 0));
+            PosePocket();
         }
 
         void TogglePrivacy()
@@ -39,11 +108,10 @@ namespace Holdem
             // The rail and text show the new state immediately, without covering the header with a toast.
         }
 
-        // The gear is local to this device. Spectators and practice players
-        // have no hidden online pocket to configure.
+        // Spectators and replays have no private pocket of their own.
         void TableSettings()
         {
-            bool privacy = OnlineTable && !Watching;
+            bool privacy = HasLivePocket;
             float row = compact ? 54 : 70;
             float permissionRow = 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -101,13 +169,20 @@ namespace Holdem
         // another control, a second finger or a cancelled gesture must never reveal.
         void SamplePocket(PeekInput kind, Vector2 point, double now)
         {
-            if (kind == PeekInput.None || !OnPocket(point)) { EndPeek(); return; }
+            if (kind == PeekInput.Press) mustReenter = false;
+            if (kind == PeekInput.Mouse && !OnPocket(point)) mustReenter = false;
+            if (kind == PeekInput.None || mustReenter || !OnPocket(point))
+            {
+                lookingAtPocket = pressingPocket = false;
+                PosePocket();
+                return;
+            }
             if (kind == PeekInput.Press) { pressingPocket = true; pressSince = now; }
             if (kind == PeekInput.Mouse) pressingPocket = false;
             bool show = kind == PeekInput.Mouse || (pressingPocket && now - pressSince >= PeekDelay);
             if (show == lookingAtPocket) return;
             lookingAtPocket = show;
-            dirty = true;
+            PosePocket();
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -119,10 +194,17 @@ namespace Holdem
 #endif
         void UpdatePocketInput()
         {
-            if (!PrivatePocket || !Application.isFocused || pocketRecord != remoteHand ||
-                retrying || modal != Window.None || Opening || Motion?.Folding == 0)
+            if (!PrivatePocket || !Application.isFocused || pocketRecord != LiveRecord ||
+                retrying || modal != Window.None || Opening || Motion?.Folding == 0 ||
+                (payout != null && !payout.ReceivingReactions))
             {
                 EndPeek();
+                return;
+            }
+            if (!mustReenter && peekFocus != null && root.focusController?.focusedElement == peekFocus &&
+                Input.GetKey(KeyCode.Space) && Input.touchCount == 0)
+            {
+                lookingAtPocket = true;
                 return;
             }
 #if UNITY_WEBGL && !UNITY_EDITOR

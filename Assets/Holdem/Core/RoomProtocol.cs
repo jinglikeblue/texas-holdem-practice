@@ -6,13 +6,14 @@ namespace Holdem
     // Neither the deck nor the server's player objects are part of the wire format.
     public static class RoomProtocol
     {
-        public const int Version = 5, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
+        public const int Version = 6, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
+        public const int NameLimit = 12, RankingLimit = 100;
         public const int InviteBytes = 16, MaxAddressLength = 320;
         // Coexist only with known versions on this machine. A failed or unknown
         // connection must never direct a user's PIN or invitation to a different host.
         public const int LastLocalPort = DefaultPort + 2;
         public static bool OlderService(RoomMessage reply) => reply != null &&
-            (reply.Protocol == 2 || reply.Protocol == 3 || reply.Protocol == 4) &&
+            (reply.Protocol >= 2 && reply.Protocol < Version) &&
             reply.Type == "error" && reply.Message == "版本不一致，请更新客户端";
         public static bool ForceAllowed(long activeMs) => activeMs > ForceAwayMs;
 
@@ -92,13 +93,30 @@ namespace Holdem
             return page.GetLeftPart(UriPartial.Authority);
         }
 
-        public static bool ValidName(string s)
+        // Keep ASCII digits (including leading zeroes) and underscores as text.
+        // Clients, room admission, replays and rankings share this exact budget.
+        public static int NameUnits(string s)
         {
-            if (string.IsNullOrEmpty(s) || s.Length > 5) return false;
+            int total = 0;
+            if (s == null) return 0;
             foreach (char c in s)
-                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '\u4e00' && c <= '\u9fef')) return false;
-            return true;
+            {
+                if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') total++;
+                else if (c >= '\u4e00' && c <= '\u9fef') total += 2;
+                else return -1;
+            }
+            return total;
         }
+
+        public static string NameError(string name)
+        {
+            int used = NameUnits(name);
+            if (used == 0) return "请输入昵称";
+            if (used < 0) return "昵称只能含汉字、英文字母、数字和下划线 _";
+            return used > NameLimit ? "超出 " + (used - NameLimit) + " 格，请缩短昵称" : null;
+        }
+
+        public static bool ValidName(string s) => NameError(s) == null;
 
         public static bool Digits(string s, int min, int max)
         {
@@ -196,7 +214,9 @@ namespace Holdem
         // TargetVisit never refers to a reusable seat number. TurnId belongs to one decision.
         public int TargetVisit, TurnId, RosterVersion;
         public TableReaction Reaction;
-        public bool Away, AutoNick;
+        public bool Away;
+        // Only the desktop web-share socket can pause automatic relaunch on a tray stop.
+        public bool CanPauseWeb;
     }
 
     [Serializable]
@@ -240,6 +260,10 @@ namespace Holdem
         public int[] Visits;
         public RoomMember[] Members;
         public RoomListing[] Rooms;
+        public ProfitEntry[] Leaders;
+        // Optional read-only scope and counters. No private database path, member list or management rights.
+        public string BoardScope;
+        public long BoardEpoch, BoardVersion;
         public string[] Names;
         public int[] Slots;
         public TableView Frame;
@@ -247,6 +271,14 @@ namespace Holdem
         // Returned only to a room member who has requested a score snapshot.
         public RoomBuyIn[] BuyIns;
         public bool MoreScores;
+    }
+
+    // The public list exposes neither the source hands nor other room data.
+    [Serializable]
+    public sealed class ProfitEntry
+    {
+        public string Nick;
+        public long Profit;
     }
 
     // Only the private response to an individual click can carry this object.

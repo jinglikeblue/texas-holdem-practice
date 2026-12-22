@@ -9,6 +9,10 @@ namespace Holdem
     internal sealed class ScorePng : IDisposable
     {
         readonly int stride, height;
+        public byte[] ClipboardDib { get; private set; }
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        readonly int pitch;
+#endif
         readonly byte[] row;
         readonly MemoryStream output = new MemoryStream();
         DeflateStream compressed;
@@ -22,6 +26,25 @@ namespace Holdem
             if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException();
             this.height = height;
             stride = checked(width * 3);
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            // Reuse the same RGB rows for a standard, bottom-up 24-bit CF_DIB.
+            // Cap only the optional bitmap. Large complete PNGs still stream.
+            pitch = (stride + 3) & ~3;
+            if ((long)pitch * height <= 96L * 1024 * 1024)
+            {
+                try
+                {
+                    ClipboardDib = new byte[40 + pitch * height];
+                    BitConverter.GetBytes(40).CopyTo(ClipboardDib, 0);
+                    BitConverter.GetBytes(width).CopyTo(ClipboardDib, 4);
+                    BitConverter.GetBytes(height).CopyTo(ClipboardDib, 8);
+                    ClipboardDib[12] = 1;
+                    ClipboardDib[14] = 24;
+                    BitConverter.GetBytes(pitch * height).CopyTo(ClipboardDib, 20);
+                }
+                catch (OutOfMemoryException) { ClipboardDib = null; }
+            }
+#endif
             row = new byte[stride + 1];
             byte[] signature = { 137,80,78,71,13,10,26,10 };
             output.Write(signature, 0, signature.Length);
@@ -45,6 +68,18 @@ namespace Holdem
             for (int y = rows - 1; y >= 0; y--)
             {
                 int src = y * stride;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                if (ClipboardDib != null)
+                {
+                    int at = 40 + (height - 1 - written) * pitch;
+                    for (int i = 0; i < stride; i += 3)
+                    {
+                        ClipboardDib[at+i] = rgb[src+i+2];
+                        ClipboardDib[at+i+1] = rgb[src+i+1];
+                        ClipboardDib[at+i+2] = rgb[src+i];
+                    }
+                }
+#endif
                 row[0] = 1; // Sub filter keeps flat colours and antialiased text small.
                 for (int i = 0; i < stride; ++i)
                     row[i+1] = unchecked((byte)(rgb[src+i] - (i < 3 ? 0 : rgb[src+i-3])));

@@ -17,12 +17,14 @@ namespace Holdem
         public bool Sound = true;
         // Existing profiles receive turn reminders without changing their sound settings.
         public bool DisableTurnAlerts;
-        // Opt in to always showing private online cards. Older profiles default to covered.
+        // Keep the old key for both practice and online tables. False keeps private cards covered.
         public bool ShowOnlineCards;
         // Existing installations share the bundled web player unless the user opts out.
         public bool DisableWebShare;
-        // Remember only a confirmed name. These fields are optional for old profiles.
+        // Earlier versions also stored ManualNickname=false for accepted suggestions.
+        // A valid saved name is sufficient, including profiles from those versions.
         public string LastNickname = "";
+        public bool HasNickname => RoomProtocol.ValidName(LastNickname);
         public bool ReduceMotion;
         public int VoiceLevel = 85;
         public int EffectLevel = 72;
@@ -64,12 +66,25 @@ namespace Holdem
         public bool Temporary { get; private set; }
 
 
-        public PracticeStorage() : this(Application.persistentDataPath) { }
+        public PracticeStorage() : this(Application.persistentDataPath)
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (!Application.isBatchMode) SharedName = new DeviceNickname(DeviceNickname.UserFolder);
+#endif
+        }
+
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        // Custom storage roots used by isolated players never touch the desktop profile.
+        public DeviceNickname SharedName { get; private set; }
+#endif
 
         // An alternate root lets the editor test import / retention without touching a player's data.
         public PracticeStorage(string root)
         {
             folder = Path.Combine(root, "PracticeHands");
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            SharedName = new DeviceNickname(Path.Combine(root, "Player"));
+#endif
             indexPath = Path.Combine(folder, "summaries.jsonl");
             optionsPath = Path.Combine(root, "PracticeOptions.json");
             try
@@ -198,14 +213,15 @@ namespace Holdem
             return true;
         }
 
-        public void SaveOptions()
+        public bool SaveOptions()
         {
             try
             {
                 File.WriteAllText(optionsPath, JsonUtility.ToJson(Options));
                 Flush();
+                return true;
             }
-            catch (Exception e) { ReportFault(e); }
+            catch (Exception e) { ReportFault(e); return false; }
         }
 
         public void Remember(HandRecord log)

@@ -23,7 +23,7 @@ namespace Holdem
 
         public RoundSweep(int speed, bool fast)
         {
-            duration = fast ? .20f : speed == 2 ? .30f : speed == 0 ? .58f : .42f;
+            duration = fast ? .20f : speed == 2 ? .30f : speed == 0 ? .58f : HandCue.SweepMs * .001f;
         }
 
         public void Attach(VisualElement table, TableView frame, TableSpots spots)

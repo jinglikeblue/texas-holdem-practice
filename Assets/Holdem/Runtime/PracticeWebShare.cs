@@ -26,9 +26,17 @@ namespace Holdem
             WebShareButtons(strip, strip.style.width.value.value, strip.style.height.value.value);
         }
 
+        void ToggleWebShare()
+        {
+            SetOptions(() => Options.DisableWebShare = !Options.DisableWebShare);
+            ResetWebShare();
+        }
+
         void ResetWebShare()
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            pausedPort = 0;
+            pausedTray = null;
             CloseWebShare();
             webIssue = null;
             webDeadline = Now + 15;
@@ -45,6 +53,9 @@ namespace Holdem
 
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
         RoomSocket webHost;
+        readonly string webClaim = Guid.NewGuid().ToString("N");
+        int pausedPort;
+        WindowsService pausedTray;
         double webDeadline, webAttempt;
 
         void CloseWebShare()
@@ -54,7 +65,7 @@ namespace Holdem
             webAddress = null;
             if (webQr != null) Destroy(webQr);
             webQr = null;
-            if (!OpeningLocalRoom) ReleaseLaunchHandle();
+            if (!OpeningLocalRoom && !ManualStarting) ReleaseLaunchHandle();
         }
 
         void WebShareFailure(string reason)
@@ -66,13 +77,19 @@ namespace Holdem
 
         void PumpWebShare()
         {
-            if (Options.DisableWebShare || webIssue != null) return;
-            if (webHost != null && webHost.Closed && webAddress != null)
+            if (Options.DisableWebShare || webIssue != null || localPort == pausedPort) return;
+            // The receive loop queues its final frame before publishing Closed. Read
+            // Closed first so a tray stop cannot race an automatic reconnect.
+            bool closed = webHost?.Closed == true;
+            string reply = webHost?.Read();
+            if (!string.IsNullOrEmpty(reply)) { HandleWebShareReply(reply); return; }
+            if (closed && webAddress != null)
             {
                 // The service disappeared while the game was open. Reacquire it once;
                 // a persistent port conflict is reported in the menu instead of looping.
                 ResetWebShare();
                 webAttempt = Now + .6;
+                return;
             }
             if (webAddress != null) return;
             if (Now > webDeadline) { WebShareFailure(PortError); return; }
@@ -87,27 +104,33 @@ namespace Holdem
                     if (StartLocalHost() is string error) WebShareFailure(error);
                     return;
                 }
-                webHost = new RoomSocket(LocalSocketUrl, Pack(new RoomCommand { Op = "web" }));
+                webHost = new RoomSocket(LocalSocketUrl, Pack(new RoomCommand { Op = "web", Id = webClaim, CanPauseWeb = true }));
             }
-            string reply = webHost.Read();
-            if (string.IsNullOrEmpty(reply))
+            else if (closed)
             {
-                if (webHost.Closed)
+                if (HasLocalListener() == true) WebShareFailure(PortError);
+                else
                 {
-                    if (HasLocalListener() == true) WebShareFailure(PortError);
-                    else
-                    {
-                        webHost = null;
-                        if (StartLocalHost() is string error) WebShareFailure(error);
-                    }
+                    webHost = null;
+                    if (StartLocalHost() is string error) WebShareFailure(error);
                 }
-                return;
             }
+        }
 
+        void HandleWebShareReply(string reply)
+        {
             RoomMessage info;
             try { info = JsonUtility.FromJson<RoomMessage>(reply); }
-            catch (ArgumentException) { WebShareFailure(PortError); return; }
-            if (ShareAlongsideOldVersion(info)) return;
+            catch (ArgumentException) { if (webAddress == null) WebShareFailure(PortError); return; }
+            // A stop can arrive before the first link or after the menu is ready.
+            if (info?.Type == "webStopped" && info.Protocol == RoomProtocol.Version)
+            {
+                pausedPort = localPort;
+                pausedTray = services == null ? null : Array.Find(services, item => item.Port == localPort && item.Managed);
+                WebShareFailure("本次已手动停止，刷新链接可恢复共享");
+                return;
+            }
+            if (webAddress != null || ShareAlongsideOldVersion(info)) return;
             if (info == null || info.Protocol != RoomProtocol.Version || info.Type != "web" ||
                 info.WebVersion != Application.version || !RoomProtocol.IsWebHome(info.Invite))
             {
@@ -221,10 +244,7 @@ namespace Holdem
                     .SetEnabled(!StartingWebShare);
             Box(panel, Pad, ph - 79, w, 1, Line);
             SwitchRow(panel, "web-auto", "启动时自动共享网页版", !Options.DisableWebShare, Pad, ph - 77, w, 47,
-                Font - 1, () => {
-                    SetOptions(() => Options.DisableWebShare = !Options.DisableWebShare);
-                    ResetWebShare();
-                });
+                Font - 1, ToggleWebShare);
             Text(panel, "仅在可信网络开启。关闭后已有房间和常驻服务会保留。", Pad, ph - 34, w, 28,
                 portrait ? 11 : 13, Muted);
         }

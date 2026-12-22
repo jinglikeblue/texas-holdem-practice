@@ -1,0 +1,40 @@
+#if !UNITY_WEBGL || UNITY_EDITOR
+using System;
+
+namespace Holdem
+{
+    // Private, length-bounded Windows pipe messages. These are deliberately separate
+    // from RoomCommand and RoomMessage and are never routed over HTTP or a game socket.
+    [Serializable]
+    public sealed class LocalRequest
+    {
+        public const int Protocol = 4;
+        // Only a local confirmation against the same service and roster can close an occupied table.
+        public const string ForceStop = "强制关闭";
+        public const int MaxBytes = 65536;
+        public static string Pipe(int port, int pid) => "HoldemPractice.Local." + port + "." + pid;
+        // A stopped tray has no TCP owner to discover. Only a verified, local
+        // instance on this private pipe can reactivate its previous settings.
+        public static string Parked(int port) => "HoldemPractice.Paused." + port;
+        public int Schema = Protocol, Port;
+        public long Revision, Epoch, Content, Members;
+        public string Op, Instance, Id, Claim, Board, Confirmation, Sources;
+    }
+
+    [Serializable]
+    public sealed class LocalStatus
+    {
+        public int Schema = LocalRequest.Protocol, Port, Pid;
+        public long Revision, Epoch, Content, Members;
+        public bool Ok, Busy, WebReady, Holding, Sharing, DataPresent;
+        public bool CanMaintain, WithTray, Stopped, Lan, AutoStop;
+        public int Rooms, Online, Offline, Shares, Holds, Ranked, Total, Pending;
+        // A room with only reconnect reservations is as safe to close as an empty service.
+        public bool NeedsStopConfirmation => Online > 0;
+        public string Version, Instance, Id, Message, Directory, FileState, Backup;
+        public string StopBlock, ClearBlock, Board, BoardBlock, Sources, Preview, ImportBlock;
+        public int[] Ports;
+        public bool NeedsImport, Exclusions;
+    }
+}
+#endif

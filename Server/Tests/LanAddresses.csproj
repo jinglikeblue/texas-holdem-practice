@@ -7,5 +7,10 @@
   <ItemGroup>
     <Compile Include="../LanAddresses.cs" Link="LanAddresses.cs" />
     <Compile Include="../LanProbe.cs" Link="LanProbe.cs" />
+    <Compile Include="../Profit*.cs" LinkBase="Ledger" />
+    <Compile Include="../Board*.cs" LinkBase="Ledger" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.14" />
+    <PackageReference Include="SQLitePCLRaw.provider.winsqlite3" Version="2.1.11" />
+    <Compile Include="../../Assets/Holdem/Core/*.cs" Link="Rules/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

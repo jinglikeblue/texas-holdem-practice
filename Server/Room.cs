@@ -30,6 +30,8 @@ internal sealed partial class Room
     readonly byte[] invitation = RandomNumberGenerator.GetBytes(RoomProtocol.InviteBytes);
     readonly List<Player> people = new();
     readonly RoomLedger ledger = new();
+    readonly RoomProfitStore profits;
+    readonly Action presenceChanged;
     // PIN applicants have no Player. In-room applicants stay on the public channel.
     sealed record Admission(string Id, string Nick, Peer Peer, long Until);
     readonly List<Admission> waitingForHost = new();
@@ -38,6 +40,7 @@ internal sealed partial class Room
     Hand hand;
     int number, revision, lastVisit;
     string handKey;
+    long boardEpoch;
     long changed, canAct, nextStep;
     string notice = "";
     // A reserved viewer has never been dealt in. They cannot keep an otherwise
@@ -52,30 +55,22 @@ internal sealed partial class Room
         Code = Code, HostName = host?.Name ?? people[0].Name, Count = people.Count, Capacity = capacity, Playing = hand != null
     };
 
-    public Room(string code, int seats, string password)
+    public Room(string code, int seats, string password, RoomProfitStore profits, Action presenceChanged)
     {
+        this.profits = profits;
+        this.presenceChanged = presenceChanged;
         Code = code;
         capacity = seats;
         pin = password ?? "";
     }
 
-    public string Add(Peer peer, string nick, long now, bool autoNick, bool invited = false)
+    public string Add(Peer peer, string nick, long now, bool invited = false)
     {
         bool spectate = invited && hand != null;
         if (!spectate && people.Count >= capacity) return "房间已满";
-        if (string.IsNullOrEmpty(nick) || (autoNick && Taken(nick)))
-        {
-            var available = TableView.NamePool.Where(n => !Taken(n)).ToArray();
-            if (available.Length != 0) nick = available[RandomNumberGenerator.GetInt32(available.Length)];
-            else
-            {
-                // An observer and a pending applicant may still own a generated name.
-                do nick = "Ace" + (char)('A' + RandomNumberGenerator.GetInt32(26)) +
-                    (char)('a' + RandomNumberGenerator.GetInt32(26)); while (Taken(nick));
-            }
-        }
-        if (!RoomProtocol.ValidName(nick)) return "昵称请用 1～5 个汉字或英文字母";
-        if (Taken(nick)) return "昵称已被使用";
+        nick = nick?.Trim();
+        if (RoomProtocol.NameError(nick) is string reason) return reason;
+        if (Taken(nick)) return "昵称已被使用，请换一个名字";
         // The hub already verified the PIN or invitation. An ongoing game needs moderation,
         // including the result hold between two hands.
         if (hand == null) Seat(peer, nick, now);
@@ -145,8 +140,8 @@ internal sealed partial class Room
         Attach(p, peer, now);
     }
 
-    bool Taken(string name) => Everyone.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)) ||
-        waitingForHost.Any(r => string.Equals(r.Nick, name, StringComparison.OrdinalIgnoreCase));
+    bool Taken(string name) => Everyone.Any(m => m.Name == name) ||
+        waitingForHost.Any(r => r.Nick == name);
 
     void FinishPending(string error)
     {
@@ -216,6 +211,7 @@ internal sealed partial class Room
         peer.Room = this;
         p.Link = peer;
         p.Deadline = 0;
+        presenceChanged();
         ElectHost();
         if (p.Public) peer.Send(new RoomMessage { Type = "welcome", Code = Code, Token = p.Secret });
         else peer.Welcome(Code, p.Secret, pin, Convert.ToHexString(invitation));
@@ -229,6 +225,7 @@ internal sealed partial class Room
         waitingForHost.RemoveAll(r => r.Peer == peer);
         p.Link = null;
         p.Deadline = now + RoomProtocol.ReconnectMs;
+        presenceChanged();
         peer.Room = null;
         peer.Player = null;
         ElectHost();
@@ -255,6 +252,7 @@ internal sealed partial class Room
         rosterVersion++;
         people.Remove(p);
         observers.Remove(p);
+        presenceChanged();
         // Open contributions remain in the hand until settlement.
         if (hand == null || hand.Settled || !order.Contains(p)) ledger.Finish(p, BuyInStatus.Left);
         ElectHost();
@@ -302,6 +300,8 @@ internal sealed partial class Room
                 if (p != host) return "只有房主可以发牌";
                 if (hand != null) return "牌局已经开始";
                 if (!MayStart(p)) return "至少需要两人在线入座";
+                boardEpoch = profits.BeginDeal();
+                if (boardEpoch == 0) return profits.Error ?? "请先核对旧成绩或等待总榜维护结束";
                 order = people.Where(m => m.Link != null).OrderBy(m => m.Id).ToArray();
                 foreach (var member in order)
                 {
@@ -401,11 +401,7 @@ internal sealed partial class Room
         var state = history[^1];
         var cue = HandCue.From(history.Count == 1 ? null : history[^2], state);
         // Use the same presentation beats on all clients. Connected turns have no deadline.
-        int duration = history.Count == 1 ? 570 + 45 * order.Length :
-            cue.Reveal ? HandCue.RevealMs :
-            cue.Deal ? (state.Board.Length == 3 ? 610 : 365) :
-            cue.Voice == Announcement.Fold ? 260 :
-            cue.Chips == ChipSound.Push ? 310 : cue.Chips == ChipSound.None ? 0 : 235;
+        int duration = cue.MotionMs(state);
         // A fold out of turn must not reset the current player's elapsed time.
         if (history.Count == 1 || state.Actor < 0 || history[^2].Actor != state.Actor)
         {
@@ -414,11 +410,14 @@ internal sealed partial class Room
         }
         if (hand.Settled)
         {
+            // Freeze the original generation, unrotated deltas and time exactly once.
+            profits.Record(handKey, publicFrame, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), boardEpoch);
+            if (profits.Error != null) notice = profits.Error;
             paidAt = now + PayoutTiming.PaidMs(state);
             nextStep = now + PayoutTiming.TotalMs(state);
             foreach (var p in order) p.Out = p.Stack <= 0;
         }
-        else nextStep = now + Math.Max(duration, cue.Deal ? 0 : 550) + (state.CollectBets ? 450 : 200);
+        else nextStep = now + cue.AdvanceMs(state);
         Broadcast(now);
     }
 
@@ -474,6 +473,14 @@ internal sealed partial class Room
         }
         if (enough)
         {
+            boardEpoch = profits.BeginDeal();
+            if (boardEpoch == 0)
+            {
+                notice = profits.Error ?? "总榜待核查，暂缓发牌";
+                nextStep = now + 2500;
+                Broadcast(now);
+                return;
+            }
             int anchor = survivors.Count + waiting.Length == 2 ? publicFrame.Big : publicFrame.Button;
             int previousSeat = order[anchor].Id;
             survivors.AddRange(waiting);

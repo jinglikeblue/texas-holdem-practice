@@ -11,18 +11,23 @@ namespace Holdem
         int pulseActor = -1, pulseHand = -1, pulseTurn;
         float pulseAngle;
         bool systemStill = false;
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if (UNITY_WEBGL || UNITY_STANDALONE_WIN) && !UNITY_EDITOR
         double checkMotionAt;
 #endif
         bool MotionOff => Options.ReduceMotion || systemStill;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern int HoldemReducedMotion();
+#elif UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SystemParametersInfoW(uint action, uint param, out int value, uint flags);
+        // SPI_GETCLIENTAREAANIMATION follows Windows accessibility preferences.
+        static int HoldemReducedMotion() => SystemParametersInfoW(0x1042, 0, out int enabled, 0) && enabled == 0 ? 1 : 0;
 #endif
 
         void ToggleMotion()
         {
-            if (systemStill) { Notify("浏览器已启用减少动态效果"); return; }
+            if (systemStill) { Notify("系统已启用减少动态效果"); return; }
             SetOptions(() => Options.ReduceMotion = !Options.ReduceMotion);
             if (actionHalo != null) actionHalo.style.opacity = .56f;
         }
@@ -84,7 +89,7 @@ namespace Holdem
 
         void UpdateTableEffects()
         {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if (UNITY_WEBGL || UNITY_STANDALONE_WIN) && !UNITY_EDITOR
             if (Now >= checkMotionAt)
             {
                 checkMotionAt = Now + 1;

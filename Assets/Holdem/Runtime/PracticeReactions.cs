@@ -407,9 +407,10 @@ namespace Holdem
                 bubble.BringToFront();
                 PointToFace(bubble, face, rect);
                 float labelW = stacked ? w - 4 : w - icon - 12;
-                fs = Mathf.Min(fs, labelW / (nick.Length * (HasChinese(nick) ? 1.05f : .90f)));
-                Text(bubble, nick, stacked ? 2 : 5, stacked ? 23 : 0, labelW, stacked ? 15 : h,
-                    fs, Ink, TextAnchor.MiddleCenter, true).name = "reaction-sender";
+                var sender = Text(bubble, nick, stacked ? 2 : 5, stacked ? 23 : 0, labelW, stacked ? 15 : h,
+                    fs, Ink, TextAnchor.MiddleCenter, true);
+                sender.name = "reaction-sender";
+                FitNickname(sender, nick, labelW, fs, true);
                 Emoji(bubble, item.Kind, stacked ? (w - icon) / 2 : w - icon - 5, stacked ? 2 : (h - icon) / 2, icon);
                 item.Bubble = bubble;
             }

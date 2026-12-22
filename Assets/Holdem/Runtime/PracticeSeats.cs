@@ -180,8 +180,6 @@ namespace Holdem
             if (!mine) DrawOpponentPocket(parent, view, i, faceRegions[i]);
             string nick = view.PlayerName(i);
             float nameSize = Mathf.Min(20, Mathf.Max(10.5f, d * .137f));
-            if (nick.Length > 3)
-                nameSize = Mathf.Min(nameSize, d * .825f / (nick.Length * (HasChinese(nick) ? 1.07f : .97f)));
             // The larger pair can cover an all-in zero stack. A covering
             // player's remaining chips stay visible next to their name.
             bool readout = shown && !shoved;
@@ -195,19 +193,18 @@ namespace Holdem
                 Box(parent, x - .12f * d, y + .80f * d, 1.24f * d, .20f * d, state.Fill, .07f * d);
                 nameX = position ? .10f : -.10f;
                 float right = state.Icon.Length > 0 ? .90f : 1.10f;
-                float nameUnits = nick.Length * (HasChinese(nick) ? 1.04f : .82f);
+                float nameUnits = Mathf.Min(4.7f, nick.Length * (HasChinese(nick) ? 1.04f : .82f));
                 float moneyUnits = seat.Chips.ToString("N0").Length * .60f;
                 nameW = (right - nameX - .025f) * nameUnits / (nameUnits + moneyUnits);
                 moneyX = nameX + nameW + .025f;
                 moneyW = right - moneyX;
                 balanceSize = Mathf.Min(d * .145f, moneyW * d / moneyUnits);
             }
-            if (shown) nameSize = Mathf.Min(nameSize, d * (nameW - .01f) / (nick.Length * (HasChinese(nick) ? 1.02f : .82f)));
+            if (shown) nameSize = Mathf.Min(nameSize, d * .15f);
             var label = Text(parent, nick, x + nameX * d, y + (shown ? .807f : .463f) * d, nameW * d,
                 (shown ? .18f : .16f) * d, nameSize, seat.Folded ? Muted : White, TextAnchor.MiddleCenter, true);
             label.name = "nick-" + i;
-            label.style.overflow = Overflow.Hidden;
-            label.style.textOverflow = TextOverflow.Ellipsis;
+            FitNickname(label, nick, nameW * d, nameSize, true);
             var balance = Text(parent, seat.Chips.ToString("N0"), x + moneyX * d, y + (readout ? .81f : .616f) * d,
                 d * moneyW, d * .173f, balanceSize, seat.Folded ? Muted : Gold, TextAnchor.MiddleCenter, true);
             balance.name = "balance-" + i;

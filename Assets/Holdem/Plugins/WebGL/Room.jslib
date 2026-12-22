@@ -265,7 +265,9 @@ mergeInto(LibraryManager.library, {
         if (hash) SendMessage('Practice', 'OpenInvitation', hash);
       });
     }
-    var value = take();
+    // A newer link opened while the player was loading takes priority.
+    var value = take() || Module.holdemStartupRoom;
+    Module.holdemStartupRoom = '';
     if (!value) return 0;
     var size = lengthBytesUTF8(value) + 1, buf = _malloc(size);
     stringToUTF8(value, buf, size);
@@ -294,7 +296,7 @@ mergeInto(LibraryManager.library, {
   // Reusing each element on resize keeps mobile focus and Chinese IME composition.
   HoldemKeepFields: function (mode) {
     Module.holdemAllowed = [
-      [], ['address','nick','pin'], ['address','nick'], ['nick','pin'], ['nick','code','pin']
+      [], ['address','pin'], ['address'], ['pin'], ['code','pin'], ['nick']
     ][mode];
     var fields = Module.holdemFields || {};
     Object.keys(fields).forEach(function (key) {
@@ -316,7 +318,10 @@ mergeInto(LibraryManager.library, {
       field.id = 'field-' + key;
       field.setAttribute('aria-label', label);
       // PINs stay plain text so leading zeroes survive editing and copying.
-      field.type = 'text'; field.maxLength = max;
+      field.type = 'text';
+      // A nickname's budget counts Chinese characters twice. Preserve the
+      // entire edit, including overflow, so Unity can explain the exact cost.
+      if (max > 0) field.maxLength = max;
       field.autocomplete = 'off'; field.autocapitalize = 'none'; field.spellcheck = false;
       field.inputMode = digits ? 'numeric' : key === 'address' ? 'url' : 'text';
       field.addEventListener('focus', function () { field.select(); });
@@ -333,7 +338,12 @@ mergeInto(LibraryManager.library, {
       field.addEventListener('input', changed);
       field.addEventListener('keydown', function (e) {
         e.stopPropagation();
-        if (!e.isComposing && e.key === 'Enter') field.blur();
+        if (e.isComposing || field.composing || e.keyCode === 229) return;
+        var naming = key === 'nick' && Module.holdemAllowed.length === 1;
+        if (e.key === 'Enter') {
+          field.blur();
+          if (naming) SendMessage('Practice', 'RoomFieldChanged', 'confirm|');
+        } else if (e.key === 'Escape' && naming) SendMessage('Practice', 'RoomFieldChanged', 'cancel|');
       });
       field.addEventListener('keyup', function (e) { e.stopPropagation(); });
       document.body.appendChild(field);
@@ -370,21 +380,41 @@ mergeInto(LibraryManager.library, {
       if (url) setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
     }
   },
-  // Copy the bytes before returning to WASM. A real anchor preserves the user
-  // gesture on mobile, where opening the preview also enables long-press save.
+  // Reserve clipboard access at click time. Rendering the full report can span
+  // many Unity frames; browsers that need a fresh gesture get an explicit retry.
+  HoldemBeginScoreCopy: function () {
+    if (Module.closeHoldemPreview) Module.closeHoldemPreview();
+    var job = Module.holdemScoreJob = {};
+    if (!window.isSecureContext || !navigator.clipboard || !navigator.clipboard.write ||
+        typeof ClipboardItem !== 'function') return;
+    job.canCopy = true;
+    try {
+      var image = new Promise(function (ready, cancel) { job.ready = ready; job.cancel = cancel; });
+      image.catch(function () {});
+      job.result = navigator.clipboard.write([new ClipboardItem({'image/png':image})]).then(
+        function () { return true; }, function () { return false; });
+    } catch (_) { job.result = null; }
+  },
+  HoldemCancelScoreCopy: function () {
+    var job = Module.holdemScoreJob;
+    Module.holdemScoreJob = null;
+    if (job && job.cancel) job.cancel(new Error('No image'));
+  },
   HoldemDownloadPng: function (name, bytes, count) {
     var src, host;
     try {
       if (count < 32) return 0;
-      var file = UTF8ToString(name);
+      var job = Module.holdemScoreJob;
       var blob = new Blob([HEAPU8.slice(bytes, bytes + count)], { type: 'image/png' });
+      if (job && job.ready) job.ready(blob);
+      Module.holdemScoreJob = null;
       src = URL.createObjectURL(blob);
       var link = document.createElement('a');
-      link.download = file;
+      link.download = UTF8ToString(name);
       link.href = src;
       var mobile = (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
                    /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
-      if (!mobile) {
+      if (!mobile && !job) {
         document.body.appendChild(link);
         link.click(); link.remove();
         setTimeout(function () { URL.revokeObjectURL(src); }, 30000);
@@ -393,36 +423,82 @@ mergeInto(LibraryManager.library, {
       if (Module.closeHoldemPreview) Module.closeHoldemPreview();
       host = document.createElement('div');
       host.id = 'holdem-image-preview';
-      host.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;background:#082720ed;' +
-        'padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));' +
-        'box-sizing:border-box;font:15px system-ui;color:#def3ea;touch-action:auto';
+      host.style.cssText = 'position:fixed;z-index:10000;display:flex;flex-direction:column;box-sizing:border-box;' +
+        'font:15px/1.5 system-ui;color:#def3ea;touch-action:auto;' +
+        (mobile ? 'inset:0;background:#082720ed;padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));' :
+          'left:50%;transform:translateX(-50%);top:12px;width:max-content;max-width:calc(100% - 24px);max-height:91vh;' +
+          'border:1px solid #638577;box-shadow:0 6px 20px #001f1955;border-radius:14px;padding:6px 12px;background:#10382f;');
       var tools = document.createElement('div');
-      tools.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:4px 0 10px';
+      tools.style.cssText = 'display:flex;gap:9px;align-items:center;justify-content:center;flex-wrap:wrap;padding:4px 0';
       var tip = document.createElement('span');
-      tip.textContent = '长按图片保存';
-      var close = document.createElement('button');
-      close.textContent = '关闭';
-      close.style.cssText = 'font:inherit;border:1px solid #739588;background:#14443b;color:white;border-radius:8px;min-height:42px;padding:6px 15px';
-      link.textContent = '下载 PNG';
-      link.style.cssText = 'display:inline-block;background:#f2d292;color:#112d27;padding:11px 13px;border-radius:8px;text-decoration:none';
-      var scroller = document.createElement('div');
-      scroller.style.cssText = 'min-height:0;flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y pinch-zoom;overscroll-behavior:contain';
-      var img = document.createElement('img');
-      img.alt = '完整积分长图'; img.src = src;
-      img.style.cssText = 'display:block;margin:auto;width:100%;max-width:850px;-webkit-touch-callout:default;user-select:auto;touch-action:auto';
+      tip.setAttribute && tip.setAttribute('role','status');
+      tip.textContent = job && job.canCopy ? '正在复制完整图片…' : mobile ? '未复制，请长按图片保存' : '未复制，可下载 PNG';
+      var control = function (title, action) {
+        var button = document.createElement('button');
+        button.textContent = title;
+        button.style.cssText = 'font:inherit;border:1px solid #739588;background:#14443b;color:white;border-radius:8px;' +
+          'min-height:42px;padding:6px 14px;cursor:pointer';
+        button.onclick = action;
+        return button;
+      };
+      var timer;
       var dismiss = function () {
         if (!host) return;
+        if (timer) clearTimeout(timer);
         host.remove(); host = null;
         URL.revokeObjectURL(src);
         Module.closeHoldemPreview = null;
         if (Module.canvas) Module.canvas.focus();
       };
-      close.onclick = dismiss;
+      var close = control('关闭', dismiss);
+      link.textContent = '下载 PNG';
+      link.style.cssText = 'display:inline-block;background:#f2d292;color:#112d27;padding:10px 13px;border-radius:8px;text-decoration:none';
+      var scroller = document.createElement('div');
+      scroller.style.cssText = 'min-height:0;flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y pinch-zoom;overscroll-behavior:contain';
+      var img = document.createElement('img');
+      img.alt = '完整积分长图'; img.src = src;
+      img.style.cssText = 'display:block;margin:auto;width:100%;max-width:850px;-webkit-touch-callout:default;user-select:auto;touch-action:auto';
+      img.onerror = function () { if (host) tip.textContent = '预览受限，请点下载 PNG'; };
       host.onclick = function (e) { if (e.target === host) dismiss(); };
-      img.onerror = function () { tip.textContent = '预览受限，请点下载'; };
-      tools.appendChild(tip); tools.appendChild(link); tools.appendChild(close);
+      tools.appendChild(tip);
+      var retry;
+      function outcome(ok) {
+        if (!host) return;
+        tip.textContent = ok ? '图片已复制，可直接粘贴' :
+          mobile ? '未复制，请点「复制图片」或长按保存' : '图片未复制，请重试或下载 PNG';
+        if (retry) { retry.hidden = ok; retry.disabled = false; }
+        if (ok && !mobile) timer = setTimeout(dismiss, 12000);
+      }
+      if (job && job.canCopy) {
+        retry = control('复制图片', function () {
+          retry.disabled = true;
+          try {
+            navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(
+              function () { outcome(true); }, function () { outcome(false); });
+          } catch (_) { outcome(false); }
+        });
+        retry.hidden = true;
+        tools.appendChild(retry);
+      }
+      if (!mobile) {
+        scroller.hidden = true;
+        var view = control('预览', function () {
+          if (timer) clearTimeout(timer);
+          scroller.hidden = !scroller.hidden;
+          host.style.width = scroller.hidden ? 'max-content' : 'min(92vw,760px)';
+          view.textContent = scroller.hidden ? '预览' : '收起';
+        });
+        tools.appendChild(view);
+      }
+      tools.appendChild(link); tools.appendChild(close);
       scroller.appendChild(img); host.appendChild(tools); host.appendChild(scroller);
       document.body.appendChild(host); Module.closeHoldemPreview = dismiss;
+      if (job && job.canCopy) {
+        if (job.result) job.result.then(outcome);
+        else outcome(false);
+      } else if (!mobile) {
+        try { link.click(); tip.textContent = '网页无法复制图片，已请求下载 PNG'; } catch (_) {}
+      }
       return 1;
     } catch (error) {
       if (host) host.remove();

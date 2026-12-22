@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#103b34">
+<title>服务器部署文档 · 德州扑克练习室 · 100 人同时在线</title>
+<style>
+/* 正文按可用宽度铺开。窄屏把多列表格转为带字段名的逐行记录。 */
+:root{--green:#0a6550;--deep:#113b34;--ink:#142f2b;--soft:#49625d;--edge:#d7e3de;--mint:#e8f5ef;--gold:#f4d692;--amber:#865009;--pad:clamp(16px,2.05vw,44px);--gap:clamp(18px,1.8vw,38px);font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;font-size:clamp(15px,.85vw,18px);line-height:1.7;color:var(--ink);background:#edf2ef;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body,h1,h2,h3,h4,p,ul,ol,figure,pre,dl,dd{margin:0}
+h1,h2,h3,h4{line-height:1.36;letter-spacing:.006em;text-wrap:balance}
+h1{font-size:clamp(30px,2.7vw,57px);margin:.13em 0 .18em}
+h2{font-size:clamp(22px,1.63vw,35px)}
+h3{font-size:1.1rem;margin-bottom:.42em;color:var(--deep)}
+p,li,td,th,dd,a,code,pre,output{overflow-wrap:anywhere}
+strong,b{font-weight:700}
+strong{color:var(--green)}
+small,.fine{font-size:.88rem;line-height:1.63;color:var(--soft)}
+a{color:var(--green);text-underline-offset:3px}
+a:hover{color:#884c07}
+:focus-visible{outline:3px solid #cf8a10;outline-offset:3px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--edge);border-radius:7px;background:white;padding:.35em .96em;font-size:.88rem;font-weight:600;min-height:38px}
+button:hover{background:#f9f1d9}
+main{padding:clamp(12px,1.45vw,34px);display:grid;gap:var(--gap)}
+main>*{min-width:0}
+nav{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:.55rem 1.7rem;flex-wrap:wrap;padding:.66rem var(--pad);background:#fff;border-bottom:1px solid var(--edge);font-size:.93rem}
+nav a{font-weight:600;text-decoration:none;white-space:nowrap}
+nav a:first-child{margin-right:auto;font-size:1.04rem;color:var(--deep);display:inline-flex;align-items:center;gap:9px}
+nav button{background:var(--deep);color:white;border:0}
+nav button:hover{background:var(--green)}
+.mark{height:28px;width:28px}
+.sheet{background:white;border:1px solid var(--edge);border-radius:16px;padding:var(--pad);scroll-margin-top:92px;box-shadow:0 3px 10px #122f221f}
+.hero{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:center;gap:var(--gap);margin:calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--gap);padding:clamp(26px,2.55vw,48px) var(--pad);background:var(--deep);color:white;border-radius:15px 15px 0 0}
+.eyebrow{font-weight:bold;font-size:.87rem;color:var(--gold);letter-spacing:.1em}
+.hero p{color:#dbede7}
+.spec{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #ffffff3d;border-radius:11px;padding-block:1.1rem}
+.spec div{display:flex;flex-direction:column-reverse;align-items:center;gap:.22em}
+.spec div+div{border-left:1px solid #ffffff3d}
+.spec dt{font-size:.89rem;color:#d1e7df}
+.spec dd{color:var(--gold);line-height:1.2;font-weight:650;font-size:clamp(23px,1.95vw,42px)}
+.spec dd small{font-size:.5em;color:inherit}
+.heading{display:flex;gap:1em;align-items:center;border-bottom:1px solid var(--edge);padding-bottom:.88rem;margin-bottom:1.1rem}
+.num{font:bold 1.3rem/1.2 Consolas,monospace;color:var(--green);border-right:2px solid #cbdbd1;padding-right:.86em}
+.lead{font-size:1.06rem;line-height:1.75;font-weight:500}
+.group,.cols,.steps,.block,.note,.route,.calc,.references{margin-top:1.18rem}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.cols>*,.calc>*,.route>*,.spec>*{min-width:0}
+.cols .group:first-child,.cols .note:first-child,.cols .block:first-child{margin-top:0}
+p+p,.note p+p,.fine+p,table+p,pre+p,figcaption{margin-top:.68em}
+ul,ol{padding-left:1.35em}
+li+li{margin-top:.44em}
+li::marker{color:var(--green);font-weight:bold}
+.note{padding:1rem 1.18rem;background:var(--mint);border-left:4px solid var(--green);border-radius:0 9px 9px 0}
+.note.warn{background:#fff6e4;border-color:#cb8b25}
+.note.warn strong,.note.warn h3{color:var(--amber)}
+.note h3{font-size:1.02rem;margin-bottom:.25em}
+.cols>.note{margin-top:0}
+table{width:100%;border-collapse:collapse;margin-top:.65rem;line-height:1.56;font-size:.95rem}
+td,th{text-align:left;vertical-align:top;padding:.76em .82em;border-bottom:1px solid var(--edge)}
+th{font-weight:650;color:var(--deep)}
+thead th{color:#365951;background:#eff5f2;font-size:.95em}
+th:first-child,td:first-child{padding-left:.95em}
+tbody tr.primary>*{background:#e8f5ef;color:#085343;font-weight:650}
+.numbers td,.numbers th{vertical-align:middle;text-align:right}
+.numbers td:first-child,.numbers th:first-child{text-align:left}
+tbody tr:hover>*{background:#f7f6ed}
+code,pre{font-family:Consolas,"SFMono-Regular","Microsoft YaHei",monospace;white-space:pre-wrap;line-height:1.52;font-size:.92em}
+code{background:#edf4f0;color:#195448;padding:.08em .25em;border-radius:4px}
+pre{border:1px solid #ccded6;color:#143d35;background:#f2f7f5;border-radius:0 0 9px 9px;padding:.88rem 1rem;tab-size:4;word-break:break-word}
+.cmd{margin-top:.67em;break-inside:avoid}
+.cmdtop{background:#20483f;color:white;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:.5em 1rem;border-radius:9px 9px 0 0;font-weight:600;font-size:.85rem}
+.cmdtop button{padding:.12em .7em;font-size:.94em;min-height:28px;color:white;background:transparent;border:1px solid #80a699;flex-shrink:0}
+.cmdtop button:hover{background:#0c644e}
+.route{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:.85em}
+.route div{display:flex;flex-direction:column;border:1px solid var(--edge);padding:.87em;border-radius:9px;text-align:center;background:#f6f9f7}
+.route b{font-size:1.04em;color:var(--deep)}
+.route span{font-size:.88em;color:var(--soft)}
+.route i{color:var(--green);font:600 1.4rem/1 "Segoe UI Symbol",sans-serif}
+.calc{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:1.25rem;padding:1.2rem;background:#eff6f2;border-radius:11px;border:1px solid var(--edge)}
+.fields,.result{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem 1rem}
+.fields label{font-size:.92rem;color:var(--soft);font-weight:600}
+.fields input{display:block;margin-top:5px;background:white;color:var(--ink);width:100%;padding:.45rem .65rem;border-radius:6px;border:1px solid #a3bbb1;font-size:1.05rem;min-width:0}
+.fields input:invalid{border-color:#ab4514}
+.result{background:var(--deep);color:#e4eee9;border-radius:9px;padding:1.12rem}
+.result div{display:flex;flex-direction:column;justify-content:center}
+.result output{font-weight:650;color:var(--gold);font-size:clamp(22px,1.6vw,32px);line-height:1.4}
+.result span{font-size:.89rem}
+#calc-note{grid-column:1/-1;align-self:end;font-size:.93em}
+.reset{margin-top:.8rem}
+.refs{display:flex;align-items:baseline;gap: .2em 1.05em;flex-wrap:wrap;border-top:1px solid var(--edge);padding-top:.8rem;margin-top:1.1rem;font-size:.87rem;color:var(--soft)}
+.folio,.printonly{display:none}
+@media screen and (max-width:1090px){
+ .hero,.calc{grid-template-columns:1fr}
+ nav{gap:.5rem .95rem}
+ .wide{grid-template-columns:1fr}
+ .spec dd{font-size:1.68rem}
+}
+@media screen and (max-width:820px){
+ .cols{grid-template-columns:1fr}
+ nav{position:static;justify-content:space-between}
+ nav a:first-child{flex-basis:100%}
+ .sheet{scroll-margin-top:10px}
+ .route{grid-template-columns:1fr;gap:.26em}
+ .route i{text-align:center;transform:rotate(90deg);font-size:1.1rem}
+ .route div{padding:.56em}
+ table,tbody,tr,th,td{display:block}
+ thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ tbody tr{border:1px solid var(--edge);border-radius:9px;overflow:hidden}
+ tbody tr+tr{margin-top:.73rem}
+ tbody tr th:first-child,.numbers tbody tr th:first-child{background:#edf4f0;padding:.56em .85em;color:var(--green);text-align:left}
+ tbody tr td,.numbers tbody tr td{display:grid;grid-template-columns:minmax(82px,30%) minmax(0,1fr);gap:9px;text-align:left;padding:.44em .85em}
+ tbody tr td::before{content:attr(data-label);font-size:.93em;color:var(--soft)}
+ td:last-child{border:0}
+ pre{font-size:.86rem}
+ .calc{padding:.86rem}
+}
+@media screen and (max-width:540px){
+ :root{--pad:14px;--gap:16px}
+ main{padding:8px}
+ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:.42rem .5rem;font-size:.9rem;text-align:center}nav a:first-child{grid-column:1/3;grid-row:1}nav button{grid-column:3/4;grid-row:1;font-size:.8rem;padding:.3em .4em}
+ .hero{padding-block:22px}
+ .spec{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:1.1rem}
+ .spec div:nth-child(3){border-left:0}
+ .result,.fields{gap:.65rem}
+ .result{padding:.85rem}
+ .result output{font-size:1.28rem}
+ .note{padding:.8rem .9rem}
+ .heading{gap:.75em}
+ .num{padding-right:.62em}
+ pre{padding:.73rem}
+ .cmdtop{padding:.53em .7rem}
+ .lead{font-size:1rem}
+}
+@media screen and (max-width:380px){.result,.fields{grid-template-columns:1fr}.cmdtop{flex-wrap:wrap}}
+/* PDF 与网页共用数据。打印时保留静态算例，隐藏仅屏幕可用的交互控件。 */
+@page{size:A4;margin:11mm 12mm}
+@media print{
+ :root{font-size:10pt;--pad:0px;--gap:4mm;color:#152e28;background:#fff;line-height:1.53}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ body,main{display:block;margin:0;padding:0}
+ nav,button,.screen,.calc{display:none!important}
+ .printonly{display:block}
+ .sheet{display:flex;flex-direction:column;min-height:274mm;box-shadow:none;background:white;padding:0;border:0;border-radius:0;break-before:page}
+ .sheet:first-child{break-before:auto}
+ .hero{display:block;margin:0 0 3.8mm;padding:5mm 5.3mm;border-radius:3mm}
+ .spec{margin-top:4mm;padding:3.2mm 0}
+ .spec dd{font-size:18pt}
+ h1{font-size:23pt}
+ h2{font-size:17pt}
+ h3{font-size:11.6pt}
+ .heading{padding-bottom:3mm;margin-bottom:4mm}
+ .lead{font-size:11pt}
+ .group,.block,.note,.cols,.route{margin-top:4mm}
+ .note{padding:3mm 3.6mm}
+ .wide{display:block}
+ .wide>div+div{margin-top:4mm}
+ .cols .group:first-child{margin-top:0}
+ .route{gap:2mm}
+ .route div{padding:2.5mm 1mm}
+ .route b{font-size:10pt}
+ .route span{font-size:8.8pt}
+ .route i{font-size:13pt}
+ td,th{padding:.59em .56em}
+ table{font-size:9.55pt}
+ .numbers{font-size:9.4pt}
+ .cmd{margin-top:2mm}
+ .cmdtop{padding:1.7mm 3mm;font-size:9.2pt}
+ pre{font-size:9pt;line-height:1.35;padding:2.3mm 3mm}
+ code{font-size:.94em}
+ .refs{font-size:9pt}
+ .folio{display:flex;justify-content:space-between;align-items:center;padding-top:2.7mm;color:#516b63;font-size:8.6pt;margin-top:auto}
+ #choice .fine{line-height:1.49}
+ #choice .refs{font-size:8.55pt;gap:.2em 1em}
+ #choice table{font-size:9.25pt;line-height:1.4}
+ #choice th:first-child{width:15%}
+ #choice th:nth-child(2){width:15%}
+ #choice th:nth-child(3){width:14%}
+ #choice th:nth-child(4){width:19%}
+ #choice td,#choice th{padding:.6em .5em}
+ #choice .lead{font-size:10.7pt;line-height:1.52}
+ #network .group,#network .cols{margin-top:5mm}
+ #proxy .route{margin-top:2.5mm}
+ #proxy .route div{padding:2mm 1mm}
+ #proxy .note{padding:2.4mm 3mm;margin-top:2.4mm}
+ #proxy .wide>div+div{margin-top:2.8mm}
+ #ops th:first-child{width:17%}
+ #install,#proxy,#ops{font-size:9.6pt;line-height:1.48}
+ #install .lead,#proxy .lead,#ops .lead{font-size:10.3pt;line-height:1.5}
+ #install .fine,#proxy .fine,#ops .fine{font-size:9pt;line-height:1.44}
+ #install pre,#proxy pre,#ops pre{font-size:8.85pt;line-height:1.28}
+ #ops table{font-size:9.4pt;line-height:1.44}
+ #install .cmdtop,#proxy .cmdtop,#ops .cmdtop{padding:1.35mm 3mm}
+ #ops .refs{font-size:8.2pt;line-height:1.4}
+ #ops .group,#proxy .cols,#install .cols{margin-top:3mm}
+ .cols h3,.group h3{margin-bottom:.32em}
+ #proxy .fine{margin-top:2mm}
+ .refs{margin-top:3.2mm;padding-top:2.3mm}
+ a{color:#0a5a46}
+ .fine,small{font-size:9.15pt}
+}
+</style>
+</head>
+<body>
+<nav aria-label="章节导航">
+  <a href="#choice"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#113b34"/><g fill="none" stroke="#f4d692" stroke-width="1.5"><rect x="6" y="7" width="20" height="7" rx="2"/><rect x="6" y="18" width="20" height="7" rx="2"/></g><path stroke="#f4d692" stroke-width="2" d="M9 10.5h3M9 21.5h3M20 10.5h3M20 21.5h3"/></svg>德州扑克练习室</a>
+  <a href="#choice">配置选型</a><a href="#tests">百人实测</a><a href="#network">带宽估算</a><a href="#install">系统安装</a><a href="#proxy">公网接入</a><a href="#ops">验收与维护</a>
+  <button type="button" onclick="window.print()">打印 / 保存 PDF</button>
+</nav>
+<main>
+<section class="sheet" id="choice" aria-labelledby="head-1">
+<header class="hero">
+  <div><div class="eyebrow">德州扑克练习室　 /　100 人同时在线</div>
+  <h1 id="head-1">服务器部署文档</h1><p>RoomServer 0.9.15　·　协议 6　·　2026-12-22</p></div>
+  <div><div class="eyebrow" style="margin-bottom:.5em">最低采购建议　/　仅承担联机对局</div>
+    <dl class="spec">
+      <div><dt>处理器</dt><dd>2 <small>vCPU</small></dd></div>
+      <div><dt>内存</dt><dd>2 <small>GB</small></dd></div>
+      <div><dt>固态系统盘</dt><dd>30 <small>GB</small></dd></div>
+      <div><dt>可持续上行</dt><dd>10 <small>Mbps</small></dd></div>
+    </dl>
+  </div>
+</header>
+<p class="lead">100 位玩家多桌联机，建议用 <strong>Ubuntu Server 24.04 LTS x86-64 云镜像</strong>，运行单个房间服务和 Nginx。集中下载交给 CDN，或提前安装客户端。长期对外开放，优先选 <strong>2 核、4 GB、40 GB SSD、20 Mbps</strong>。</p>
+<div class="group"><h3>按使用方式选机器</h3>
+<table class="">
+<thead><tr><th scope="col">使用场景</th><th scope="col">处理器 / 内存</th><th scope="col">系统盘</th><th scope="col">公网出站</th><th scope="col">适用条件</th></tr></thead>
+<tbody>
+<tr class="primary"><th scope="row">Linux 起步</th><td data-label="处理器 / 内存"><div>2 核 / 2 GB</div></td><td data-label="系统盘"><div>30 GB SSD</div></td><td data-label="公网出站"><div>10 Mbps</div></td><td data-label="适用条件"><div>普通多桌，集中下载另行分发</div></td></tr>
+<tr><th scope="row">Linux 常驻</th><td data-label="处理器 / 内存"><div>2 核 / 4 GB</div></td><td data-label="系统盘"><div>40 GB SSD</div></td><td data-label="公网出站"><div>20 Mbps</div></td><td data-label="适用条件"><div>预留高峰、更新与榜单增长空间</div></td></tr>
+<tr><th scope="row">Windows</th><td data-label="处理器 / 内存"><div>2 核 / 4 GB</div></td><td data-label="系统盘"><div>60 GB SSD</div></td><td data-label="公网出站"><div>10～20 Mbps</div></td><td data-label="适用条件"><div>Windows Server 2022 x64，同机共享榜</div></td></tr>
+<tr><th scope="row">网页首载</th><td data-label="处理器 / 内存"><div>2 核 / 4 GB</div></td><td data-label="系统盘"><div>40 GB SSD</div></td><td data-label="公网出站"><div>约 200 Mbps 或 CDN</div></td><td data-label="适用条件"><div>100 人首次加载，目标 60 秒传完</div></td></tr>
+</tbody></table>
+<p class="fine">表中带宽为可持续出站速率。选择限额套餐时核对月流量，仅在可信局域网联机时无需购买公网带宽。</p></div>
+<div class="cols">
+  <div><h3>部署范围</h3>
+    <ul><li>100 人全部入座，每桌 2～9 人，共需 12～50 桌，未叠加额外观众。</li>
+      <li>服务端洗牌、校验和结算，客户端渲染画面。开服无需独显、Unity 编辑器或桌面环境。</li>
+      <li>使用独立包只需 ASP.NET Core 10 运行时。单实例无需另装 MySQL、Redis 或独立数据库服务器。</li></ul>
+  </div>
+  <div class="note warn"><h3>集中进房前，先检查来源地址</h3>
+    <p>每个来源 IP 在 60 秒内最多尝试 60 次建房或加入，输错口令也计数。直接照搬包内代理示例，100 人可能共用这 60 次机会。</p>
+    <p>不同公网来源按<a href="#proxy">第 5 节</a>配置。共用同一出口时，可分两批各 50 人，第二批在首批结束 65 秒后再进。升级硬件不会改变此限制。</p>
+  </div>
+</div>
+<div class="note"><h3>只部署一个常驻的 RoomServer 进程</h3><p>房间、座位和正在进行的牌局都在进程内。多个实例不会自动共享牌桌，随机分流可能导致玩家找不到同一房间。重启前先结束对局、导出房间积分。持久化的盈利榜可在重启后重新读取。</p></div>
+<p class="fine" style="margin-top:.9em"><b>如何理解最低配置</b>　这是专用云主机的采购起点。Ubuntu 云镜像的系统最低要求为 1 GB 内存、4 GB 磁盘，官方通用建议为至少 3 GB 内存、25 GB 磁盘。1 核 1 GB 能入座但测试延迟较高。2 GB 方案仅供本项目独立开服。上线前请在目标机复测。</p>
+<p class="fine"><b>本机核对</b>　2026-12-22 13:31，局域网服务 18788 和本机试玩 18763 的 <code>/health</code> 均返回 0.9.15、协议 6。下文面向独立云主机，使用同版服务包。迁移前先确认原服没有对局。</p>
+<div class="refs"><b>选型依据</b><a href="https://ubuntu.com/server/docs/reference/installation/system-requirements/">Ubuntu Server 系统要求</a><a href="https://learn.microsoft.com/en-us/dotnet/core/install/windows">Windows 运行时支持</a><a href="https://learn.microsoft.com/en-us/windows-server/get-started/hardware-requirements">Windows Server 硬件要求</a></div>
+<div class="folio"><span>德州扑克练习室　/　服务器部署文档　·　2026-12-22</span><b>01　/　06</b></div>
+</section>
+<section class="sheet" id="tests" aria-labelledby="head-2">
+<div class="heading"><span class="num">02</span><h2 id="head-2">100 人同时在线的实测依据</h2></div>
+<p class="lead">在隔离环境启动独立服务包，100 位模拟玩家全部入座，用 WebSocket 收发消息，每 6 秒检查心跳。常规测试在动画解锁后等 0.40～0.57 秒，再过牌或跟注。</p>
+<div class="group"><h3>Windows · 0.9.15 不同桌型对比，满员各测 5 分钟</h3>
+<table class="numbers">
+<thead><tr><th scope="col">桌型</th><th scope="col">行动 / 结算</th><th scope="col">平均 CPU</th><th scope="col">峰值内存</th><th scope="col">平均出站</th><th scope="col">最高一秒</th><th scope="col">行动 P95</th></tr></thead>
+<tbody>
+<tr><th scope="row">12 桌，8～9 人</th><td data-label="行动 / 结算"><div>3,720 / 108</div></td><td data-label="平均 CPU"><div>2.48%</div></td><td data-label="峰值内存"><div>136.6 MiB</div></td><td data-label="平均出站"><div>3.36 Mbps</div></td><td data-label="最高一秒"><div>6.23 Mbps</div></td><td data-label="行动 P95"><div>60.5 ms</div></td></tr>
+<tr><th scope="row">20 桌，5 人</th><td data-label="行动 / 结算"><div>4,929 / 240</div></td><td data-label="平均 CPU"><div>2.51%</div></td><td data-label="峰值内存"><div>123.4 MiB</div></td><td data-label="平均出站"><div>2.09 Mbps</div></td><td data-label="最高一秒"><div>4.14 Mbps</div></td><td data-label="行动 P95"><div>76.1 ms</div></td></tr>
+<tr><th scope="row">50 桌，2 人</th><td data-label="行动 / 结算"><div>7,600 / 950</div></td><td data-label="平均 CPU"><div>3.66%</div></td><td data-label="峰值内存"><div>115.5 MiB</div></td><td data-label="平均出站"><div>1.11 Mbps</div></td><td data-label="最高一秒"><div>2.35 Mbps</div></td><td data-label="行动 P95"><div>3.9 ms</div></td></tr>
+</tbody></table>
+<p class="fine">Windows x64，i7-11700F，.NET 10.0.14。房间进程绑定 2 个逻辑处理器，本机 Nginx 提供 WSS。平均 CPU 按单个逻辑处理器满载为 100% 折算，峰值工作集不含系统、代理和模拟客户端。出站仅计消息正文。95% 的操作从发出到本人收到新状态的时间不超过所列 P95，不含决策或公网延迟。</p></div>
+<div class="cols">
+  <div><h3>大桌带宽较高，双人桌结算更频繁</h3>
+    <p>三组均保持 100 人在线，结算手数与榜单写入一致。0.9.14 同样通过，按表中顺序平均出站为 3.58、2.24、1.11 Mbps，最高一秒为 6.12 Mbps。</p>
+    <p>同机多组并测时，个别操作等了 6.46 秒。两次测试因心跳超过 6 秒中断，50 桌及持续限速场景改按 15 秒阈值复测。各组延时不宜直接横向比较。</p>
+  </div>
+  <div><h3>连接上限与进房速率</h3>
+    <p>代码上限为 128 个房间、900 条已升级连接，不能据此推断玩家容量。牌桌命令与每 50 毫秒一次的定时处理共用一把锁，慢磁盘可能拖累其他房间。</p>
+    <p>同 IP 提交 100 次建房或加入，60 次通过、40 次限流，等 62 秒再补齐。按第 5 节配置代理后，两个回环来源各 50 人，首次全部成功。凭证重连不计数。</p>
+  </div>
+</div>
+<div class="group"><h3>Ubuntu Server · 100 人分 20 桌</h3>
+<table class="numbers">
+<thead><tr><th scope="col">版本与配置</th><th scope="col">时长</th><th scope="col">行动</th><th scope="col">入账手数</th><th scope="col">峰值 RSS</th><th scope="col">最低可用</th><th scope="col">行动 P95</th></tr></thead>
+<tbody>
+<tr class="primary"><th scope="row">0.9.15 · 2 核 2 GB</th><td data-label="时长"><div>30 分钟</div></td><td data-label="行动"><div>30,624</div></td><td data-label="入账手数"><div>1,527</div></td><td data-label="峰值 RSS"><div>136.6 MiB</div></td><td data-label="最低可用"><div>1,590 MiB</div></td><td data-label="行动 P95"><div>78.2 ms</div></td></tr>
+<tr><th scope="row">0.9.14 · 2 核 2 GB</th><td data-label="时长"><div>5 分钟</div></td><td data-label="行动"><div>4,668</div></td><td data-label="入账手数"><div>221</div></td><td data-label="峰值 RSS"><div>143.6 MiB</div></td><td data-label="最低可用"><div>1,598 MiB</div></td><td data-label="行动 P95"><div>471 ms</div></td></tr>
+<tr><th scope="row">0.9.14 · 1 核 1 GB</th><td data-label="时长"><div>5 分钟</div></td><td data-label="行动"><div>3,039</div></td><td data-label="入账手数"><div>143</div></td><td data-label="峰值 RSS"><div>113.3 MiB</div></td><td data-label="最低可用"><div>645 MiB</div></td><td data-label="行动 P95"><div>4,652 ms</div></td></tr>
+</tbody></table>
+<p class="fine">Ubuntu 24.04.5、ASP.NET Core 10.0.16、Nginx 1.24。两批各 50 人。0.9.15 满员 30 分钟内结算 1,526 手，收尾另记 1 手，重启后 51 条排名一致。RSS 为进程常驻内存，最低可用指整机可用内存，均为采样值。1 核首次心跳超 6 秒，按 15 秒阈值复测。QEMU 仿真和本机转发有额外开销，真实云机需另测。</p></div>
+<div class="note"><h3>Windows · 12 桌总出站限速验证</h3><p><strong>0.9.15 限 10 Mbps</strong>　连续 30 分钟保持 100 人在线。23,753 次行动，P95 为 31 ms，峰值工作集 138.2 MiB。游戏消息平均 3.58 Mbps，最高一秒 6.27 Mbps。30 分钟内结算 708 手，随后 0.75 秒内再入账 3 手，最终 711 手均无重复。</p><p>0.9.14 限 5 和 10 Mbps 各测 4 分钟，行动 P95 分别为 138 和 61 ms。决策等待缩至 0.08～0.25 秒时，未限速最高一秒达 13.35 Mbps，操作密集建议 20 Mbps。</p></div>
+<p class="fine" style="margin-top:.75em">两项 30 分钟测试分开验证 Linux 配置和 Windows 加密出站带宽。未叠加集中下载、大量观众、全员重连或真实公网丢包。</p>
+<div class="folio"><span>德州扑克练习室　/　服务器部署文档　·　2026-12-22</span><b>02　/　06</b></div>
+</section>
+<section class="sheet" id="network" aria-labelledby="head-3">
+<div class="heading"><span class="num">03</span><h2 id="head-3">带宽预算与首载时间</h2></div>
+<p class="lead">100 人共用 10 Mbps 出口首次加载网页，即使全部带宽都用来传文件，最快也要<strong>约 14 分 58 秒</strong>。要在一分钟内加载，优先把大文件交给 CDN。没有 CDN 时，按约 200 Mbps 的出站容量规划。</p>
+<div class="group"><h3>单次活动需要传输多少数据</h3>
+<table class="numbers">
+<thead><tr><th scope="col">100 人同时下载</th><th scope="col">总出站量</th><th scope="col">30 秒内传完</th><th scope="col">60 秒内传完</th><th scope="col">5 分钟内传完</th></tr></thead>
+<tbody>
+<tr class="primary"><th scope="row">WebGL 网页首次加载</th><td data-label="总出站量"><div>1.12 GB</div></td><td data-label="30 秒内传完"><div>299.07 Mbps</div></td><td data-label="60 秒内传完"><div>149.54 Mbps</div></td><td data-label="5 分钟内传完"><div>29.91 Mbps</div></td></tr>
+<tr><th scope="row">Windows 完整包</th><td data-label="总出站量"><div>9.56 GB</div></td><td data-label="30 秒内传完"><div>2,549.09 Mbps</div></td><td data-label="60 秒内传完"><div>1,274.55 Mbps</div></td><td data-label="5 分钟内传完"><div>254.91 Mbps</div></td></tr>
+</tbody></table>
+<p class="fine">按十进制 MB 和 GB 计算，仅计文件正文，假定没有缓存、重试和带宽竞争。0.9.15 独立包的首页、图标、加载器、数据、框架和 WASM 合计 11,215,167 字节。Windows ZIP 为 95,590,915 字节。WebGL 发布压缩包还含 PC 下载包，不能当作每位访客的加载量。</p></div>
+<div class="group"><h3>按活动人数估算出口</h3>
+<p>理论下载速率 =（网页首载人数 × 11.215167 MB ＋ PC 下载份数 × 95.590915 MB）× 8 ÷ 目标秒数。规划带宽再给文件传输加 20% 余量，并为对局单独留出 10 Mbps。</p>
+<form class="calc" id="calculator" onsubmit="return false">
+  <div><div class="fields">
+    <label for="web">网页首载人数<input id="web" type="number" min="0" max="100" step="1" value="100" required inputmode="numeric"></label>
+    <label for="pc">PC 下载份数<input id="pc" type="number" min="0" max="100" step="1" value="0" required inputmode="numeric"></label>
+    <label for="seconds">目标时间（秒）<input id="seconds" type="number" min="1" max="86400" step="1" value="60" required inputmode="numeric"></label>
+    <label for="rate">可用出口（Mbps）<input id="rate" type="number" min="1" max="10000" step="1" value="20" required inputmode="numeric"></label>
+  </div><button class="reset" type="reset">恢复默认算例</button></div>
+  <div class="result" aria-live="polite">
+    <div><span>静态文件总量</span><output id="volume">1.12 GB</output></div>
+    <div><span>理论下载速率</span><output id="raw">149.54 Mbps</output></div>
+    <div><span>含对局和余量的出口</span><output id="plan">190 Mbps</output></div>
+    <div><span>预留对局后最短耗时</span><output id="eta">14 分 58 秒</output></div>
+    <p id="calc-note">网页和 PC 下载可以由同一人触发。这里只估算资源传输，不含客户端解压和启动时间。</p>
+  </div>
+</form>
+<p class="printonly note">例如 100 人首载网页，目标 60 秒，149.54 × 1.2 ＋ 10 ≈ 189.45 Mbps，可选 200 Mbps。若将时间放宽至 5 分钟，29.91 × 1.2 ＋ 10 ≈ 45.89 Mbps，可选 50 Mbps。</p>
+</div>
+<div class="cols">
+  <div><h3>静态资源如何分流</h3><ul>
+    <li>同一域名按路径分流。把 <code>/Build/</code> 和 <code>/downloads/</code> 放在 CDN 或对象存储前端，<code>/ws</code> 直达房间入口，<code>/health</code> 不缓存。</li>
+    <li>首页应及时更新。构建文件沿用固定名称，升级时同步刷新 CDN 并预热。上线前从第二个网络复测缓存命中和源站带宽。</li>
+    <li>若 CDN 也代理 WebSocket，须支持长连接并单独核查真实 IP 的信任链，第 5 节的单层配置不再适用。</li></ul>
+  </div>
+  <div><h3>单独提供 PC 下载</h3><p>独立服务 ZIP 自带网页，未打包 Windows ZIP。把同版本完整包上传到 <code>/opt/holdem/wwwroot/downloads/</code>，文件名保持 <code>HoldemPractice-0.9.15-Windows-x64.zip</code>。或指定 <code>--download-dir</code> 指向存放该文件的目录。</p>
+    <p><code>--download-base</code> 会让 RoomServer 代取再转发文件，仍占本机出口。要节省带宽，下载请求应由 CDN 直接响应。缺包时此下载返回 404，对局仍可进行。</p></div>
+</div>
+<div class="group"><h3>换版本时重新核算文件大小</h3><p>如需打包新版，在构建机安装 .NET 10 SDK，先生成同版 WebGL，再运行 <code>./Tools/Publish-RoomServer.ps1 -ServerOnly</code>。独立包输出到 <code>Builds/Server/</code>。将新版 <code>wwwroot/index.html</code> 与 <code>wwwroot/Build/</code> 的文件大小合计后重新估算。部署时请保持服务、网页和客户端同版。</p></div>
+<div class="note"><h3>还要看月流量配额</h3><p>按 12 桌持续测试的 3.58 Mbps 算，100 人一小时约发出 1.61 GB 游戏消息。每天满载 4 小时，一个月按 30 天计约 193 GB。套餐还需覆盖协议开销、重连、缓存未命中和额外下载。先观察一周的实际出站量再调整。</p></div>
+<div class="folio"><span>德州扑克练习室　/　服务器部署文档　·　2026-12-22</span><b>03　/　06</b></div>
+</section>
+<section class="sheet" id="install" aria-labelledby="head-4">
+<div class="heading"><span class="num">04</span><h2 id="head-4">安装系统与房间服务</h2></div>
+<p class="lead">以下以全新 Ubuntu Server 24.04 LTS x86-64 专用主机为例。准备域名、证书、管理员账号和与客户端同版的独立服务包。Nginx 与 RoomServer 安装在同一台主机。</p>
+<div class="cols wide">
+<div>
+  <h3>1　安装运行环境</h3>
+  <p>使用有 <code>sudo</code> 权限的账号。Ubuntu 24.04 自带软件源提供 .NET 10。安装后应同时看到 <code>Microsoft.AspNetCore.App 10.0.x</code> 和 <code>Microsoft.NETCore.App 10.0.x</code>。</p>
+  <div class="cmd"><div class="cmdtop"><span>终端　/　安装运行时、反向代理和解压工具</span></div><pre>sudo apt-get update
+sudo apt-get install -y aspnetcore-runtime-10.0 nginx unzip curl ca-certificates
+dotnet --list-runtimes
+command -v dotnet</pre></div>
+  <p class="fine">正式服无需 SDK。只装 <code>dotnet-runtime-10.0</code> 缺少 Web 运行时。找不到包时检查系统版本及 noble-updates 源。</p>
+</div>
+<div>
+  <h3>2　核对并解压发布包</h3>
+  <p>上传项目 <code>Builds/</code> 下的独立服务包至当前用户主目录。以下校验值只对应本次 0.9.15 包。校验失败或目标目录已有旧版本时先停下核对。</p>
+  <div class="cmd"><div class="cmdtop"><span>终端　/　首次安装，校验通过后再解压</span></div><pre>cd "$HOME"
+pkg=HoldemPractice-0.9.15-RoomServer.zip
+sha=48a51a9b1b73a7c59cc74215044af0037f93aa792e0ab88734c2a559a570b063
+printf '%s  %s\n' "$sha" "$pkg" | sha256sum -c - &amp;&amp;
+  sudo mkdir /opt/holdem &amp;&amp; sudo unzip -q "$pkg" -d /opt/holdem
+ls /opt/holdem/{Holdem.RoomServer.dll,wwwroot/index.html,holdem.service.example}</pre></div>
+  <p class="fine">保留全部 DLL、运行配置和 <code>wwwroot/</code>。网站目录外的程序、配置和数据禁止公开访问。</p>
+</div>
+</div>
+<div class="group"><h3>3　安装常驻服务，分离程序和数据</h3>
+<p>替换示例域名。服务用低权限账号 <code>holdem</code> 运行，数据放到 <code>/var/lib/holdem</code>（0700），异常退出 5 秒后重试。若 dotnet 路径非 <code>/usr/bin/dotnet</code>，先调整模板的 <code>ExecStart</code>。</p>
+<div class="cmd"><div class="cmdtop"><span>终端　/　使用独立包内的 systemd 模板</span></div><pre>id -u holdem &gt;/dev/null 2&gt;&amp;1 || sudo useradd --system \
+  --home-dir /var/lib/holdem --shell /usr/sbin/nologin holdem
+site=poker.example.com
+sed -e 's/\r$//' -e "s|https://poker.example.com|https://$site|g" \
+  /opt/holdem/holdem.service.example |
+  sudo tee /etc/systemd/system/holdem.service &gt;/dev/null
+sudo systemctl daemon-reload
+sudo systemctl enable --now holdem
+sudo systemctl status holdem --no-pager
+curl --retry 60 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18788/health</pre></div>
+<p>预期返回 <code>{"service":"Holdem","protocol":6,"version":"0.9.15","boardScope":"local"}</code>。启动中可重试。</p></div>
+<div class="note"><p><strong>云端不用 <code>--lan</code> 或 <code>--embedded</code>。</strong> 前者会监听所有 IPv4 网卡，后者可能在空闲时退出。<code>--public-url</code> 只填写站点根地址，不能带 <code>/Holdem/</code> 子目录或查询串。测试参数 <code>--test-board</code> 不用于正式服。</p></div>
+<div class="refs"><b>安装参考</b><a href="https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install#ubuntu-2404">微软 · Ubuntu 上安装 .NET</a><a href="https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/linux-nginx?view=aspnetcore-10.0">微软 · Nginx 和 systemd 托管</a></div>
+<div class="folio"><span>德州扑克练习室　/　服务器部署文档　·　2026-12-22</span><b>04　/　06</b></div>
+</section>
+<section class="sheet" id="proxy" aria-labelledby="head-5">
+<div class="heading"><span class="num">05</span><h2 id="head-5">配置公网访问与集中进房</h2></div>
+<p class="lead">仅适用于<strong>玩家直连同机 Nginx，且主机仅运行可信进程</strong>。将域名解析到公网地址，准备受信任的域名证书并安排自动续期。</p>
+<div class="route" role="group" aria-label="同一站点的请求转发路径">
+  <div><b>浏览器 / Windows 客户端</b><span>HTTPS 网页 · WSS /ws</span></div><i aria-hidden="true">→</i>
+  <div><b>Nginx · TCP 443</b><span>证书、协议升级、覆盖转发头</span></div><i aria-hidden="true">→</i>
+  <div><b>RoomServer · 单实例</b><span>127.0.0.1:18788</span></div>
+</div>
+<div class="cols wide">
+<div>
+<h3>1　配置 Nginx</h3>
+<p>将下方配置保存到指定文件。替换域名、证书链和私钥路径，确保 <code>map</code> 位于 <code>http</code> 内。请勿同时加载包内的同域名示例。</p>
+<div class="cmd"><div class="cmdtop"><span>文件　/　/etc/nginx/conf.d/holdem.conf</span></div><pre># 只在 WebSocket 请求中升级连接，普通网页仍走 HTTP。
+map $http_upgrade $holdem_connection { default upgrade; "" close; }
+server {
+    listen 443 ssl;
+    server_name poker.example.com;
+    ssl_certificate     /etc/letsencrypt/live/poker.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/poker.example.com/privkey.pem;
+    if ($host != poker.example.com) { return 444; }
+    location / {
+        proxy_pass http://127.0.0.1:18788;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $holdem_connection;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 90s;
+    }
+}</pre></div>
+</div>
+<div>
+<h3>2　让后端按实际来源计数</h3>
+<p>同机代理默认会合并来源。先用 <code>ss -ltn | grep 18788</code> 确认只监听 <code>127.0.0.1:18788</code>。</p>
+<div class="note warn"><p><strong>信任边界</strong>　该变量会清空框架的受信代理限制。必须隔离 18788 并覆盖外来转发头。多层代理、共享主机或后端可直连时勿启用，改用显式受信代理名单与转发层数。</p></div>
+<div class="cmd"><div class="cmdtop"><span>终端　/　首次部署时启用转发头并验证</span></div><pre>sudo nginx -t &amp;&amp; sudo systemctl enable --now nginx &amp;&amp; sudo systemctl reload nginx
+sudo mkdir -p /etc/systemd/system/holdem.service.d
+printf '%s\n' '[Service]' 'Environment=ASPNETCORE_FORWARDEDHEADERS_ENABLED=true' |
+  sudo tee /etc/systemd/system/holdem.service.d/proxy.conf &gt;/dev/null
+sudo systemctl daemon-reload
+sudo systemctl restart holdem
+curl --retry 60 --retry-delay 1 -fsS https://poker.example.com/health</pre></div>
+
+<p class="fine">安全组和防火墙向玩家开放 TCP 443，80 仅供跳转或 HTTP-01 验证。SSH 限运维来源。续证后重载 Nginx。客户端填 <code>https://poker.example.com</code>，裸域名可能连到 18788。</p><p class="fine">重启时可重试。持续 502 查回环端口和服务日志，403 核对来源与 <code>--public-url</code>，升级失败查 <code>/ws</code> 代理头。</p>
+</div>
+</div>
+<div class="refs"><b>配置参考</b><a href="https://nginx.org/en/docs/http/websocket.html">NGINX · WebSocket</a><a href="https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0">微软 · 受信任代理</a><a href="https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/8/forwarded-headers-unknown-proxies?view=aspnetcore-10.0">转发头环境变量的影响</a><a href="https://letsencrypt.org/docs/challenge-types/">证书验证方式</a></div>
+<div class="folio"><span>德州扑克练习室　/　服务器部署文档　·　2026-12-22</span><b>05　/　06</b></div>
+</section>
+<section class="sheet" id="ops" aria-labelledby="head-6">
+<div class="heading"><span class="num">06</span><h2 id="head-6">上线验收、备份与排障</h2></div>
+<p class="lead">先在隔离测试服完成结算并重启核账。<code>/health</code> 返回 200 只说明接口可达，仍需确认能建房、发牌和持久化。</p>
+<div class="group"><h3>上线前逐项验收</h3>
+<table class="">
+<thead><tr><th scope="col">检查项</th><th scope="col">操作与通过条件</th></tr></thead>
+<tbody>
+<tr><th scope="row">版本与网站</th><td data-label="操作与通过条件"><div>外网打开域名。网页、PC、服务版本一致，协议为 6。首页与构建资源均为 200，浏览器开发者工具里 <code>/ws</code> 升级返回 101。用普通请求直接访问 <code>/ws</code> 返回 400 属正常。</div></td></tr>
+<tr><th scope="row">联机闭环</th><td data-label="操作与通过条件"><div>从两个网络用 PC 和网页同桌，核对二维码域名、口令、发牌、结算和榜单。短断网后在 30 秒保座期内重连。重启后盈利榜保留，旧房间消失。</div></td></tr>
+<tr><th scope="row">集中进房</th><td data-label="操作与通过条件"><div>两组不同公网 IP 各 50 人在同一窗口进房，确认没有合并限额。同一公网 IP 按第 1 节错峰。同出口同时进 100 人需调整并复测限流。</div></td></tr>
+<tr><th scope="row">持续运行</th><td data-label="操作与通过条件"><div>目标云机用 100 个客户端持续对局至少 30 分钟，再测重连和首载。建议无意外断线、无漏账或重复入账，目标地区行动往返 P95 ≤ 200 ms。CPU 或带宽连续 5 分钟超过 70%，或磁盘使用率超过 80% 时排查。</div></td></tr>
+</tbody></table>
+<p class="fine">验收时长与阈值为建议值。遇到盈利榜存储异常或暂停发牌，先检查写权限、磁盘延迟和可用空间。</p></div>
+<div class="cols wide">
+<div><h3>Linux 日常巡检和停服备份</h3>
+<div class="cmd"><div class="cmdtop"><span>终端　/　先看日志与磁盘，再安排停服备份</span></div><pre>sudo journalctl -u holdem -n 80 --no-pager
+free -h
+df -h /var/lib/holdem
+sudo du -sh /var/lib/holdem
+# 仅在房间已清空、积分已导出、确认没有待写结算后执行
+sudo install -d -m 0700 /var/backups/holdem
+snap="/var/backups/holdem/board-$(date +%Y%m%d-%H%M%S).tgz"
+sudo systemctl stop holdem &amp;&amp;
+  sudo tar -C /var/lib -czf "$snap" holdem &amp;&amp;
+  sudo tar -tzf "$snap" &amp;&amp;
+  sudo systemctl start holdem</pre></div>
+<p>备份失败时服务会保持停止，修复并备份后再启动。建议每日备份并保留异机副本。<code>profits.jsonl</code> 是成绩流水，不能按日志直接截断。启动时会重读全量。五人桌每 10 万手约增 34 MB，留意内存和重启耗时。</p>
+<p>新版本先在隔离目录验证，再停服切换。回滚时整套还原同版程序与网页。仅在数据损坏时恢复数据，先另存现场，再解包至空目录，核对权限和流水后离线切回。</p>
+</div>
+<div><h3>需要 Windows 同机共享榜时</h3>
+<p>安装 ASP.NET Core 10 x64 运行时，在独立包的解压目录中执行。数据目录应位于可写的本地固定磁盘。示例只监听本机。</p>
+<div class="cmd"><div class="cmdtop"><span>PowerShell　/　独立服务试运行</span></div><pre>dotnet --list-runtimes
+dotnet .\Holdem.RoomServer.dll --no-tray --port 18788 --data-dir C:\HoldemData\18788</pre></div>
+<p>用任务计划程序指定固定低权限账户、完整路径和开机触发器。公网接入另配 HTTPS/WSS 代理与 <code>--public-url</code>。确认 <code>boardScope</code> 为 <code>machine</code>。</p>
+<p>总榜在 <code>%ProgramData%\HoldemPractice\Leaderboard\board.sqlite</code>，另有实例 <code>Pending</code> 待写目录。使用程序支持的一致快照和离线恢复机制，勿在线替换库文件。压测需同时指定全新的 <code>--test-board</code> 和 <code>--data-dir</code>，仅换端口无法隔离。</p></div>
+</div>
+<div class="refs screen"><b>项目核对入口</b><span>Server/Program.cs</span><span>Server/RoomHub.cs</span><span>Server/Room.cs</span><span>Server/RoomProfitStore.cs</span><span>Server/ProfitBook.cs</span><span>Server/PcDownload.cs</span><span>Server/deploy/</span></div>
+<div class="folio"><span>德州扑克练习室　/　服务器部署文档　·　2026-12-22</span><b>06　/　06</b></div>
+</section>
+</main>
+<script>
+// 人数按请求计。首载与 PC 下载可以重叠，Mbps 和文件体积按十进制换算。
+const field=id=>document.getElementById(id);
+const estimate=()=>{
+  const controls=['web','pc','seconds','rate'].map(field);
+  const write=(id,value)=>{field(id).textContent=value;};
+  if(controls.some(input=>!input.checkValidity())){
+    for(const id of ['volume','raw','plan','eta'])write(id,'—');
+    write('calc-note','请填写整数。人数和份数为 0～100，时间为 1～86,400 秒，可用出口为 1～10,000 Mbps。');
+    return;
+  }
+  const [web,pc,seconds,rate]=controls.map(input=>input.valueAsNumber);
+  const megabytes=(web*11215167+pc*95590915)/1e6;
+  const min=megabytes*8/seconds;
+  const plan=Math.ceil(min*1.2+10);
+  const time=rate>10?Math.ceil(megabytes*8/(rate-10)):null;
+  const format=secs=>[secs>=3600?Math.floor(secs/3600)+' 小时':'',secs>=60?Math.floor(secs/60)%60+' 分':'',secs%60+' 秒'].filter(Boolean).join(' ');
+  write('volume',megabytes>=1000?(megabytes/1000).toFixed(2)+' GB':megabytes.toFixed(2)+' MB');
+  write('raw',(min>0&&min<.01?'< 0.01':min.toFixed(2))+' Mbps');
+  write('plan',plan.toLocaleString('zh-CN')+' Mbps');
+  write('eta',!megabytes?'0 秒':time===null?'无剩余带宽':format(time));
+  const verdict=rate<10?'出口低于建议的 10 Mbps 对局预留。':rate<plan?'当前出口低于规划值，可延长加载时间或用 CDN 分流。':'当前出口达到本算例的带宽规划值。';
+  write('calc-note',verdict+' 耗时仅含文件传输，不含解压和启动。');
+};
+field('calculator').addEventListener('input',estimate);
+field('calculator').addEventListener('reset',()=>setTimeout(estimate,0));
+estimate();
+// 只复制用户选择的代码段。离线打开时若剪贴板不可用，保留可手动复制的选区。
+for(const panel of document.querySelectorAll('.cmd')){
+  const copy=document.createElement('button'),pre=panel.querySelector('pre');
+  copy.type='button';
+  copy.textContent='复制';
+  copy.setAttribute('aria-label','复制'+panel.querySelector('.cmdtop span').textContent);
+  copy.onclick=async()=>{
+    try{
+      await navigator.clipboard.writeText(pre.textContent);
+      copy.textContent='已复制';
+    }catch{
+      const selection=window.getSelection(),range=document.createRange();
+      range.selectNodeContents(pre);selection.removeAllRanges();selection.addRange(range);
+      copy.textContent='已选中，请复制';
+    }
+    setTimeout(()=>{copy.textContent='复制';},2300);
+  };
+  panel.querySelector('.cmdtop').appendChild(copy);
+}
+</script>
+</body>
+</html>

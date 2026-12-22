@@ -1,5 +1,5 @@
 // Run only against an empty disposable --embedded server with a bundled WebGL client.
-// Example: node Tools/test-web-share.mjs 18796 0.9.11
+// Example: node Tools/test-web-share.mjs 18796 0.9.13
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,9 +13,9 @@ async function open(operation) {
   addresses.add(conn);
   await once(conn,"open");
   const ready=once(conn,"message",{signal:AbortSignal.timeout(5000)});
-  conn.send(JSON.stringify({Protocol:5,Op:operation}));
+  conn.send(JSON.stringify({Protocol:6,Op:operation}));
   const packet=JSON.parse((await ready)[0].data);
-  assert.equal(packet.Protocol,5);
+  assert.equal(packet.Protocol,6);
   return [conn,packet];
 }
 async function link() {

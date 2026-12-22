@@ -145,14 +145,14 @@ static class CoreChecks
     static void GuidedPractice()
     {
         var lesson = GuidedHand.Deal();
-        Require(lesson.Length == 7 && lesson[1].CallCost == 10 && lesson[1].Pot == 15, "lesson blinds");
+        Require(lesson.Length == 4 && lesson[0].CallCost == 10 && lesson[0].Pot == 15, "lesson blinds");
         Require(lesson[0].CurrentHand() == "高牌 A", "preflop ace high");
-        Require(lesson[2].Board.Length == 3 && lesson[2].CurrentHand() == "一对 A" &&
-            lesson[2].CallCost == 0 && lesson[2].Pot == 25 && lesson[2].Seats[1].Folded, "flop check");
-        Require(lesson[3].Board.Length == 4 && lesson[3].CurrentHand() == "两对 A 和 K" &&
-            lesson[3].MinTo == 40 && lesson[3].CallCost == 20 && lesson[3].Pot == 45, "turn raise");
-        Require(lesson[4].Board.Length == 5 && lesson[4].Pot == 105 && lesson[4].CallCost == 0, "river check");
-        Require(lesson.Take(5).All(v => v.YourTurn && !v.Seats[2].Visible), "private until showdown");
+        Require(lesson[1].Board.Length == 3 && lesson[1].CurrentHand() == "一对 A" &&
+            lesson[1].CallCost == 0 && lesson[1].Pot == 25 && lesson[1].Seats[1].Folded, "flop check");
+        Require(lesson[2].Board.Length == 4 && lesson[2].CurrentHand() == "两对 A 和 K" &&
+            lesson[2].MinTo == 40 && lesson[2].CallCost == 20 && lesson[2].Pot == 45, "turn raise");
+        Require(lesson[3].Board.Length == 5 && lesson[3].Pot == 105 && lesson[3].CallCost == 0, "river check");
+        Require(lesson.Take(3).All(v => v.YourTurn && !v.Seats[2].Visible), "private until showdown");
         var final = lesson.Last();
         Require(final.Settled && final.MadeHand(2) == "一对 A" && final.Seats[0].Award == 105 &&
             final.Seats[0].Paid == 50 && final.Seats[0].Net == 55 && final.Seats.Sum(s => s.Net) == 0, "tutorial result");
@@ -165,7 +165,17 @@ static class CoreChecks
         Require(test.CurrentHand() == "皇家同花顺", "best five can be the board");
         test.Seats[0].First = Cards.Hidden;
         Require(test.CurrentHand() == "", "redacted pocket");
-        Console.WriteLine("PASS seven-step tutorial, visibility, quick ranks and net payout");
+        for (int i = 0; i < 4; i++)
+        {
+            var trips = GuidedHand.Trips(i);
+            int a = Evaluator.Score(trips.Mine[0], trips.Mine[1], trips.Board);
+            int b = Evaluator.Score(trips.Other[0], trips.Other[1], trips.Board);
+            Require(Evaluator.Type(a) == Category.Trips && Evaluator.Type(b) == Category.Trips &&
+                (i == 3 ? a == b : a > b) && trips.Difference == new[] {0,3,4,-1}[i], "trips comparison");
+            Require(trips.Board.Concat(trips.Mine).Concat(trips.Other).Distinct().Count() == 9,
+                "independent example without repeated cards");
+        }
+        Console.WriteLine("PASS four-step tutorial, trips, kickers, shared board, visibility and net payout");
     }
 
     static void NetworkViews()
@@ -217,8 +227,19 @@ static class CoreChecks
 
         Require(RoomProtocol.ValidPin("0023") && !RoomProtocol.ValidPin("12345") &&
             !RoomProtocol.ValidPin("123") && !RoomProtocol.ValidPin("1a23"), "four numeric digits");
-        Require(RoomProtocol.ValidName("江南小雨") && RoomProtocol.ValidName("小A") &&
-            !RoomProtocol.ValidName("<tag>") && !RoomProtocol.ValidName("六个字的昵称"), "mixed Chinese and English names");
+        foreach (string nick in new[]{"长安一夜听雨","WWWWWWWWWWWW","清风RiverAce","清风River_01","001234567890","_Hi_12345_90"})
+            Require(RoomProtocol.ValidName(nick) && RoomProtocol.NameUnits(nick) == 12, "full name budget");
+        Require(RoomProtocol.ValidName("0") && RoomProtocol.ValidName("_") &&
+            RoomProtocol.NameUnits("玩家_007") == 8 && RoomProtocol.NameError("清风River_012").Contains("超出 1 格") &&
+            new[]{"A B","A-B","A.B","A,B","=2","玩家!","a\\_","１２","＿"}.All(n=>!RoomProtocol.ValidName(n)),
+            "ASCII numeric names and underscores without widening other punctuation");
+        Require(!RoomProtocol.ValidName("<tag>") && !RoomProtocol.ValidName("") &&
+            RoomProtocol.NameError("七个汉字的昵称").Contains("超出 2 格") &&
+            RoomProtocol.NameError("清风RiverAces").Contains("超出 1 格") &&
+            RoomProtocol.NameError("ABCDEFGHIJKLM").Contains("超出 1 格"), "weighted name validation");
+        var distinct = new HandRecord { Online = true, Names = new[]{"Alex","alex","小林A_01","小林a_01"} };
+        distinct.Frames.Add(new TableView { Seats = new Seat[4] });
+        Require(distinct.RestoreNames(), "case-sensitive roster and replay");
         for (int n = RoomProtocol.MinSeats; n <= RoomProtocol.MaxSeats; n++)
         {
             int[] chips = Enumerable.Range(1,n).Select(i=>i*100).ToArray();
@@ -656,7 +677,12 @@ static class CoreChecks
         Require(old.Frames[0].Event == old.Last.PlayerName(0) + " 小盲 5  ·  " + old.Last.PlayerName(1) + " 大盲 10", "legacy blinds");
         Require(old.Last.Event == old.Frames[0].PlayerName(2) + " 跟注 10", "legacy action");
         old.Names = new[] { "Jack", "jack", "Rose" };
+        Require(old.RestoreNames(), "case-sensitive names");
+        old.Names[1] = "Jack";
         Require(!old.RestoreNames(), "invalid duplicate names");
+        var solo = new Practice(4, 53, playerName:"长安一夜听雨");
+        Require(solo.Record.Names[0] == "长安一夜听雨" &&
+            solo.Record.StartingSeats.SequenceEqual(new[]{0,2,4,6}), "chosen name and physical solo seats");
         Console.WriteLine("PASS English roster, original card order and old hand migration");
     }
 
@@ -677,7 +703,7 @@ static class CoreChecks
             var game = new Practice(n, n * 123 + seed);
             Require(!game.NextHand(), "unfinished hand cannot advance");
             string[] names = game.Record.Names;
-            Require(names.Length == n && names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == n &&
+            Require(names.Length == n && names.Distinct(StringComparer.Ordinal).Count() == n &&
                 names.All(name => name.Length >= 3 && name.Length <= 5 && name.All(c => c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z')),
                 "short unique English names");
             for (int number = 1; number <= 100; number++)
@@ -778,7 +804,15 @@ static class CoreChecks
         Require(individual.Contains("3,小雨,在桌") && !individual.Contains("2,小雨,已离桌") &&
             !individual.Contains("Jack") && individual.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries).Length == 3,
             "individual report excludes all other visits, including the same nickname");
-        Console.WriteLine("PASS room balances, pending bets, same-name visits and 19-column CSV");
+        var longNames = new[] {"WWWWWaaWWWWW", "WWWWWbbWWWWW", "清风RiverAce", "长安一夜听雨", "Alex", "alex", "007", "7", "清风River_01"};
+        var records = longNames.Select((name,i) => new RoomBuyIn {
+            Visit = i + 1, Nick = name, Seat = i + 1, FirstHand = 1, LastHand = 1, Amount = 1000, Balance = 1000
+        }).ToArray();
+        var report = new RoomScores("123456", 1, records);
+        string full = report.ToCsv();
+        Require(report.Players.Count == longNames.Length && longNames.All(name => full.Contains("," + name + ",")),
+            "full case-sensitive names in score export");
+        Console.WriteLine("PASS room balances, pending bets, full names, same-name visits and 19-column CSV");
     }
 
     // Spectators cannot inherit a private hand, local action permissions, or applause.
@@ -798,7 +832,8 @@ static class CoreChecks
         Require(RoomProtocol.OlderService(new RoomMessage {Protocol=2, Type="error", Message="版本不一致，请更新客户端"}) &&
             RoomProtocol.OlderService(new RoomMessage {Protocol=3, Type="error", Message="版本不一致，请更新客户端"}) &&
             RoomProtocol.OlderService(new RoomMessage {Protocol=4, Type="error", Message="版本不一致，请更新客户端"}) &&
-            !RoomProtocol.OlderService(new RoomMessage {Protocol=5, Type="error", Message="版本不一致，请更新客户端"}) &&
+            RoomProtocol.OlderService(new RoomMessage {Protocol=5, Type="error", Message="版本不一致，请更新客户端"}) &&
+            !RoomProtocol.OlderService(new RoomMessage {Protocol=6, Type="error", Message="版本不一致，请更新客户端"}) &&
             !RoomProtocol.OlderService(new RoomMessage {Protocol=2, Type="pong"}), "only the legacy mismatch selects fallback");
         var locked = new Hand(new[]{10,10}, 0, Cards.Shuffle(new Random(780)));
         Require(!locked.FoldForAway(1) && locked.Act(0,new Decision(Move.Call)), "all-in blind protected");

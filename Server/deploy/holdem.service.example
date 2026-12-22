@@ -6,7 +6,10 @@ After=network.target
 # Use a dedicated, unprivileged service account with read access to the release.
 User=holdem
 WorkingDirectory=/opt/holdem
-ExecStart=/usr/bin/dotnet /opt/holdem/Holdem.RoomServer.dll --port 18788 --public-url https://poker.example.com
+# Keep cumulative profits outside both the release and its public web root.
+StateDirectory=holdem
+StateDirectoryMode=0700
+ExecStart=/usr/bin/dotnet /opt/holdem/Holdem.RoomServer.dll --port 18788 --public-url https://poker.example.com --data-dir /var/lib/holdem
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

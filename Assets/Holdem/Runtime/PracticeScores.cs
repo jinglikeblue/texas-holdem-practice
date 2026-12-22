@@ -21,8 +21,9 @@ namespace Holdem
         int? scoreDetail;
         int scorePage, detailPage;
         bool fetchingScores, refreshAfterScores;
+        bool pendingTableSummary, automaticTableSummary;
         double scoresDeadline;
-        string exportFolder, scoreRequestId;
+        string scoreRequestId;
         Label scoreTime;
         long shownSecond;
         bool buildingImage;
@@ -37,21 +38,51 @@ namespace Holdem
             scoreTime.text = "累计牌局时长  " + RoomProtocol.Duration(ms);
         }
 
-        void ClearScores()
+        void ClearScores(bool keepExport = false)
         {
+            pendingTableSummary = automaticTableSummary = false;
             scoreRequestId = null;
             scoreDetail = null;
             scorePage = detailPage = 0;
             scores = null;
             scoreParts.Clear();
             fetchingScores = refreshAfterScores = false;
-            exportFolder = null;
+            if (!keepExport) ResetScoreDelivery();
+        }
+
+        // Only a live table returning to its lobby schedules a summary. Never
+        // re-open it on roster updates or after dismissing it and reconnecting.
+        void TrackTableSummary(RoomMessage previous, RoomMessage next)
+        {
+            if (next.Playing || !next.CanScore) pendingTableSummary = false;
+            else if (previous?.Playing == true && previous.CanScore)
+                pendingTableSummary = modal != Window.Scores;
+
+            // Give a new deal the screen back, without closing a manually
+            // requested report or interrupting an export or error dialog.
+            if (next.Playing && automaticTableSummary)
+            {
+                automaticTableSummary = false;
+                if (modal == Window.Scores && !buildingImage && !showExportIssue && scoreDetail == null)
+                {
+                    ClearScores(keepExport:true);
+                    Close();
+                }
+            }
+        }
+
+        void ShowPendingTableSummary()
+        {
+            if (!pendingTableSummary || modal != Window.None || ExitOverlay || retrying || connecting ||
+                room == null || room.Playing || !room.CanScore || wire == null || wire.Closed) return;
+            OpenScores();
+            automaticTableSummary = true;
         }
 
         void OpenScores()
         {
             if (room == null || !room.CanScore || retrying || WaitingForSeat) return;
-            ClearScores();
+            ClearScores(keepExport:true);
             Open(Window.Scores);
             RefreshScores();
         }
@@ -103,6 +134,9 @@ namespace Holdem
 
         void ScorePanel()
         {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (showExportIssue) { ExportIssuePanel(); return; }
+#endif
             bool small = portrait || compact;
             var selected = scoreDetail.HasValue ? scores?.Players.Find(p => p.Visit == scoreDetail.Value) : null;
             bool details = selected != null;
@@ -113,8 +147,7 @@ namespace Holdem
             float titleWidth = portrait ? pw - 2 * Pad - 49 : pw * .55f;
             var heading = Left(panel, title, Pad, portrait ? 1 : 0, titleWidth, portrait ? 34 : TitleH,
                 portrait ? 18 : Font + 4, White, true);
-            heading.style.overflow = Overflow.Hidden;
-            heading.style.textOverflow = TextOverflow.Ellipsis;
+            FitNickname(heading, title, titleWidth, portrait ? 18 : Font + 4, true, inspect:details);
             scoreTime = portrait ? Left(panel, "", Pad, 31, titleWidth, 27, 14, Mint) :
                 Right(panel, "", pw * .51f, 0, pw * .49f - 71, TitleH, compact ? 14 : 17, Mint);
             scoreTime.name = "room-duration";
@@ -230,12 +263,14 @@ namespace Holdem
             float backW = portrait ? w * .28f : compact ? 96 : 132;
             float csvW = portrait ? w * .28f : compact ? 98 : 120;
             float pngW = portrait ? w - backW - csvW - 12 : compact ? 116 : 164;
-            string leftTitle = details ? "返回汇总" : exportFolder != null ? "打开目录" : "刷新";
-            Tap(panel, "score-left", leftTitle, Pad, bottomY, backW, btnH, fs, () => {
+            string leftTitle = details ? "返回汇总" : locatingScore ? "正在打开…" : lastScoreFile != null ? "打开目录" : "刷新";
+            var leftAction = Tap(panel, "score-left", leftTitle, Pad, bottomY, backW, btnH, fs, () => {
                 if (details) ShowScoreSummary();
-                else if (exportFolder != null) Application.OpenURL(new Uri(exportFolder).AbsoluteUri);
+                else if (lastScoreFile != null) LocateScore();
                 else RefreshScores();
             });
+            leftAction.SetEnabled(details || !locatingScore);
+            if (!details && lastScoreFile != null) leftAction.tooltip = lastScoreFile;
             float middle = portrait ? pw / 2 : Pad + backW + (w - backW - csvW - pngW - 8) / 2;
             float arrow = portrait ? 42 : btnH, pageY = portrait ? bottomY - 48 : bottomY;
             Symbol(panel, "score-prev", "back", middle - arrow - 43, pageY, arrow,
@@ -243,7 +278,7 @@ namespace Holdem
             Text(panel, (page + 1) + "/" + pages, middle - 43, pageY, 86, arrow, small ? 14 : 17, White);
             Symbol(panel, "score-next", "forward", middle + 43, pageY, arrow,
                 () => { if (details) detailPage++; else scorePage++; dirty = true; }).SetEnabled(page + 1 < pages);
-            bool canExport = scores.Players.Count > 0 && !fetchingScores;
+            bool canExport = scores.Players.Count > 0 && !fetchingScores && !buildingImage && !locatingScore;
             Tap(panel, "score-export", "导出 CSV", pw - Pad - csvW - pngW - (portrait ? 6 : 8),
                 bottomY, csvW, btnH, fs, ExportScores).SetEnabled(canExport);
             var image = Tap(panel, "score-png", buildingImage ? "生成中…" : "导出图片", pw - Pad - pngW,
@@ -266,8 +301,9 @@ namespace Holdem
                 float units = 0;
                 foreach (char glyph in cells[i]) units += glyph > 255 ? 1f : glyph == ' ' ? .3f : .63f;
                 float maxSize = (col - 6) / Mathf.Max(1, units);
-                Text(parent, cells[i], x + 3, y, col - 6, h, Mathf.Min(fs, maxSize), color,
+                var cell = Text(parent, cells[i], x + 3, y, col - 6, h, Mathf.Min(fs, maxSize), color,
                     i == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight, !heading && (last || i == 0));
+                if (!heading && i == 0) FitNickname(cell, cells[i], col - 6, fs, true);
                 x += col;
             }
         }
@@ -284,6 +320,8 @@ namespace Holdem
         void ExportScores()
         {
             if (scores == null || fetchingScores || scores.Players.Count == 0) return;
+            if (buildingImage || locatingScore) return;
+            ResetScoreDelivery();
             try
             {
                 int? visit = scoreDetail;
@@ -293,16 +331,17 @@ namespace Holdem
 #if UNITY_WEBGL && !UNITY_EDITOR
                 Notify(HoldemDownloadScores(name, csv) == 1 ? "积分表已提交下载" : "下载失败，请检查浏览器权限");
 #else
-                exportFolder = ScoresDirectory();
-                Directory.CreateDirectory(exportFolder);
-                using (var stream = new FileStream(Path.Combine(exportFolder, name), FileMode.CreateNew, FileAccess.Write))
+                string path = Path.GetFullPath(Path.Combine(ScoresDirectory(), name));
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
                 using (var writer = new StreamWriter(stream, new UTF8Encoding(true))) writer.Write(csv);
+                lastScoreFile = path;
                 Notify(visit.HasValue ? "已导出该玩家积分，可从汇总页打开目录" : "已导出房间积分，可打开目录查看");
 #endif
             }
             catch (Exception)
             {
-                exportFolder = null;
+                lastScoreFile = null;
                 Notify("导出失败，请检查文件写入权限");
             }
         }

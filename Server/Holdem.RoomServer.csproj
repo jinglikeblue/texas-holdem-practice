@@ -2,14 +2,22 @@
   <!-- Only the independent server needs ASP.NET and a QR encoder. Unity supplies the rules. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>0.9.11</Version>
+    <!-- Publish the interactive Windows apphost without a console. The separate
+         administration host and portable DLL retain the native console lifetime. -->
+    <OutputType Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(HoldemConsole)' != 'true'">WinExe</OutputType>
+    <ApplicationIcon>RoomServer.ico</ApplicationIcon>
+    <Version>0.9.18</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Tray*.ico" LogicalName="%(Filename)%(Extension)" />
     <Compile Include="../Assets/Holdem/Core/*.cs" Link="Rules/%(Filename)%(Extension)" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
+    <!-- Windows servers use the OS SQLite engine. Unity and WebGL remain database-free. -->
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.14" />
+    <PackageReference Include="SQLitePCLRaw.provider.winsqlite3" Version="2.1.11" />
   </ItemGroup>
 </Project>

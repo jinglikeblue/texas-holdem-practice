@@ -14,9 +14,9 @@ namespace Holdem
         RoomMessage room;
         HandRecord remoteHand;
         bool creating, connecting, retrying, movePending, remoteSwept, awaitingApproval;
-        bool automaticName, quitAfterLeave, applyingSeat;
+        bool applyingSeat;
         string handlingRequest;
-        string serverAddress = RoomProtocol.LocalAddress, roomCode = "", nickname = "";
+        string serverAddress = RoomProtocol.LocalAddress, roomCode = "";
         // A locally generated creation PIN must never be used for another room's join attempt.
         string createPin = "", joinPin = "", memberPin = "";
         string FormPin => creating ? createPin : joinPin;
@@ -88,10 +88,12 @@ namespace Holdem
                         serverAddress = parts[0];
                         menuPage = MenuPage.Online;
                         BeginRetry();
+                        return; // Resume by token, without claiming a new name or seat.
                     }
                 }
             }
 #endif
+            if (!Options.HasNickname) AskName();
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -106,6 +108,7 @@ namespace Holdem
             }
             if (!RoomProtocol.ParseInvitation(fragment, out var code, out var key))
             {
+                if (!Options.HasNickname && !ConfirmingName) AskName();
                 Notify("邀请链接不完整，请重新获取");
                 return;
             }
@@ -118,14 +121,34 @@ namespace Holdem
 
         void JoinInvitation(string code, string key)
         {
-            menuPage = MenuPage.Online;
-            creating = false;
-            roomCode = code;
-            if (string.IsNullOrEmpty(key)) { ChooseRoom(code); return; }
+            CloseLeaders();
             directoryWire?.Close(false);
             directoryWire = null;
+            roomCode = code;
+            inviteAttempt = key ?? "";
             joinPin = "";
+            creating = false;
+            failure = null;
+            // No seat or application is requested until a first-time player confirms.
+            if (!Options.HasNickname)
+            {
+                AskName();
+                return;
+            }
+            ContinueInvitation();
+        }
+
+        void ContinueInvitation()
+        {
+            string key = inviteAttempt;
+            menuPage = MenuPage.Online;
             modal = Window.None;
+            if (string.IsNullOrEmpty(key))
+            {
+                inviteAttempt = null;
+                ChooseRoom(roomCode);
+                return;
+            }
             StartRoomRequest(key);
         }
 
@@ -154,11 +177,14 @@ namespace Holdem
 
         void OpenOnline()
         {
+            SyncDeviceName();
             RandomRoomDefaults();
             ResetDirectory();
             menuPage = MenuPage.Online;
             creating = roomCode.Length == 0;
             failure = null;
+            // A first-time visitor can cancel an invitation without picking a name.
+            if (!Options.HasNickname) AskName();
             dirty = true;
         }
 
@@ -169,24 +195,25 @@ namespace Holdem
         void StartRoomRequest(string inviteKey)
         {
             if (connecting || wire != null) return;
+            SyncDeviceName();
             serverAddress = serverAddress.Trim();
-            nickname = nickname.Trim();
             if (!RoomProtocol.ParseAddress(serverAddress, out endpoint, out var invited, out var pastedKey))
                 { FailEntry("请输入服务器地址，例如 192.168.1.20:" + RoomProtocol.DefaultPort); return; }
             if (invited.Length != 0)
             {
-                roomCode = invited;
-                creating = false;
-                inviteKey = pastedKey;
                 serverAddress = serverAddress.Split('#')[0].TrimEnd('/');
+                JoinInvitation(invited, pastedKey);
+                return;
             }
             bool useInvite = !creating && RoomProtocol.ValidInviteKey(inviteKey);
             if (Application.absoluteURL.StartsWith("https:", StringComparison.OrdinalIgnoreCase) &&
                 endpoint.StartsWith("ws:", StringComparison.Ordinal))
                 { FailEntry("HTTPS 页面请连接 https 或 wss 地址"); return; }
-            if (useInvite && !RoomProtocol.ValidName(nickname)) nickname = RoomProtocol.PickName(nameRandom);
-            if (!RoomProtocol.ValidName(nickname))
-                { FailEntry("昵称请填 1～5 个汉字或英文字母"); return; }
+            if (!Options.HasNickname)
+            {
+                AskName();
+                return;
+            }
             if (!creating && !RoomProtocol.Digits(roomCode, 6, 6))
                 { FailEntry("请填写 6 位房号"); return; }
             if (!useInvite && !RoomProtocol.ValidPin(FormPin))
@@ -195,9 +222,9 @@ namespace Holdem
             failure = null;
             connecting = true;
             deadline = Now + 10;
-            var request = new RoomCommand { Op = creating ? "create" : "join", Nick = nickname,
+            var request = new RoomCommand { Op = creating ? "create" : "join", Nick = Options.LastNickname,
                 Pin = useInvite ? "" : FormPin, InviteKey = useInvite ? inviteKey : "",
-                Capacity = RoomProtocol.MaxSeats, Code = roomCode, AutoNick = automaticName || useInvite };
+                Capacity = RoomProtocol.MaxSeats, Code = roomCode };
             if (creating && CanHostHere && IsDesktopEndpoint(endpoint)) PrepareLocalRoom(request);
             else OpenWire(request);
             joinPin = "";
@@ -235,12 +262,22 @@ namespace Holdem
 
         void FailEntry(string message)
         {
-            bool retryPin = !creating && (modal == Window.RoomPin || message.Contains("口令"));
+            bool conflict = message.Contains("昵称");
+            bool fromInvite = NameForInvite;
+            bool retryPin = !creating && !fromInvite && (modal == Window.RoomPin || message.Contains("口令"));
             DisconnectRoom(false);
 #if UNITY_WEBGL && !UNITY_EDITOR
             HoldemRememberRoom("");
 #endif
-            failure = message;
+            if (fromInvite && conflict)
+            {
+                AskName(message);
+                return;
+            }
+            inviteAttempt = null;
+            failure = conflict ? "昵称已被使用，请返回首页修改昵称" :
+                fromInvite && (message.Contains("不存在") || message.Contains("已关闭")) ?
+                "邀请链接已失效，请获取新链接" : message;
             menuPage = MenuPage.Online;
             if (retryPin) modal = Window.RoomPin;
             dirty = true;
@@ -248,6 +285,7 @@ namespace Holdem
 
         void BeginRetry()
         {
+            if (modal == Window.Leaders) CloseLeaders();
             applyingSeat = false;
             ClearPreviews();
             ClearReactions();
@@ -325,6 +363,11 @@ namespace Holdem
                         SendRoom(new RoomCommand { Op = "sync" });
                     }
                     else if (packet.Type == "preview") ReceivePreview(packet);
+                    else if (packet.Type == "leaders" || (packet.Type == "error" && !string.IsNullOrEmpty(packet.BoardScope)))
+                    {
+                        if (modal == Window.Leaders && fetchingLeaders && packet.RequestId == leaderQuery)
+                            ReceiveLeaders(packet);
+                    }
                     else if (packet.Type == "removed")
                     {
                         string why = packet.Message;
@@ -402,6 +445,7 @@ namespace Holdem
             bool update = room == null || message.Revision != room.Revision || roleChanged || sync;
             bool sameDecision = room != null && room.TurnId == message.TurnId && message.Hand == room.Hand;
             message.Observers = message.Observers ?? Array.Empty<RoomMember>();
+            TrackTableSummary(room, message);
             room = message;
             if (message.Applying || !message.CanApply) applyingSeat = false;
             if (message.Watching && modal == Window.Invite) modal = Window.None;
@@ -410,15 +454,9 @@ namespace Holdem
             actionUnlockPending = message.TurnDelayMs > 0;
             var self = MyMember;
             if (self == null) throw new FormatException();
-            // Only a confirmed admission may replace a saved name, including invite renames.
-            if (RoomProtocol.ValidName(self.Nick) && Options.LastNickname != self.Nick)
-            {
-                Options.LastNickname = self.Nick;
-                storage.SaveOptions();
-            }
-            if (self.Nick != nickname && firstAdmission)
-                Notify("昵称已被使用，本次使用 " + self.Nick);
-            nickname = self.Nick;
+            // A room or resumed visit owns its original identity. Its packets
+            // must never replace a name confirmed on the home screen.
+            inviteAttempt = null;
             if (room.Watching || self.Away) { showRaise = false; EndPeek(); }
             connecting = retrying = awaitingApproval = false;
             SyncAwayRequest(self);
@@ -466,13 +504,16 @@ namespace Holdem
             }
             if (newHand) previous = null;
             movePending = remoteSwept = showRaise = false;
-            if (modal != Window.RoomLeave && modal != Window.HandRanks && modal != Window.Scores &&
+            if (modal != Window.RoomLeave && modal != Window.HandRanks && modal != Window.Scores && modal != Window.Leaders &&
                 modal != Window.Members && modal != Window.KickMember && modal != Window.ForceAway &&
                 modal != Window.Settings && !(modal == Window.Actions && !newHand)) modal = Window.None;
             liveMotion = null;
             liveSweep = null;
             payout = null;
-            untilNext = .12f;
+            var cue = HandCue.From(previous, view);
+            int gatherAt = cue.AdvanceMs(view) - HandCue.SweepMs;
+            remoteSwept = sync && view.CollectBets && message.AgeMs >= gatherAt;
+            untilNext = Mathf.Max(0, gatherAt - (sync ? message.AgeMs : cue.MotionMs(view))) * .001f;
             clock.Reset(Now, message.TurnMs);
 
             if (view.Settled)
@@ -483,7 +524,6 @@ namespace Holdem
             }
             else if (!sync)
             {
-                var cue = HandCue.From(previous, view);
                 liveMotion = TableMotion.Create(view, cue, 1, false);
                 audioCues.Cue(cue, view.YourTurn && !AwayNow && liveMotion == null);
             }
@@ -530,6 +570,7 @@ namespace Holdem
 
         void ResetRemoteHand()
         {
+            if (modal == Window.Leaders) CloseLeaders();
             ClearPreviews();
             ClearReactions();
             remoteHand = null;
@@ -545,6 +586,7 @@ namespace Holdem
 
         void DisconnectRoom(bool leave)
         {
+            if (modal == Window.Leaders) CloseLeaders();
             ClearScores();
             ClearAwayRequest();
             CancelLocalHostCheck();
@@ -557,32 +599,13 @@ namespace Holdem
             connecting = retrying = awaitingApproval = applyingSeat = false;
             handlingRequest = null;
             memberPin = joinPin = "";
-            quitAfterLeave = false;
             modal = Window.None;
             ResetRemoteHand();
         }
 
-        // The desktop window close button is an explicit exit too. A browser reload
-        // instead keeps its per-tab reconnect token and uses the normal grace period.
-        bool ConfirmWindowQuit()
-        {
-            if (room == null) return true;
-            quitAfterLeave = true;
-            Open(Window.RoomLeave);
-            return false;
-        }
-
-        System.Collections.IEnumerator QuitAfterSend(RoomSocket closing)
-        {
-            double until = Now + 1.6;
-            while (closing != null && !closing.Closed && Now < until) yield return null;
-            Application.Quit();
-        }
-
         void LeaveRoom()
         {
-            bool quit = quitAfterLeave;
-            var closing = wire;
+            inviteAttempt = null;
             DisconnectRoom(true);
             ResetDirectory();
             menuPage = MenuPage.Home;
@@ -591,7 +614,6 @@ namespace Holdem
 #if UNITY_WEBGL && !UNITY_EDITOR
             HoldemRememberRoom("");
 #endif
-            if (quit) StartCoroutine(QuitAfterSend(closing));
         }
 
         void ExitOnline()

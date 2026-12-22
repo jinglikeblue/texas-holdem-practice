@@ -21,6 +21,7 @@ internal sealed class Peer(WebSocket ws, string address, Func<Task<string>> invi
     public Room Room, PendingRoom;
     public Player Player;
     public bool SharingWeb { get; private set; }
+    public bool CanPauseWeb { get; private set; }
 
     public void Error(string text) => Send(new RoomMessage { Type = "error", Message = text });
     public void Welcome(string code, string secret, string pin, string inviteKey) =>
@@ -31,13 +32,15 @@ internal sealed class Peer(WebSocket ws, string address, Func<Task<string>> invi
 
     // The desktop link is distinct from a seat. File checks and QR generation
     // run outside the room lock, and no room number is issued for this socket.
-    void ShareWeb(RoomHub hub)
+    void ShareWeb(RoomHub hub, RoomCommand request)
     {
         if (webVersion == null || Room != null || PendingRoom != null || SharingWeb)
             { Error("仅本机客户端可以开启网页共享"); return; }
         string version = webVersion();
         if (string.IsNullOrEmpty(version)) { Error("服务未包含同版本网页，请检查发布包"); return; }
-        if (!hub.BeginSharing(this)) { Error("服务正在关闭，请稍后重试"); return; }
+        // Older desktops would immediately relaunch the server on disconnect.
+        CanPauseWeb = request.CanPauseWeb;
+        if (!hub.BeginSharing(this, request.Id)) { Error("服务正在维护或关闭，请稍后重试"); return; }
         SharingWeb = true;
         Send(new RoomMessage { Type = "web", Invite = "/", WebVersion = version });
     }
@@ -82,9 +85,10 @@ internal sealed class Peer(WebSocket ws, string address, Func<Task<string>> invi
         catch { Abort(); throw; }
     }
 
-    public async Task Run(RoomHub hub, CancellationToken aborted)
+    public async Task Run(RoomHub hub, CancellationToken aborted, CancellationToken stopping)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(aborted);
+        // Idle directory connections should not delay a tray stop until their timeout.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         Task writer = WriteLoop(timeout.Token);
         byte[] buffer = new byte[4096];
@@ -107,7 +111,7 @@ internal sealed class Peer(WebSocket ws, string address, Func<Task<string>> invi
                 if (++count > 32) break;
                 var cmd = JsonSerializer.Deserialize<RoomCommand>(buffer.AsSpan(0, used), Json);
                 used = 0;
-                if (cmd?.Op == "web" && cmd.Protocol == RoomProtocol.Version) ShareWeb(hub);
+                if (cmd?.Op == "web" && cmd.Protocol == RoomProtocol.Version) ShareWeb(hub, cmd);
                 else if (SharingWeb && cmd?.Op != "ping") break;
                 else hub.Dispatch(this, cmd);
                 if (Room != null || SharingWeb) timeout.CancelAfter(Timeout.Infinite);

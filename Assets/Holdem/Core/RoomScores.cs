@@ -111,7 +111,7 @@ namespace Holdem
             foreach (var player in Players)
             {
                 if (selected != null && selected != player) continue;
-                // The game permits only letters and Chinese characters in nicknames.
+                // Use the room's allowlist before placing a nickname in a CSV field.
                 if (!RoomProtocol.ValidName(player.Nick))
                     throw new FormatException("无效的积分记录");
                 csv.AppendFormat(CultureInfo.InvariantCulture,

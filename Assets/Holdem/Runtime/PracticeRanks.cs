@@ -20,9 +20,29 @@ namespace Holdem
             "五张连续的牌", "三张同点数", "两个不同对子", "两张同点数", "按点数逐张比"
         };
 
+        // Use a whole number of physical pixels on both sides. Separate
+        // rounding of the left and right edges can otherwise differ by a pixel.
+        float TableToolSize => Mathf.Ceil((compact || portrait ? TableLayout.SmallTool : 48) * density) / density;
+
+        // Mirror the two existing right-hand tools. A spectator may read the
+        // public leaderboard without gaining access to private room reports.
+        void RoomTableTools(float left, float top)
+        {
+            float size = TableToolSize;
+            void Tool(string id, string kind, string title, float y, System.Action show)
+            {
+                var button = Tap(canvas, id, "", left, y, size, size, 1, show);
+                Icon(button, kind, size * .19f - 1, size * .19f - 1, size * .62f, Gold);
+                button.tooltip = title;
+                button.SetEnabled(!retrying);
+            }
+            if (room.CanScore) Tool("room-scores", "scores", "房间积分与导出", top, OpenScores);
+            Tool("room-leaders", "cup", "联机盈利排行榜", top + size + 6, OpenLeaders);
+        }
+
         void TableTools(float right, float top)
         {
-            float size = compact || portrait ? TableLayout.SmallTool : 48;
+            float size = TableToolSize;
             var parent = canvas;
             var b = Tap(parent, "hand-ranks", "", right - size, top, size, size, 1, () => Open(Window.HandRanks));
             b.tooltip = "查看牌型大小";

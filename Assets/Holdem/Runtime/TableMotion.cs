@@ -126,18 +126,9 @@ namespace Holdem
             quick = skip;
             first = after.Board.Length == 0 ? -1 : after.Board.Length == 3 ? 0 : after.Board.Length - 1;
             float speed = skip ? .48f : pace == 0 ? 1.20f : pace == 2 ? .73f : 1f;
-            if (RevealsHands)
-            {
-                paper = new Paper[view.Seats.Length * 2];
-                duration = HandCue.RevealMs * .001f * speed;
-            }
-            else if (Opening)
-            {
-                duration = (.57f + view.Seats.Length * .045f) * speed;
-                blindTags = new VisualElement[2];
-            }
-            else if (IsDeal) duration = (first == 0 ? .61f : .365f) * speed;
-            else duration = (Folding >= 0 ? .26f : cue.Chips == ChipSound.Push ? .31f : .235f) * speed;
+            duration = cue.MotionMs(after) * .001f * speed;
+            if (RevealsHands) paper = new Paper[view.Seats.Length * 2];
+            else if (Opening) blindTags = new VisualElement[2];
         }
 
         public void BindTag(int index, VisualElement label)

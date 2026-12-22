@@ -31,15 +31,32 @@ namespace Holdem
             bool finished = view.Settled && (Paying == null || Paying.FullyPaid);
             spots.Pot = layout.PoolBounds.center;
             if (!finished && poolTargets.Length != 0) spots.PoolBounds = layout.PoolBounds;
+            // A single collected pool needs only its chips. Keep its hit area
+            // and payout origin centred even when the chips have no caption.
+            if (poolTargets.Length == 1) spots.Pools[0] = spots.Pot;
+            if (!finished && poolVisible.Length == 1 && poolVisible[0].Amount > 0)
+            {
+                var layer = poolVisible[0];
+                float h = layout.PoolBounds.height;
+                float w = Mathf.Min(layout.PoolBounds.width, h * 2.2f);
+                spots.PoolBounds = new Rect(spots.Pot.x - w / 2, spots.Pot.y - h / 2, w, h);
+                var main = Box(parent, spots.PoolBounds.x, spots.PoolBounds.y, w, h, Clear);
+                main.name = "pot-pile-0";
+                DrawChips(main, layer.Amount, w / 2, h / 2, w * .90f, h * .89f);
+                var hit = Tap(main, "pot-info-0", "", 0, 0, w, h, 1, () => ShowPoolDetail(view, layer, 0), "face-hit");
+                hit.AddToClassList("result-interaction");
+                hit.AddToClassList("pool-target");
+                hit.tooltip = "查看争池玩家";
+                Paying?.BindPile(0, main);
+            }
             for (int i = 0; i < poolTargets.Length; i++)
             {
                 var box = layout.PoolAt(i);
                 float width = box.width, height = box.height, x = box.x, y = box.y;
                 bool tight = width < 84;
-                float graphic = Mathf.Min(width * (tight ? .36f : .39f), height * 1.48f);
-                float tokenX = graphic / 2 + 2, tokenY = tight ? height * .27f : height / 2;
-                spots.Pools[i] = new Vector2(x + tokenX, y + tokenY);
-                if (finished || i >= poolVisible.Length) continue;
+                var graphic = layout.SidePotGraphic(box);
+                if (poolTargets.Length > 1) spots.Pools[i] = box.position + graphic.center;
+                if (finished || poolVisible.Length <= 1 || i >= poolVisible.Length) continue;
                 PotLayer layer = poolVisible[i];
                 if (layer.Amount <= 0) continue;
                 bool own = !view.Spectating && layer.Includes(0);
@@ -47,19 +64,20 @@ namespace Holdem
                 var group = Box(parent, x, y, width, height, own ? Hex(0x33432B) : Hex(0x0B4136), Mathf.Min(10, height * .25f));
                 group.name = "pot-pile-" + i;
                 Border(group, own ? Gold : Hex(0x56887B), own ? 1.3f : 1);
-                DrawChips(group, layer.Amount, tokenX - 1, tokenY - 1, graphic, height * (tight ? .44f : .85f));
+                DrawChips(group, layer.Amount, graphic.center.x - 1, graphic.center.y - 1, graphic.width, graphic.height);
                 string title = PoolName(i);
                 string amount = layer.Amount.ToString("N0");
                 string status = view.Spectating ? "" : own ? "你可争" : "仅对手";
-                float textX = graphic + 2, usable = width - textX - 4;
+                float textX = graphic.xMax, usable = width - textX - 4;
                 if (tight)
                 {
                     float fs = Mathf.Min(height * .36f, usable / (i == 0 ? 2.2f : 3.1f), small ? 10.8f : 13);
-                    Text(group, title, textX, 0, usable, height * .49f, fs, accent, TextAnchor.MiddleCenter, true);
+                    float topRow = graphic.yMax - 1, amountHeight = height - topRow - 2;
+                    Text(group, title, textX, 0, usable, topRow, fs, accent, TextAnchor.MiddleCenter, true);
                     if (width < 70) amount = layer.Amount.ToString();
                     string second = amount + (status.Length == 0 ? "" : " " + status);
-                    float f = Mathf.Min(fs, (width - 4) / (.58f * amount.Length + (status.Length == 0 ? 0 : 3.3f)));
-                    Text(group, second, 1, height * .46f - 1, width - 4, height * .52f, f,
+                    float f = Mathf.Min(fs, amountHeight, (width - 4) / (.58f * amount.Length + (status.Length == 0 ? 0 : 3.3f)));
+                    Text(group, second, 1, topRow, width - 4, amountHeight, f,
                         White, TextAnchor.MiddleCenter, true);
                 }
                 else
@@ -83,18 +101,15 @@ namespace Holdem
 
         // Each token remains a separate top-down chip. Stack in overlapping rows
         // so the last tier still fits when eight pools share a phone screen.
-        static void DrawChips(VisualElement parent, int amount, float cx, float cy, float width, float height)
+        void DrawChips(VisualElement parent, int amount, float cx, float cy, float width, float height)
         {
-            int count = PotLayer.ChipCount(amount);
-            int cols = count <= 1 ? 1 : count <= 5 ? 3 : count < 20 ? 4 : 5;
-            int rows = (count + cols - 1) / cols;
-            float d = Mathf.Min(width / (1 + (cols - 1) * .65f), height / (1 + (rows - 1) * .34f));
-            for (int j = 0; j < count; j++)
+            var pile = new TableLayout.ChipPile(amount, spots.ChipSize, width, height);
+            for (int j = 0; j < pile.Count; j++)
             {
-                int row = j / cols, col = j % cols, across = Mathf.Min(cols, count - row * cols);
-                float x = cx + (col - (across - 1) * .5f) * .65f * d;
-                float y = cy + (row - (rows - 1) * .5f) * .34f * d;
-                Chip(parent, x, y, d, (row + col) % 3 == 0 ? Hex(0xD97151) : col % 2 == 0 ? Hex(0xDA9E3B) : Hex(0xF0C45F));
+                int row = j / pile.Columns, col = j % pile.Columns;
+                var offset = pile.Offset(j);
+                Chip(parent, cx + offset.x, cy + offset.y, pile.Diameter,
+                    (row + col) % 3 == 0 ? Hex(0xD97151) : col % 2 == 0 ? Hex(0xDA9E3B) : Hex(0xF0C45F));
             }
         }
 
@@ -115,8 +130,11 @@ namespace Holdem
             var names = new List<string>();
             for (int i = 0; i < view.Seats.Length; i++)
                 if (layer.Includes(i)) names.Add(view.PlayerName(i) + (i == 0 && !view.Spectating ? "（你）" : ""));
-            float width = Mathf.Min(tableWidth - 20, 348);
-            float height = 52 + ((names.Count + 2) / 3) * 34;
+            // Use wider columns for long names. Eligibility always refers
+            // to the unabridged nickname, even on a narrow display.
+            int columns = portrait || names.Exists(n => n.Length > 7) && compact ? 2 : 3;
+            float width = Mathf.Min(tableWidth - 20, columns == 2 ? 396 : 548);
+            float height = 52 + ((names.Count + columns - 1) / columns) * 34;
             var detail = poolDetail = Box(canvas, tableOrigin.x - safeArea.x / density + (tableWidth - width) / 2,
                 Header + Mathf.Max(6, spots.PoolBounds.y - height - 6), width, height, Hex(0x0A2924), 12);
             detail.name = "pool-detail";
@@ -126,9 +144,13 @@ namespace Holdem
             Left(detail, PoolName(index) + " " + layer.Amount.ToString("N0") + " · " + names.Count + " 人可争",
                 14, 0, width - 60, 43, 16, Gold, true);
             Symbol(detail, "pool-close", "close", width - 46, 0, 44, HidePoolDetail);
-            float item = (width - 16) / 3;
+            float item = (width - 16) / columns;
             for (int i = 0; i < names.Count; i++)
-                Text(detail, names[i], 7 + item * (i % 3), 42 + i / 3 * 34, item, 32, 13, White);
+            {
+                var label = Text(detail, names[i], 7 + item * (i % columns), 42 + i / columns * 34,
+                    item - 2, 32, 13, White);
+                FitNickname(label, names[i], item - 2, 13, true, inspect:true);
+            }
         }
     }
 }

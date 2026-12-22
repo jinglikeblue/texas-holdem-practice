@@ -4,6 +4,10 @@ using Holdem.Server;
 using Adapter = System.Net.NetworkInformation.NetworkInterfaceType;
 using Candidate = Holdem.Server.LanAddresses.Candidate;
 
+// The worker uses only a per-run fixture supplied by the test parent.
+if (args.Length == 4 && args[0] == "--board-worker") { BoardChecks.Worker(args); return; }
+if (args.Length == 2 && args[0] == "--local") { await LocalChecks.Run(args[1]); return; }
+
 static Candidate Ip(string address, Adapter type = Adapter.Ethernet, bool gateway = true)
     => new(IPAddress.Parse(address), type, gateway);
 
@@ -27,7 +31,9 @@ Check(["172.16.1.1", "198.20.0.1"], Ip("198.20.0.1"), Ip("172.16.1.1"));
 Console.WriteLine("PASS LAN invitation address selection");
 Console.WriteLine("Local candidates: " + string.Join(", ", LanAddresses.Current()));
 
-var expected = new ServiceHealth("Holdem", 5, "0.9.11");
+ProfitChecks.Run();
+if (OperatingSystem.IsWindows()) await BoardChecks.Run();
+var expected = new ServiceHealth("Holdem", Holdem.RoomProtocol.Version, "0.9.13");
 var handler = new TestServer(expected);
 using var http = new HttpClient(handler);
 var probe = new LanProbe(http, 18788, expected);

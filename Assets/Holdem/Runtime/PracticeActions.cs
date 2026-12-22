@@ -63,7 +63,9 @@ namespace Holdem
             }
             if (compact)
             {
-                Text(bar, main, 6, 9, w - 12, 40, main.Length >= 10 ? 14 : 16, White, TextAnchor.MiddleCenter, true);
+                float titleSize = main.Length >= 10 ? 14 : 16;
+                var title = Text(bar, main, 6, 9, w - 12, 40, titleSize, White, TextAnchor.MiddleCenter, true);
+                if (main.Length >= 10) FitNickname(title, main, w - 12, titleSize, true);
                 var info = Text(bar, hint, 8, 43, w - 16, 54, 14, Muted);
                 info.style.whiteSpace = WhiteSpace.Normal;
             }

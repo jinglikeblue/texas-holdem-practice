@@ -11,6 +11,13 @@ param(
     [switch]$NoRestore
 )
 $ErrorActionPreference = 'Stop'
+# The .NET SDK caches its apphost. Confirm the PE subsystem at the point of
+# distribution so a console build cannot be mistaken for the tray executable.
+function Assert-RoomSubsystem([string]$File, [int]$Expected) {
+    $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $File).Path)
+    $header = [BitConverter]::ToInt32($bytes, 60)
+    if ([BitConverter]::ToUInt16($bytes,$header+92) -ne $Expected) { throw "Incorrect Windows subsystem in $File" }
+}
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     $project = 'Server/Holdem.RoomServer.csproj'
@@ -43,11 +50,30 @@ try {
         if (!$webReady -and (Test-Path -LiteralPath "$hostRoot/wwwroot")) {
             throw "Rebuild WebGL $version or select an empty Windows output folder to avoid shipping stale files."
         }
-        & dotnet @common -r win-x64 --self-contained true -o $hostRoot
+        # Both apphosts resolve the same self-contained DLL and runtime. The
+        # CLI is a separate console build, never a hidden background shell.
+        $consoleRoot = Join-Path (Get-Location) 'Library/HoldemPublish/RoomConsole'
+        & dotnet @common -r win-x64 --self-contained true -p:HoldemConsole=true -p:IntermediateOutputPath=obj/ConsoleHost/ -p:OutputPath=bin/ConsoleHost/ -o $consoleRoot
+        if ($LASTEXITCODE -ne 0) { throw 'Room console publish failed.' }
+        & dotnet @common -r win-x64 --self-contained true -p:IntermediateOutputPath=obj/TrayHost/ -p:OutputPath=bin/TrayHost/ -o $hostRoot
         if ($LASTEXITCODE -ne 0) { throw 'Windows room service publish failed.' }
+        Copy-Item -LiteralPath "$consoleRoot/Holdem.RoomServer.exe" -Destination "$hostRoot/Holdem.RoomServer.Console.exe" -Force
+        Assert-RoomSubsystem "$hostRoot/Holdem.RoomServer.exe" 2
+        Assert-RoomSubsystem "$hostRoot/Holdem.RoomServer.Console.exe" 3
         $targets += $hostRoot
         if ($PlayerName -eq 'HoldemPractice') {
             Copy-Item -LiteralPath 'Server/deploy/Start-LAN.cmd' -Destination $WindowsRoot -Force
+            $launcher = Join-Path $WindowsRoot '局域网开服.exe'
+            $source = (Resolve-Path -LiteralPath 'Tools/RoomLanLauncher.cs').Path
+            $icon = (Resolve-Path -LiteralPath 'Server/RoomServer.ico').Path
+            if ($env:OS -eq 'Windows_NT') {
+                $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+                & $compiler /nologo /target:winexe /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll "/win32icon:$icon" "/out:$launcher" $source
+            } else {
+                & mcs -target:winexe -optimize+ -r:System.Windows.Forms -win32icon:Server/RoomServer.ico "-out:$launcher" $source
+            }
+            if ($LASTEXITCODE -ne 0) { throw 'LAN launcher compilation failed.' }
+            Assert-RoomSubsystem $launcher 2
         }
         Copy-Item -LiteralPath 'Documents/联机使用说明.html' -Destination $WindowsRoot -Force
     }
@@ -68,7 +94,7 @@ try {
             $null = New-Item -ItemType Directory -Force -Path $www
             Copy-Item -LiteralPath "$WebRoot/index.html","$WebRoot/Build" -Destination $www -Recurse -Force
         }
-        Copy-Item -LiteralPath 'Server/QRCoder-LICENSE.txt','Assets/Holdem/Resources/FontLicense.txt' -Destination $licenses -Force
+        Copy-Item -LiteralPath 'Server/QRCoder-LICENSE.txt','Server/SQLite-NOTICES.txt','Assets/Holdem/Resources/FontLicense.txt' -Destination $licenses -Force
 
         # Read versions from the actual deployment, including self-contained Microsoft runtime packs.
         $deps = Get-Content -LiteralPath "$folder/Holdem.RoomServer.deps.json" -Raw | ConvertFrom-Json

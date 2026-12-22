@@ -85,13 +85,22 @@ namespace Holdem.Editor
             Require(totalMarks > 0 && duels > 0, "Missing marks or heads-up hands");
             // Restore a pre-index archive without dropping its oldest hands or disabling new audio.
             File.Delete(Path.Combine(folder, "summaries.jsonl"));
-            File.WriteAllText(Path.Combine(path, "PracticeOptions.json"), "{\"Count\":9,\"Sound\":true,\"AutoTopUp\":true}");
+            File.WriteAllText(Path.Combine(path, "PracticeOptions.json"),
+                "{\"Count\":9,\"Sound\":true,\"AutoTopUp\":true,\"LastNickname\":\"Alex\"}");
             var migrated = new PracticeStorage(path);
             Require(migrated.History.Count == 105 && migrated.Options.VoiceLevel > 0 &&
                     migrated.Options.EffectLevel > 0 && !migrated.Options.DisableTurnAlerts, "Profile migration");
+            Require(migrated.Options.HasNickname && migrated.Options.LastNickname == "Alex",
+                "An existing valid nickname must skip the prompt");
+            var suggested = JsonUtility.FromJson<PracticeOptions>("{\"LastNickname\":\"Mia\",\"ManualNickname\":false}");
+            Require(suggested.HasNickname && !new PracticeOptions().HasNickname &&
+                !new PracticeOptions { LastNickname = "bad-name" }.HasNickname, "Legacy nickname acceptance");
+            migrated.Options.LastNickname = "清风RiverAce";
             migrated.Options.DisableTurnAlerts = true;
             migrated.SaveOptions();
-            Require(new PracticeStorage(path).Options.DisableTurnAlerts, "Turn reminder setting lost");
+            var preferences = new PracticeStorage(path).Options;
+            Require(preferences.DisableTurnAlerts && preferences.HasNickname &&
+                preferences.LastNickname == "清风RiverAce", "Saved nickname or reminder lost");
             Require(restored.Clear() && new PracticeStorage(path).History.Count == 0, "Clear records");
             Require(new PracticeStorage(path).Options.Count == 9, "Clearing history reset options");
             File.Delete(Path.Combine(path, "PracticeOptions.json"));

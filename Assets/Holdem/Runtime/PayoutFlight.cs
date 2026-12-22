@@ -54,7 +54,9 @@ namespace Holdem
         public bool TableOver => terminal && FullyPaid;
         public bool Locked => !replay && !terminal && FullyPaid && !AwaitingServer;
         public bool AwaitingServer => network && elapsed >= duration;
-        public int SecondsLeft => Locked ? Mathf.Max(0, Mathf.CeilToInt(HoldSeconds - (elapsed - paidAt))) : 0;
+        // Use the unrounded hold for late previews. The visible countdown is rounded up.
+        public float HoldRemaining => Locked ? Mathf.Max(0, HoldSeconds - (elapsed - paidAt)) : 0;
+        public int SecondsLeft => Mathf.CeilToInt(HoldRemaining);
 
         // Browser throttling and dropped frames should consume elapsed server
         // time, never grant a fresh hold on the recipient's machine.
@@ -109,7 +111,7 @@ namespace Holdem
                 if (!route.Refund) poolArrival[route.Pool] = Mathf.Max(poolArrival[route.Pool], landing);
                 paidAt = Mathf.Max(paidAt, landing);
             }
-            if (online) paidAt = PayoutTiming.PaidMs(result) / 1000f;
+            if (online || (!replay && !skipped && speed == 1)) paidAt = PayoutTiming.PaidMs(result) / 1000f;
             // Replays and finished tables keep their final faces until the user leaves.
             duration = replay || terminal ? paidAt : paidAt + HoldSeconds + closeTime;
         }
@@ -201,7 +203,6 @@ namespace Holdem
             table = field;
             source = spots.Pot;
             receipts.Clear();
-            float diameter = small ? 14 : 21;
             foreach (var route in routes)
             {
                 route.Tag = null;
@@ -217,7 +218,7 @@ namespace Holdem
                 {
                     Color face = route.Refund ? Hex(0x43A595) :
                         k % 3 == 1 ? Hex(0xDA6449) : Hex(0xE5AD4C);
-                    route.Tokens[k] = FlyingChip(table, diameter, face);
+                    route.Tokens[k] = FlyingChip(table, spots.ChipSize, face);
                 }
                 // Only a return needs a transfer label. Winners get their actual net result after payout.
                 if (!route.Refund) continue;

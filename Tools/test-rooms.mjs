@@ -16,7 +16,7 @@ class Client {
     live.add(this);
     this.socket.addEventListener("message", e => {
       const data = JSON.parse(e.data);
-      assert.equal(data.Protocol, 5);
+      assert.equal(data.Protocol, 6);
       if (data.Type!=="welcome") assert.ok(!("Pin" in data) && !("Invite" in data) && !("InviteKey" in data),
         "the PIN and invitation must not be disclosed before admission");
       if(data.Type==="reaction"){
@@ -29,6 +29,13 @@ class Client {
         this.previews.push(data.Preview);
       }
       else if (data.Type === "pong") this.probed = true;
+      else if (data.Type === "leaders") {
+        // The public list shares a game socket, but never carries a private room snapshot.
+        assert.ok(Array.isArray(data.Leaders) && data.Leaders.length <= 100);
+        assert.ok(data.Leaders.every(row => row.Nick && row.Profit > 0));
+        assert.ok(!data.Token && !data.Frame && !data.BuyIns && !data.Members && !data.Earlier && !data.Preview);
+        this.standings = data;
+      }
       else if (data.Type === "rooms") this.rooms = data.Rooms;
       else if (data.Type === "pending") {
         assert.ok(!data.Token && !data.Members && !data.Frame && !data.Qr && !data.Pin);
@@ -98,7 +105,7 @@ class Client {
   }
   send(data) {
     this.error = null;
-    this.socket.send(JSON.stringify({ Protocol: 5, Id: String(++seq), ...(data.Op==="create"?{Pin:"0427"}:{}), ...data }));
+    this.socket.send(JSON.stringify({ Protocol: 6, Id: String(++seq), ...(data.Op==="create"?{Pin:"0427"}:{}), ...data }));
   }
   act(Action,Target=0) {
     const {Hand,Revision} = this.state;
@@ -118,6 +125,17 @@ class Client {
     assert.ok(this.rows,this.error);
     assert.equal(this.rows.reduce((n,r)=>n+r.Balance+r.CashOut+r.Pending-r.Amount,0),0,"room chips conserved");
     return this.rows;
+  }
+  async leaders() {
+    const Id = "table-" + (++seq);
+    const turn = () => ["Hand", "Revision", "TurnId", "YouVisit", "CanScore"].map(k => this.state[k]);
+    const before = turn();
+    this.standings = null;
+    this.send({Op:"leaders", Id});
+    await wait(() => this.standings || this.error, "standings on an active room socket");
+    assert.equal(this.standings?.RequestId, Id, this.error || "response for the current panel");
+    assert.deepEqual(turn(), before, "reading the leaderboard must not change the turn or identity");
+    return this.standings.Leaders;
   }
   close(leave=false) {
     if (leave && this.socket.readyState === WebSocket.OPEN) this.send({Op:"leave"});
@@ -380,6 +398,44 @@ async function scoreChecks() {
   console.log("PASS all-time room scores, blind neutrality, disconnect, late entry, replacement, payouts, rebuy and transfer");
 }
 
+// Returning to the lobby must expose the same final ledger to both people
+// who played, including the one now watching. An invite alone grants no access.
+async function finalScores() {
+  const first=await connect({Op:"create",Capacity:2,Nick:"Hi_07"});
+  const code=first.state.Code;
+  const second=await join(code,"0007");
+  const pair=[first,second];
+  await startGroup(pair);
+  const guest=await connect({Op:"join",Code:code,InviteKey:first.inviteKey,Nick:"观战_1"});
+  for(let attempt=0;attempt<5;attempt++){
+    const hand=first.state.Hand;
+    const push=pair.find(p=>p.state.Frame.Actor===0);
+    const call=pair.find(p=>p!==push);
+    await delay(push.state.TurnDelayMs+250);
+    push.act(7,1000);
+    await wait(()=>call.state.Frame.Actor===0,"heads-up all-in");
+    await delay(call.state.TurnDelayMs+200);
+    call.act(5);
+    await wait(()=>pair.every(p=>p.state.Frame?.Settled),"heads-up payout",13000);
+    await wait(()=>pair.every(p=>!p.state.Playing||p.state.Hand>hand),"lobby or split hand",14000);
+    if(!first.state.Playing)break;
+  }
+  await wait(()=>!guest.state.Playing,"spectator returned to lobby");
+  const busted=pair.find(p=>p.state.Watching);
+  const winner=pair.find(p=>!p.state.Watching);
+  assert.ok(busted&&winner&&busted.state.CanApply);
+  assert.ok(pair.every(p=>!p.state.HasHand && p.state.CanScore));
+  assert.ok(guest.state.Watching&&!guest.state.CanScore);
+  await guest.reject({Op:"scores"},/入座/);
+  const final=await winner.scores();
+  assert.deepEqual(await busted.scores(),final);
+  assert.ok(final.every(r=>!r.Pending&&!r.Balance&&r.ClosedAt>0));
+  assert.deepEqual(final.map(r=>r.CashOut).sort((a,b)=>a-b),[0,2000]);
+  assert.deepEqual(new Set(final.map(r=>r.Nick)),new Set(["Hi_07","0007"]));
+  for(const c of [guest,busted,winner])c.close(true);
+  console.log("PASS table-end report available to winner and busted viewer, hidden from first-time spectator");
+}
+
 // Invitees can watch public play before approval. Only a deal creates a buy-in.
 async function invitationChecks() {
   const owner=await connect({Op:"create",Capacity:3,Nick:"Tom",Pin:"0010"});
@@ -389,10 +445,11 @@ async function invitationChecks() {
   await deny({...link,Code:second.state.Code,Nick:"Sean"},/失效/);
   await deny({...link,InviteKey:"invalid",Pin:"0010",Nick:"Sean"},/失效/);
   await deny({...link,InviteKey:"",Nick:"Sean"},/口令/);
-  // Deliberately trigger a random name. The other fixture names do not appear in the name pool.
-  const early=await connect({...link,Nick:"Tom",AutoNick:true});
+  // A conflict must never silently change the identity that owns a score.
+  await deny({...link,Nick:"Tom",AutoNick:true},/昵称已被使用/);
+  const early=await connect({...link,Nick:"tom"});
   assert.ok(!early.pending && early.state.Members.every(m=>m.Connected));
-  assert.notEqual(early.state.Members[1].Nick,"Tom");
+  assert.equal(early.state.Members[1].Nick,"tom");
   assert.equal(early.state.You,5,"even a smaller room uses the nine physical positions");
   assert.equal(early.inviteKey,owner.inviteKey);
   await startGroup([owner,early]);
@@ -415,6 +472,13 @@ async function invitationChecks() {
   assert.equal((await owner.scores()).length,2);
   const full=await connect({...link,Nick:"Sean"});
   assert.ok(full.state.Watching&&!full.state.Applying&&!full.state.CanApply&&!full.state.Reserved);
+  // Both tool buttons must work on the same connection, without giving a spectator access to scores.
+  const [publicList, seatedList] = await Promise.all([full.leaders(), owner.leaders()]);
+  assert.deepEqual(publicList, seatedList);
+  await full.reject({Op:"scores"}, /入座/);
+  assert.equal((await owner.scores()).length, 2);
+  assert.deepEqual(await owner.leaders(), seatedList);
+  console.log("PASS seated and watching players share live rankings while only a participant can request scores");
   const oldHand=full.state.Hand, oldRevision=full.state.Revision;
   await full.reject({Op:"act",Hand:oldHand,Revision:oldRevision,Action:3},/观战/);
   await full.reject({Op:"reaction",TargetVisit:early.state.YouVisit,Hand:oldHand,Reaction:2},/无法/);
@@ -842,6 +906,24 @@ async function viewerChecks() {
   throw Error("four split pots in succession");
 }
 
+// Use a dedicated run for nickname and leaderboard cases; do not exhaust
+// the same per-address admission quota as the long lobby suite.
+async function nameChecks(){
+  const owner=await connect({Op:"create",Nick:"长安一夜听雨",Pin:"2940",Capacity:9});
+  const code=owner.state.Code;
+  for (const [Nick,msg] of [["","请输入昵称"],["七个汉字的昵称","超出 2 格"],["ABCDEFGHIJKLM","超出 1 格"],
+      ["清风RiverAces","超出 1 格"],["清风River_012","超出 1 格"],["阿澈!","只能含"],["a-b","只能含"]])
+    await deny({Op:"join",Code:code,Pin:"2940",Nick},new RegExp(msg));
+  const names=["Alex","alex","小林A_01","小林a_01","清风River_01","007","7","WWWWWWWWWWWW"];
+  const others=[];
+  for(const nick of names)others.push(await join(code,nick,"2940"));
+  await startGroup([owner,...others]);
+  assert.deepEqual(new Set(owner.state.Names),new Set(["长安一夜听雨",...names]));
+  assert.deepEqual(new Set((await owner.scores()).map(r=>r.Nick)), new Set(owner.state.Names));
+  [owner,...others].forEach(c=>c.close(true));
+  console.log("PASS mixed names, exact over-budget errors, case and complete strings in reports");
+}
+
 // Use actual server clocks so expiry and transfer are covered independently
 // of client animation timing or the browser's handling of a sleeping tab.
 async function guestTimeout(){
@@ -931,13 +1013,14 @@ async function dealBoundaries(){
 
 try {
   const health=await (await fetch("http://127.0.0.1:"+port+"/health")).json();
-  assert.equal(health.protocol,5);
+  assert.equal(health.protocol,6);
+  if (process.argv.includes("--names")) await nameChecks();
   if (process.argv.includes("--guest-timeout")) await guestTimeout();
   if (process.argv.includes("--seating")) await dealBoundaries();
   if (process.argv.includes("--return")) await returnChecks();
   if (process.argv.includes("--reactions")) await reactionChecks();
   if (process.argv.includes("--management")) await Promise.all([managerChecks(),lifecycleChecks(),viewerChecks()]);
-  if(process.argv.includes("--scores")) await scoreChecks();
+  if(process.argv.includes("--scores")) { await scoreChecks(); await finalScores(); }
   if(process.argv.includes("--embedded")) await embeddedChecks();
   await deny({Op:"create",Capacity:1},/人数/);
   await deny({Op:"create",Capacity:10},/人数/);
@@ -948,7 +1031,7 @@ try {
   const a=await connect({Op:"create",Nick:"Jack",Capacity:3,Pin:"2940"});
   const code=a.state.Code;
   await deny({Op:"join",Code:code,Pin:"9999"},/口令/);
-  await deny({Op:"join",Code:code,Pin:"2940",Nick:"jACK"},/昵称/);
+  await deny({Op:"join",Code:code,Pin:"2940",Nick:"Jack"},/昵称/);
   const b=await join(code,"Rose","2940");
   await b.reject({Op:"start"},/房主/);
   assert.ok(!("Ready" in b.state.Members[0]));

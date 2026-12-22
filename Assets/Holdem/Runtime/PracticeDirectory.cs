@@ -146,7 +146,8 @@ namespace Holdem
                     fs, () => ChooseRoom(code));
                 float mid = (pitch - 7) / 2;
                 Left(row, code, 13, 0, rowW * .48f, mid + 3, fs + 2, White, true);
-                Left(row, "房主  " + item.HostName, 13, mid, rowW * .53f, mid - 1, fs - 2, Muted);
+                var host = Left(row, "房主  " + item.HostName, 13, mid, rowW * .53f, mid - 1, fs - 2, Muted);
+                FitNickname(host, host.text, rowW * .53f, fs - 2, true);
                 Right(row, item.Count + " / " + item.Capacity + " 人", rowW * .47f, 0, rowW * .53f - 83,
                     mid + 3, fs, White);
                 Right(row, item.Playing ? "对局中" : "等待中", rowW * .47f, mid, rowW * .53f - 83,
@@ -180,19 +181,18 @@ namespace Holdem
 
         void JoinPinPanel()
         {
-            Dialog(508, compact ? 346 : 430, "加入房间", CancelPin);
+            Dialog(508, compact ? 292 : 365, "加入房间", CancelPin);
             float width = pw - Pad * 2, step = compact ? 54 : 65;
-            var fields = Box(panel, Pad, TitleH + 9, width, 3 * step, Clear);
+            var fields = Box(panel, Pad, TitleH + 9, width, 2 * step, Clear);
             fields.name = "pin-fields";
             if (manualCode) RoomField(fields, "code", "房间号", roomCode, 6, 0, width, step, Font);
             else ShareLine(fields, "room-code", "房间号 " + roomCode, roomCode, 0, 0, width, step - 6, Gold);
-            RoomField(fields, "nick", "昵称", nickname, 5, step, width, step, Font);
-            RoomField(fields, "pin", "口令", joinPin, 4, 2 * step, width, step, Font);
+            RoomField(fields, "pin", "口令", joinPin, 4, step, width, step, Font);
             float bottom = ph - (compact ? 62 : 80);
             string hint = selectedPlaying == false ? "输入 4 位口令，入座后等待房主发牌" :
                 selectedPlaying == true ? "对局中，输入 4 位口令后等待房主同意" : "请输入 4 位口令，已开局时需房主同意";
-            var tip = Left(panel, failure ?? hint, Pad, TitleH + 9 + 3 * step,
-                width, bottom - TitleH - 9 - 3 * step, compact ? 14 : 15, failure == null ? Muted : Loss);
+            var tip = Left(panel, failure ?? hint, Pad, TitleH + 9 + 2 * step,
+                width, bottom - TitleH - 9 - 2 * step, compact ? 14 : 15, failure == null ? Muted : Loss);
             if (failure != null) tip.name = "room-error";
             tip.style.whiteSpace = WhiteSpace.Normal;
             Tap(panel, "room-connect", selectedPlaying == true ? "申请加入" : "加入房间", Pad, bottom,

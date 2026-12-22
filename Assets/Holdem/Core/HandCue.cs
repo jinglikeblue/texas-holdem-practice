@@ -11,7 +11,18 @@ namespace Holdem
         public readonly Announcement Voice;
         public readonly ChipSound Chips;
         public const int RevealMs = 320;
+        public const int SweepMs = 420;
         public readonly bool Deal, Reveal;
+
+        // One presentation clock for the service, solo practice and the
+        // receiving client. AI thinking time is independent of card travel.
+        public int MotionMs(TableView after) =>
+            Reveal ? RevealMs : Deal ? (after.Board.Length == 0 ? 570 + 45 * after.Seats.Length :
+                after.Board.Length == 3 ? 610 : 365) : Voice == Announcement.Fold ? 260 :
+            Chips == ChipSound.Push ? 310 : Chips == ChipSound.None ? 0 : 235;
+
+        public int AdvanceMs(TableView after) => System.Math.Max(MotionMs(after), Deal ? 0 : 550) +
+            (after.CollectBets ? SweepMs + 30 : 200);
 
         public HandCue(int speaker, Announcement voice, ChipSound chips, bool deal = false, int voiceSlot = -1, bool reveal = false)
         {

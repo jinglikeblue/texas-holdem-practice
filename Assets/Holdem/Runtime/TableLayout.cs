@@ -9,7 +9,7 @@ namespace Holdem
         public readonly Vector2[] Points = new Vector2[Practice.Maximum];
         public readonly Vector2 Hand, Board, Wager;
         public readonly float Diameter, Hero, Pocket, Card, RankHeight, ClockHeight, WagerHeight;
-        public readonly float MaxWagerWidth;
+        public readonly float MaxWagerWidth, ChipDiameter;
         readonly int poolCount, columns;
         readonly float poolGap, poolWidth, poolHeight;
         public readonly Rect PoolBounds;
@@ -35,9 +35,12 @@ namespace Holdem
             return new Rect((width - lane - w) / 2, y, w, h);
         }
 
-        public TableLayout(float w, float h, bool portrait, bool compact, int layers)
+        public TableLayout(float w, float h, bool portrait, bool compact, int layers, float density = 1f)
         {
             bool small = portrait || compact;
+            // Snap once per layout so moving a chip to a fractional position
+            // cannot change its rendered width by a pixel between pot tiers.
+            ChipDiameter = Mathf.Max(1, Mathf.Round((small ? 13f : 19f) * density)) / density;
             float d = Diameter = portrait ? Mathf.Min(w * .183f, Mathf.Max(44, (h - 96) / 5.72f), 96) :
                 Mathf.Min(w * .111f, h * .196f, compact ? 80 : 118);
             float hd = Hero = d * (portrait ? 1.068f : 1.07f);
@@ -114,6 +117,43 @@ namespace Holdem
             return new Rect(cx - poolWidth / 2, PoolBounds.y + row * (poolHeight + poolGap), poolWidth, poolHeight);
         }
 
+        // A narrow side-pot tile shares its top row with the title. Leave
+        // enough space for a full chip and three overlapping rows above the amount.
+        public Rect SidePotGraphic(Rect tile)
+        {
+            bool tight = tile.width < 84;
+            float w = Mathf.Min(tile.width * .39f, tile.height * 1.48f);
+            float h = tight ? Mathf.Max(ChipDiameter + 3, tile.height * .46f) : tile.height * .85f;
+            return new Rect(2, tight ? 1.5f : (tile.height - h) / 2, w, h);
+        }
+
+        // Only the gaps shrink to fit a crowded side pot. Each row remains
+        // centred even when the last row contains fewer chips.
+        internal readonly struct ChipPile
+        {
+            public readonly int Count, Columns;
+            public readonly float Diameter;
+            readonly int rows;
+            readonly float stepX, stepY;
+
+            public ChipPile(int amount, float diameter, float width, float height)
+            {
+                Diameter = diameter;
+                Count = PotLayer.ChipCount(amount);
+                Columns = Count <= 1 ? 1 : Count <= 5 ? 3 : Count < 20 ? 4 : 5;
+                rows = (Count + Columns - 1) / Columns;
+                stepX = Columns <= 1 ? 0 : Mathf.Clamp((width - diameter) / (Columns - 1), 0, .65f * diameter);
+                stepY = rows <= 1 ? 0 : Mathf.Clamp((height - diameter) / (rows - 1), 0, .34f * diameter);
+            }
+
+            public Vector2 Offset(int index)
+            {
+                int row = index / Columns, across = Mathf.Min(Columns, Count - row * Columns);
+                return new Vector2((index % Columns - (across - 1) * .5f) * stepX,
+                    (row - (rows - 1) * .5f) * stepY);
+            }
+        }
+
         // Normal displacement changes only arc height, never progress along the path.
         internal static Vector2 ReactionPoint(Vector2 a, Vector2 b, float t, float w, float h, float size)
         {
@@ -130,12 +170,10 @@ namespace Holdem
             return Vector2.Lerp(a, b, u) + normal * (4 * rise * u * (1 - u));
         }
 
-        public Vector2 Position(TableView view, int index, bool online)
+        public Vector2 Position(TableView view, int index)
         {
-            int slot = online ? RoomProtocol.DisplaySlot(view.StartingSeat(index), view.Spectating ? 0 : view.StartingSeat(0)) :
-                Mathf.RoundToInt(index * (float)Practice.Maximum / view.Seats.Length);
+            int slot = RoomProtocol.DisplaySlot(view.StartingSeat(index), view.Spectating ? 0 : view.StartingSeat(0));
             if (view.Spectating && slot == 0) return new Vector2(Board.x, Points[0].y);
-            if (!online && index * 2 == view.Seats.Length) return new Vector2(Board.x, Points[4].y);
             return Points[slot];
         }
     }

@@ -24,7 +24,7 @@ static class TableLayoutChecks
         bool small = p || compact;
         Check(field.xMin >= -.001f && field.xMax + lane <= width / scale + .01f, "action lane");
         scope = width + "x" + height + " / " + pools;
-        var t = new TableLayout(w, h, p, compact, pools);
+        var t = new TableLayout(w, h, p, compact, pools, scale);
         var pocket = Box(t.Hand, t.Pocket * 2.276f, t.Pocket * 1.436f);
         var head = Box(t.Points[0], t.Hero * 1.08f, t.Hero * 1.08f);
         var stake = Box(t.Wager, t.MaxWagerWidth, t.WagerHeight);
@@ -37,6 +37,7 @@ static class TableLayoutChecks
         Check(!pocket.Overlaps(head) && Fits(head, w, h) && Fits(pocket, w, h), "own cards");
         var pool = t.PoolBounds;
         Check(!pool.Overlaps(board) && !pool.Overlaps(stake) && !pool.Overlaps(pocket) && Fits(pool, w, h), "pot touches cards");
+        if (pools > 0) CheckPiles(t, pools, small, scale);
         for (int i = 0; i < pools; i++)
         {
             var tile = t.PoolAt(i);
@@ -66,6 +67,34 @@ static class TableLayoutChecks
             }
         }
     }
+    // The 20 → 60 transition used to enlarge every chip. Exercise all
+    // tiers against the same one-chip reference, including narrow side pots.
+    static void CheckPiles(TableLayout layout, int pools, bool small, float scale)
+    {
+        var tile = layout.PoolAt(0);
+        var area = pools == 1 ? new Rect(0, 0, Mathf.Min(tile.width, tile.height * 2.2f) * .90f, tile.height * .89f)
+            : layout.SidePotGraphic(tile);
+        Check(Fits(area, tile.width, tile.height), "chip area inside pot");
+        if (pools > 1 && tile.width < 84)
+            Check(tile.height - area.yMax >= 8, "room for amount below chips");
+        float expectedPixels = Mathf.Round((small ? 13 : 19) * scale);
+        foreach (int amount in new[] { 20, 60, 100, 250, 500, 1000, 2000 })
+        {
+            var pile = new TableLayout.ChipPile(amount, layout.ChipDiameter, area.width, area.height);
+            Check(Math.Abs(pile.Diameter * scale - expectedPixels) < .001f, "fixed chip diameter");
+            Check(pile.Count == PotLayer.ChipCount(amount), "pot tier");
+            for (int j = 0; j < pile.Count; j++)
+            {
+                var offset = pile.Offset(j);
+                Check(Mathf.Abs(offset.x) * 2 + pile.Diameter <= area.width + .001f &&
+                      Mathf.Abs(offset.y) * 2 + pile.Diameter <= area.height + .001f, "chip fits");
+                if (j % pile.Columns != 0) Check(offset.x > pile.Offset(j - 1).x, "distinct columns");
+                if (j >= pile.Columns) Check(offset.y > pile.Offset(j - pile.Columns).y, "distinct rows");
+                if (j == 0) Check(Mathf.Abs(offset.x + pile.Offset(pile.Columns - 1).x) < .001f, "centred first row");
+            }
+        }
+    }
+
     // A straight projection must always advance, including vertical sends.
     static void CheckPaths()
     {
@@ -97,10 +126,10 @@ static class TableLayoutChecks
             hand.Frames.Add(view);
             Check(hand.RestoreNames(), "roster");
             int seat = Array.IndexOf(set, 6);
-            Check(layout.Position(view, 0, true) == layout.Points[0], "own group");
-            Check(layout.Position(view, seat, true) == layout.Points[2], "seat 7 from 5");
+            Check(layout.Position(view, 0) == layout.Points[0], "own group");
+            Check(layout.Position(view, seat) == layout.Points[2], "seat 7 from 5");
             view.Spectating = true;
-            Check(layout.Position(view, seat, true) == layout.Points[6], "public seat 7");
+            Check(layout.Position(view, seat) == layout.Points[6], "public seat 7");
         }
     }
     static void Main()

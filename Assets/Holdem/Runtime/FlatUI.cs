@@ -16,7 +16,7 @@ namespace Holdem
         public static readonly Color Profit = Hex(0x76F29F), Loss = Hex(0xFF8B8B);
         public static readonly Color Paper = Hex(0xFFFDF5);
         // Same order as Cards.Suits: spades, hearts, clubs, diamonds.
-        static readonly Color[] SuitInk = { Hex(0x15232A), Hex(0xBE293F), Hex(0x087044), Hex(0x165BC0) };
+        internal static readonly Color[] SuitInk = { Hex(0x15232A), Hex(0xBE293F), Hex(0x087044), Hex(0x165BC0) };
         public static readonly Color Felt = Hex(0x12654F), Clear = Color.clear;
 
         public static Color Hex(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
@@ -229,6 +229,37 @@ namespace Holdem
                 };
                 switch (kind)
                 {
+                    case "scores":
+                        // Two small stacks of counters read as points at 26 px.
+                        p.lineWidth = 1.65f * scale;
+                        void Coin(float x, float y, float r)
+                        {
+                            p.BeginPath();
+                            p.MoveTo(new Vector2(x - r, y) * scale);
+                            p.BezierCurveTo(new Vector2(x-r,y-3.4f)*scale,new Vector2(x+r,y-3.4f)*scale,new Vector2(x+r,y)*scale);
+                            p.BezierCurveTo(new Vector2(x+r,y+3.4f)*scale,new Vector2(x-r,y+3.4f)*scale,new Vector2(x-r,y)*scale);
+                            p.Stroke();
+                        }
+                        Coin(9,5.5f,6.7f);
+                        path(new float[]{2.3f,5.5f,2.3f,16.8f,4,18.1f,7.6f,18.8f});
+                        path(new float[]{15.7f,5.5f,15.7f,8.3f});
+                        path(new float[]{2.3f,9,4.3f,10.5f,8.2f,11.1f});
+                        path(new float[]{2.3f,12.7f,4.3f,14.2f,7.5f,14.7f});
+                        Coin(16,13,5.7f);
+                        path(new float[]{10.3f,13,10.3f,18.7f,12.2f,20.3f,16,21,19.8f,20.3f,21.7f,18.7f,21.7f,13});
+                        break;
+                    case "cup":
+                        path(new float[]{6,3,18,3,17.4f,9.5f,16,12.5f,14,14.3f,12,15,10,14.3f,8,12.5f,6.6f,9.5f,6,3});
+                        path(new float[]{6,5,2,5,2.5f,8.5f,4.5f,11,7,11.5f});
+                        path(new float[]{18,5,22,5,21.5f,8.5f,19.5f,11,17,11.5f});
+                        path(new float[]{12,15,12,18.5f});
+                        path(new float[]{6,21,8,18.5f,16,18.5f,18,21,6,21});
+                        break;
+                    case "download":
+                        path(new float[] { 12, 2, 12, 15 });
+                        path(new float[] { 6, 10, 12, 16, 18, 10 });
+                        path(new float[] { 3, 16, 3, 21, 21, 21, 21, 16 });
+                        break;
                     case "settings":
                         // Eight teeth, one continuous outline and a centred hole.
                         p.BeginPath();

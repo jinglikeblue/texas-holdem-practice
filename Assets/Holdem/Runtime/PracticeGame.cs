@@ -12,7 +12,7 @@ namespace Holdem
     {
         enum Window { None, Pause, Leave, Actions, Ranks, History, Erase, ReviewDetails, Audio, AllIn, Keypad, Credits,
             Invite, RoomLeave, RoomPin, HandRanks, Tutorial, WebShare, Scores, ReleaseNotes,
-            Members, KickMember, ForceAway, Settings }
+            Members, KickMember, ForceAway, Settings, Nickname, Leaders, Trips, LocalServices, LocalConfirm }
 
         UIDocument document;
         PanelSettings runtimePanel;
@@ -41,7 +41,7 @@ namespace Holdem
         bool Dealing => Motion != null && Motion.IsDeal;
         bool Opening => Motion != null && Motion.Opening;
         bool ShowRaise => showRaise && !Reviewing;
-        bool Timing => !Reviewing && Motion == null && View != null && View.Actor >= 0 &&
+        bool Timing => (!ExitOverlay || OnlineTable) && !Reviewing && Motion == null && View != null && View.Actor >= 0 &&
             (OnlineTable || modal == Window.None || modal == Window.Keypad || modal == Window.AllIn ||
              modal == Window.Settings || modal == Window.Actions || modal == Window.HandRanks);
         int target;
@@ -71,12 +71,14 @@ namespace Holdem
 
         void OnApplicationFocus(bool focused)
         {
-            if (!focused) { EndPeek(); ClearReactions(); }
+            if (focused) nextNameCheck = 0;
+            if (!focused) { InterruptPeek(); ClearReactions(); }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             else
             {
                 FlashTaskbar(false);
                 UpdateWindowTitle();
+                nextLocalCheck = 0;
             }
 #endif
         }
@@ -96,13 +98,14 @@ namespace Holdem
             root.style.flexGrow = 1;
             // Return is handled by the number pad. Never submit a focused control underneath it.
             root.RegisterCallback<NavigationSubmitEvent>(evt => {
-                if (modal == Window.Keypad || amountUsedFrame == Time.frameCount)
+                if (!ExitOverlay && (modal == Window.Keypad || amountUsedFrame == Time.frameCount))
                 {
                     evt.StopImmediatePropagation();
                     evt.PreventDefault();
                 }
             }, TrickleDown.TrickleDown);
             storage = new PracticeStorage();
+            SyncDeviceName(migrate:true);
             audioCues = new TableAudio(GetComponent<AudioSource>(), Options);
             UpdateTurnAlerts();
             InitOnline();
@@ -120,10 +123,12 @@ namespace Holdem
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             Application.wantsToQuit -= ConfirmWindowQuit;
+            DisposeManagement();
             CloseWebShare();
 #endif
             menuPage = MenuPage.Home;
             directoryWire?.Close(false);
+            CloseLeaders();
             DisconnectRoom(false);
             SyncBrowserFields();
             audioCues?.Release();
@@ -162,17 +167,31 @@ namespace Holdem
 
         void Update()
         {
+            if (Application.isFocused && View == null && room == null && Now >= nextNameCheck)
+                SyncDeviceName();
             // Some browsers report a zero-sized surface while restoring a minimized window.
             // Keep the last valid layout and continue pumping the socket.
             if (Screen.width > 0 && Screen.height > 0 &&
                 (lastW != Screen.width || lastH != Screen.height || safeArea != Screen.safeArea)) Layout();
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             PumpWebShare();
+            PumpManagement();
 #endif
+            if (modal == Window.Leaders) PumpLeaders();
             if (OnlinePage)
             {
                 if (BrowsingRooms) PumpDirectory();
                 else PumpRoom();
+                ShowPendingTableSummary();
+            }
+            if (ExitOverlay)
+            {
+                // The room keeps its own clock. Solo play, hotkeys and private cards
+                // are suspended, including during the non-interactive payout phase.
+                if (Input.GetKeyDown(KeyCode.Escape)) CancelWindowQuit();
+                clock.Sample(Now, Timing);
+                if (dirty) Draw();
+                return;
             }
             UpdatePocketInput();
             if (modal == Window.Keypad) ReadAmountKeyboard();
@@ -185,7 +204,7 @@ namespace Holdem
                 if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SelectRaiseMultiple(2);
                 else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SelectRaiseMultiple(3);
             }
-            if (noticeLife > 0 && !JoinRequestVisible && (noticeLife -= Time.unscaledDeltaTime) <= 0)
+            if (noticeLife > 0 && (!JoinRequestVisible || toast != null) && (noticeLife -= Time.unscaledDeltaTime) <= 0)
             {
                 toast?.RemoveFromHierarchy();
                 toast = null;
@@ -263,7 +282,7 @@ namespace Holdem
                 {
                     if (View.CollectBets)
                     {
-                        liveSweep = new RoundSweep(Options.Pace, fastForward);
+                        liveSweep = new RoundSweep(1, fastForward);
                         dirty = true;
                     }
                     else AdvanceTable();
@@ -272,6 +291,8 @@ namespace Holdem
             UpdateMemberActions();
             UpdateTurnAlerts();
             if (dirty) Draw();
+            AnimatePocket(Time.unscaledDeltaTime);
+            AnimatePreviews();
             UpdateTableEffects();
             UpdateReactions();
             UpdateScoreTime();
@@ -310,6 +331,9 @@ namespace Holdem
             if (View == null) { pocketRecord = null; peekFolded = false; }
             ResetEffectBindings();
             ReleaseSeatBindings();
+            ReleasePocketBindings();
+            Array.Clear(previewCurls, 0, previewCurls.Length);
+            if (View == null && previewHand != null) ClearPreviews();
             root.Clear();
             elapsedLabel = dealLabel = null;
             lastClockValue = lastDealValue = -1;
@@ -321,6 +345,15 @@ namespace Holdem
             }
             if (View == null) Menu();
             else Table(View);
+            // Keyboard navigation cannot bypass a modal through a menu
+            // button underneath it. Only controls inside the dialog get focus.
+            if (modal != Window.None || ExitOverlay)
+                canvas.Query<Button>().ForEach(b => b.focusable = false);
+            if (ExitOverlay)
+            {
+                DrawWindowQuit();
+                return;
+            }
             SyncBrowserFields();
             if (JoinRequestVisible) AdmissionBanner();
             if (modal != Window.None) Overlay();
@@ -354,6 +387,7 @@ namespace Holdem
         void Open(Window next)
         {
             if (DealLocked && next != Window.None && !OnlineTable) return;
+            if (modal == Window.Leaders && next != modal) CloseLeaders();
             if (next != Window.None) { EndPeek(); CloseReactionPicker(); HidePoolDetail(); }
             if (next == Window.Keypad) digits = "";
             if (modal == Window.Keypad && next != Window.Keypad) digits = null;
@@ -366,12 +400,20 @@ namespace Holdem
 
         void Close()
         {
-            if (modal == Window.RoomLeave) quitAfterLeave = false;
+            if (modal == Window.Scores && showExportIssue) { DismissExportIssue(); return; }
+            if (modal == Window.Leaders && managerRankPort > 0) { Open(Window.LocalServices); return; }
             Open(Window.None);
         }
 
         void BackAction()
         {
+            if (ExitOverlay) { CancelWindowQuit(); return; }
+            if (modal == Window.Scores && showExportIssue) { DismissExportIssue(); return; }
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (modal == Window.LocalConfirm) { Open(Window.LocalServices); return; }
+#endif
+            if (ConfirmingName) { CancelName(); return; }
+            if (modal == Window.Trips) { LessonStep(3); return; }
             if (pickedVisit != 0) { CloseReactionPicker(); return; }
             if (poolDetail != null) { HidePoolDetail(); return; }
             if (DealLocked && !OnlineTable) return;
@@ -401,10 +443,11 @@ namespace Holdem
 
         void StartPractice()
         {
+            SyncDeviceName();
             if (TableOver) ToMenu();
             menuPage = MenuPage.Solo;
             storage.SaveOptions();
-            session = new Practice(Options.Count, Guid.NewGuid().GetHashCode(), watchAfterBust:true);
+            session = new Practice(Options.Count, Guid.NewGuid().GetHashCode(), watchAfterBust:true, playerName:Options.LastNickname);
             fastForward = false;
             showRaise = false;
             Close();
@@ -431,10 +474,10 @@ namespace Holdem
             var frames = session.Record.Frames;
             var before = frames.Count == 1 ? previousHand : frames[frames.Count - 2];
             var cue = HandCue.From(before, view);
-            liveMotion = TableMotion.Create(view, cue, Options.Pace, skipping);
+            liveMotion = TableMotion.Create(view, cue, 1, skipping);
             if (view.Settled)
             {
-                payout = new PayoutFlight(view, Options.Pace, skipping, watchNext:session.WillWatch);
+                payout = new PayoutFlight(view, 1, skipping, watchNext:session.WillWatch);
                 if (!view.Spectating) storage.Remember(session.Record);
                 if (storage.Temporary) Notify("牌谱暂存于本次游戏");
             }
@@ -445,8 +488,11 @@ namespace Holdem
                 // Wagers travel during the previous player's announcement, not as an extra wait.
                 float delay = cue.Deal ? pace * .54f : Mathf.Max(spoken + .025f, pace);
                 if (liveMotion != null && !cue.Deal) delay -= liveMotion.Duration;
-                // Even on fast tables, leave the exposed cards visible before the next street.
-                untilNext = skipping ? .085f : Mathf.Max(cue.Reveal ? .24f : .025f, delay);
+                // AI speed changes the decision wait, never an automatic runout.
+                if (view.Actor < 0)
+                    delay = (cue.AdvanceMs(view) - (view.CollectBets ? HandCue.SweepMs : 0)) * .001f -
+                        (liveMotion?.Duration ?? 0);
+                untilNext = skipping ? .085f : Mathf.Max(.025f, delay);
             }
             clock.Reset(Time.realtimeSinceStartupAsDouble);
             dirty = true;

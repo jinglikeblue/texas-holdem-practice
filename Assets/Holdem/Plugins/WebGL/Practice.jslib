@@ -1,5 +1,54 @@
 // Save each completed hand to IndexedDB while the page is still open.
 mergeInto(LibraryManager.library, {
+    // The boot page resolves the device preference before Unity decides
+    // whether an invitation needs the initial nickname dialog.
+    HoldemDeviceName: function () {
+        var value = Module.holdemPlayerName && Module.holdemPlayerName.name;
+        if (!value) return 0;
+        var size = lengthBytesUTF8(value) + 1, output = _malloc(size);
+        stringToUTF8(value, output, size);
+        return output;
+    },
+    HoldemStoreName: function (value, seed) {
+        if (!Module.holdemPlayerName) return;
+        Module.holdemPlayerName.write(UTF8ToString(value), !!seed).then(function (ok) {
+            if (!ok) SendMessage('Practice', 'NameShareFailed', '');
+        });
+    },
+    // Browser identity, not canvas dimensions or touch support alone, selects the desktop entry.
+    HoldemCanDownloadPC: function () {
+        var ua = navigator.userAgent || "";
+        var data = navigator.userAgentData;
+        var platform = (data && data.platform) || navigator.platform || "";
+        if ((data && data.mobile) || /android|iphone|ipad|ipod|mobile|tablet|kindle|silk|windows phone/i.test(platform + " " + ua)) return 0;
+        if (/mac/i.test(platform) && navigator.maxTouchPoints > 1) return 0;
+        return /win|mac|linux|x11|chrome os|cros/i.test(platform || ua) ? 1 : 0;
+    },
+
+    // The anchor is transient and same-origin. Never put an invite, query or the ZIP in the Unity heap.
+    HoldemDownloadPC: function (value) {
+        var a;
+        try {
+            var version = UTF8ToString(value);
+            if (!/^\d+\.\d+\.\d+$/.test(version) || !/^https?:$/.test(location.protocol)) return 0;
+            var filename = "HoldemPractice-" + version + "-Windows-x64.zip";
+            var url = new URL("./downloads/" + filename, location.href);
+            if (url.origin !== location.origin || url.username || url.password) return 0;
+            var now = performance.now();
+            if (now < (Module.holdemDownloadAfter || 0)) return -1;
+            a = document.createElement("a");
+            a.href = url.href;
+            a.download = filename;
+            a.referrerPolicy = "no-referrer";
+            a.style.display = "none";
+            document.body.appendChild(a);
+            a.click();
+            Module.holdemDownloadAfter = now + 2000;
+            return 1;
+        } catch (_) { return 0; }
+        finally { if (a && a.parentNode) a.parentNode.removeChild(a); }
+    },
+
     HoldemFlushStorage: function () {
         if (Module.holdemSaving) {
             Module.holdemPending = true;

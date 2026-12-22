@@ -5,7 +5,7 @@ namespace Holdem.Server;
 
 // No socket writes under the state lock. Commands and timer transitions serialize
 // through one gate, so a check and its resulting state can never race another request.
-internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) : BackgroundService
+internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime lifetime, RoomProfitStore profits) : BackgroundService
 {
     const int MaxRooms = 128;
     const int IdleMs = 15000;
@@ -13,7 +13,7 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
     bool shuttingDown;
     readonly object gate = new();
     readonly Dictionary<string, Room> rooms = new();
-    readonly HashSet<Peer> webHosts = new();
+    readonly Dictionary<Peer, string> webHosts = new();
     readonly Dictionary<string, (long Until, int Count)> attempts = new();
 
     public void Dispatch(Peer peer, RoomCommand cmd)
@@ -21,6 +21,7 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
         lock (gate)
         {
             if (shuttingDown) { peer.Error("本机服务正在关闭，请重新开房"); return; }
+            if (maintenance) { peer.Error("服务正在维护，请稍后重试"); return; }
             long now = Environment.TickCount64;
             if (cmd == null || cmd.Protocol != RoomProtocol.Version) { peer.Error("版本不一致，请更新客户端"); return; }
             if (cmd.Op == "ping")
@@ -37,6 +38,15 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
                 return;
             }
             if (peer.PendingRoom != null) { peer.Error("已有申请，请等待房主处理"); return; }
+            // WebGL has one game socket. Keep public lookups independent of the
+            // player's room commands, revision and turn state.
+            if (cmd.Op == "leaders")
+            {
+                var board = profits.Rankings();
+                board.RequestId = cmd.Id?.Length <= 64 ? cmd.Id : null;
+                peer.Send(board);
+                return;
+            }
             if (peer.Room != null)
             {
                 string error = peer.Room.Execute(peer.Player, cmd, now);
@@ -60,17 +70,21 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
             }
             if (cmd.Op == "create")
             {
+                if (!profits.Ready) { peer.Error("盈利榜存储异常，请先核查数据目录"); return; }
                 if (rooms.Count >= MaxRooms) { peer.Error("房间已满，请稍后重试"); return; }
                 if (cmd.Capacity < RoomProtocol.MinSeats || cmd.Capacity > RoomProtocol.MaxSeats)
                     { peer.Error("房间人数应为 2～9 人"); return; }
                 if (!RoomProtocol.ValidPin(cmd.Pin)) { peer.Error("口令必须是 4 位数字"); return; }
+                if (profits.BeginDeal() == 0 || !Publish(reserve:true, addRoom:true))
+                    { peer.Error("共享榜正在维护或有未核对的旧成绩，请稍后重试"); return; }
                 string code;
                 do code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
                 while (rooms.ContainsKey(code));
-                var room = new Room(code, cmd.Capacity, cmd.Pin);
-                string error = room.Add(peer, cmd.Nick, now, cmd.AutoNick);
-                if (error != null) peer.Error(error);
-                else rooms.Add(code, room);
+                // Replacing a connection changes the confirmation even if the head count stays the same.
+                var room = new Room(code, cmd.Capacity, cmd.Pin, profits, () => generation++);
+                string error = room.Add(peer, cmd.Nick, now);
+                if (error != null) { Publish(); peer.Error(error); }
+                else { rooms.Add(code, room); generation++; }
                 return;
             }
             if (cmd.Op != "join" && cmd.Op != "resume") { peer.Error("请先加入房间"); return; }
@@ -81,25 +95,40 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
             string problem;
             if (cmd.Op == "resume") problem = target.Resume(peer, cmd.Token, now);
             else if (!string.IsNullOrEmpty(cmd.InviteKey))
-                problem = target.AcceptsInvitation(cmd.InviteKey) ? target.Add(peer, cmd.Nick, now, cmd.AutoNick, invited:true) :
+                problem = target.AcceptsInvitation(cmd.InviteKey) ? target.Add(peer, cmd.Nick, now, invited:true) :
                     "邀请链接已失效，请获取新链接";
             else problem = !RoomProtocol.ValidPin(cmd.Pin) ? "口令必须是 4 位数字" :
-                !target.Matches(cmd.Pin) ? "房间口令错误" : target.Add(peer, cmd.Nick, now, cmd.AutoNick);
+                !target.Matches(cmd.Pin) ? "房间口令错误" : target.Add(peer, cmd.Nick, now);
             if (problem != null) peer.Error(problem);
         }
     }
 
+    // Counts are reserved durably before exposing a room or a hold to a client.
+    bool Publish(bool reserve = false, bool addRoom = false) => profits.Shared?.Publish(
+        rooms.Count + (addRoom ? 1 : 0), webHosts.Count, webHosts.Count == 1 ? webHosts.Values.First() : "",
+        manual.Count, manual.Count == 1 ? manual.Values.First().Claim : "", reserve) ?? profits.Ready;
+
     // Each running desktop client can hold the same service open without occupying a seat.
-    public bool BeginSharing(Peer peer)
+    public bool BeginSharing(Peer peer, string correlation)
     {
-        lock (gate) return !shuttingDown && webHosts.Add(peer);
+        lock (gate)
+        {
+            // An opaque ID associates our own share with an authenticated pipe
+            // caller. The ID by itself never grants management permission.
+            if (maintenance || shuttingDown || !webHosts.TryAdd(peer,
+                Guid.TryParseExact(correlation, "N", out _) ? correlation : null)) return false;
+            if (!Publish(reserve:true)) { webHosts.Remove(peer); return false; }
+            generation++;
+            return true;
+        }
     }
 
     public void Disconnected(Peer peer)
     {
         lock (gate)
         {
-            webHosts.Remove(peer);
+            departing.Remove(peer);
+            if (webHosts.Remove(peer)) { Publish(); generation++; }
             Remove(peer, false, Environment.TickCount64);
         }
     }
@@ -110,7 +139,7 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
         var room = peer.Room;
         if (room == null) return;
         room.Detach(peer, leave, now);
-        if (room.Empty) rooms.Remove(room.Code);
+        if (room.Empty && rooms.Remove(room.Code)) { Publish(); generation++; }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -118,22 +147,32 @@ internal sealed class RoomHub(bool embedded, IHostApplicationLifetime lifetime) 
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            bool protect = false, stop;
             lock (gate)
             {
                 long now = Environment.TickCount64;
-                foreach (var room in rooms.Values.ToArray())
+                // No hand may settle between reserving a stop and checking the durable outbox.
+                if (!maintenance && !shuttingDown)
                 {
-                    room.Tick(now);
-                    if (room.Empty) rooms.Remove(room.Code);
+                    profits.Shared?.RetryIfDue(now);
+                    foreach (var room in rooms.Values.ToArray())
+                    {
+                        room.Tick(now);
+                        if (room.Empty && rooms.Remove(room.Code)) { Publish(); generation++; }
+                    }
                 }
                 foreach (var pair in attempts.Where(k => k.Value.Until <= now).ToArray()) attempts.Remove(pair.Key);
 
                 // A departing host transfers the table. Even an offline seat retains its
                 // reconnect window, so only a truly empty embedded service may shut down.
-                if (embedded && (rooms.Count > 0 || webHosts.Count > 0)) idleUntil = now + IdleMs;
-                if (embedded && now >= idleUntil) shuttingDown = true;
+                if (embedded && (rooms.Count > 0 || webHosts.Count > 0 || manual.Count > 0 || maintenance))
+                    idleUntil = now + IdleMs;
+                if (embedded && !shuttingDown && !maintenance && now >= idleUntil)
+                    maintenance = protect = true;
+                stop = shuttingDown && ((webHosts.Count == 0 && departing.Count == 0) || now >= stopDeadline);
             }
-            if (shuttingDown) { lifetime.StopApplication(); return; }
+            if (protect) FinishIdle();
+            if (stop) { lifetime.StopApplication(); return; }
         }
     }
 }

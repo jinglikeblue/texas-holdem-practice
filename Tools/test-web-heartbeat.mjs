@@ -7,6 +7,22 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const plugin = readFileSync(new URL("../Assets/Holdem/Plugins/WebGL/Room.jslib", import.meta.url), "utf8");
 
+// Browser inputs survive redraws. A nickname field left behind by the
+// home editor must never appear over a room form or capture its keystrokes.
+function verifyRoomFields() {
+  const api = {}, Module = {holdemFields:{}};
+  runInNewContext(plugin, {Module, LibraryManager:{library:api}, mergeInto:Object.assign});
+  const allowed = [[], ["address","pin"], ["address"], ["pin"], ["code","pin"], ["nick"]];
+  for (const [mode, expected] of allowed.entries()) {
+    for (const key of ["address","nick","code","pin"]) Module.holdemFields[key] = {remove(){}};
+    api.HoldemKeepFields(mode);
+    assert.deepEqual([...Module.holdemAllowed], expected);
+    assert.deepEqual(Object.keys(Module.holdemFields).sort(), [...expected].sort());
+  }
+  console.log("PASS nickname editor isolated from create, directory and PIN forms");
+}
+verifyRoomFields();
+
 // Exercise the actual WebGL download callback without touching a user's browser or disk.
 async function verifyDownload() {
   let blob, name, cleanup, removed=false, revoked=false;
@@ -28,27 +44,67 @@ await verifyDownload();
 
 // Verify the browser bridge copies the WASM bytes before rendering another band,
 // offers a phone preview, and releases each temporary object URL exactly once.
-async function verifyPng(coarse) {
+async function verifyPng(coarse, mode = "download") {
   const api={},Module={canvas:{focus(){}}},links=[],images=[],buttons=[],revoked=[];
   const heap=new Uint8Array(128).map((_,i)=>i);
-  let blob,cleanup;
+  let blob,cleanup,status,copied,writes=0;
+  // A controlled clipboard sink exercises both a promise scheduled on the
+  // original tap and the explicit retry, without accessing a real clipboard.
+  class ClipboardItem { constructor(items){this.image=items["image/png"];} }
+  const clipboard={async write([item]){
+    writes++;
+    if(mode==="denied" && writes===1)throw new Error("denied");
+    copied=await item.image;
+  }};
   const document={body:{appendChild(){}},createElement(tag){
     const node={style:{},appendChild(){},remove(){this.gone=true;},click(){this.clicked=true;}};
     if(tag==="a")links.push(node);
     if(tag==="img")images.push(node);
     if(tag==="button")buttons.push(node);
+    if(tag==="span")status=node;
     return node;
   }};
   const url={createObjectURL:data=>{blob=data;return "blob:fixture";},revokeObjectURL:s=>revoked.push(s)};
-  runInNewContext(plugin,{document,Module,Blob,URL:url,HEAPU8:heap,navigator:{userAgent:"test"},
-    window:{matchMedia:()=>({matches:coarse})},UTF8ToString:s=>s,LibraryManager:{library:api},
-    mergeInto:Object.assign,setTimeout:fn=>{cleanup=fn;}});
+  runInNewContext(plugin,{document,Module,Blob,ClipboardItem,URL:url,HEAPU8:heap,navigator:{userAgent:"test",clipboard},
+    window:{isSecureContext:mode!=="http",matchMedia:()=>({matches:coarse})},UTF8ToString:s=>s,LibraryManager:{library:api},
+    mergeInto:Object.assign,setTimeout:fn=>{cleanup=fn;return 1;},clearTimeout:()=>{cleanup=null;}});
   const sample=heap.slice(8,110);
+  if(mode!=="download"){
+    api.HoldemBeginScoreCopy();
+    assert.equal(writes,mode==="http"?0:1,"request image access during the gesture");
+    assert.equal(copied,undefined,"image is still rendering");
+    if(mode==="cancel"){
+      api.HoldemCancelScoreCopy();await delay(0);
+      assert.ok(!copied&&!links.length&&!Module.holdemScoreJob);
+      return;
+    }
+  }
   assert.equal(api.HoldemDownloadPng("scores.png",8,sample.length),1);
   heap.fill(0);
   assert.equal(blob.type,"image/png");assert.equal(links[0].download,"scores.png");
   assert.deepEqual(new Uint8Array(await blob.arrayBuffer()),sample);
-  if(coarse){
+  if(mode!=="download"){
+    await delay(0);
+    assert.equal(images[0].src,links[0].href);
+    if(mode==="http"){
+      assert.equal(writes,0);
+      assert.equal(!!links[0].clicked,!coarse,"download automatically only on unsupported desktops");
+      assert.match(status.textContent,/未复制|无法复制/);
+    }else{
+      if(mode==="denied"){
+        assert.match(status.textContent,/未复制/);
+        const retry=buttons.find(b=>b.textContent==="复制图片");
+        assert.ok(!retry.hidden&&!copied);
+        retry.onclick();await delay(0);
+        assert.equal(writes,2);
+      }
+      assert.equal(copied,blob,"the clipboard and the download share the finished PNG");
+      assert.match(status.textContent,/已复制/);
+      assert.ok(!links[0].clicked,"successful copy does not also trigger a download");
+    }
+    buttons.find(b=>b.textContent==="关闭").onclick();
+    assert.equal(Module.closeHoldemPreview,null);
+  }else if(coarse){
     assert.equal(images[0].src,links[0].href);
     assert.equal(images[0].alt,"完整积分长图");
     assert.ok(!links[0].clicked && !revoked.length);
@@ -60,9 +116,10 @@ async function verifyPng(coarse) {
 }
 await verifyPng(false);
 await verifyPng(true);
-console.log("PASS WebGL binary PNG, desktop save, touch preview, dismiss and cleanup");
+for(const mode of ["copy","denied","http","cancel"])for(const touch of [false,true])await verifyPng(touch,mode);
+console.log("PASS WebGL PNG, direct clipboard, denied and retry, HTTP fallback, cancellation and cleanup");
 
-const hello = JSON.stringify({Protocol:5,Op:"create",Nick:"Test",Capacity:9,Pin:"0007"});
+const hello = JSON.stringify({Protocol:6,Op:"create",Nick:"Test",Capacity:9,Pin:"0007"});
 function bridge(WebSocket,simulated,Notification) {
   const callbacks = new Set(), window = new EventTarget(), document = new EventTarget();
   const Module = {}, api = {}, timers = new Map(), replies = [];
@@ -95,7 +152,7 @@ class FakeSocket {
   readyState=0;
   written=[];
   send(raw) { assert.equal(this.readyState,1); this.written.push(JSON.parse(raw)); }
-  receive(message) {this.onmessage({data:JSON.stringify({Protocol:5,...message})});}
+  receive(message) {this.onmessage({data:JSON.stringify({Protocol:6,...message})});}
   open() { this.readyState=1;this.onopen(); }
   close() { this.readyState=3;this.onclose(); }
 }
@@ -168,7 +225,7 @@ async function verifyTurnAlerts() {
   tab.link().ws.open();
   tab.link().ws.receive({...next,Earlier:[]});alerted();
   assert.equal(notifications.length,2,"resuming the same decision must not send a second notification");
-  api.HoldemSend(JSON.stringify({Op:"act",Protocol:5}));quiet();
+  api.HoldemSend(JSON.stringify({Op:"act",Protocol:6}));quiet();
   tab.link().ws.receive({...next,Revision:27});quiet();
   tab.link().ws.receive({Type:"error",Message:"请重新行动"});alerted();
   tab.link().ws.receive({Type:"removed"});quiet();
@@ -179,7 +236,7 @@ async function verifyTurnAlerts() {
   tab.tick(500);quiet();
   api.HoldemTurnAlerts(0,0);
   tab.link().ws.receive(turn);quiet();
-  api.HoldemDisconnect(1,5);
+  api.HoldemDisconnect(1,6);
   assert.equal(notifications.length,2);
   assert.equal(requests,1);
   api.HoldemTurnAlerts(1,1);alerted();
@@ -209,7 +266,7 @@ assert.equal(JSON.parse(fake.link().messages[0]).PendingCount,14);
 fake.tick(100000);
 fake.hide(false);
 assert.equal(socket.readyState,1);
-assert.deepEqual(socket.written.at(-1), {Protocol:5,Op:"ping"});
+assert.deepEqual(socket.written.at(-1), {Protocol:6,Op:"ping"});
 socket.receive({Type:"pong"});
 for(let n=3;n<150;n++) socket.receive({Type:"state",Revision:n,Hand:3,HasHand:true});
 assert.equal(socket.written.filter(m=>m.Op==="sync").length,1);
@@ -217,8 +274,8 @@ socket.receive({Type:"state",Revision:151,Hand:3,HasHand:true,Earlier:[1,2]});
 socket.receive({Type:"state",Revision:151,Hand:3,HasHand:true});
 assert.ok(fake.link().messages.some(s=>JSON.parse(s).Earlier));
 assert.equal(fake.api.HoldemClosed(),0);
-fake.api.HoldemDisconnect(1,5);
-assert.deepEqual(socket.written.at(-1),{Protocol:5,Op:"leave"});
+fake.api.HoldemDisconnect(1,6);
+assert.deepEqual(socket.written.at(-1),{Protocol:6,Op:"leave"});
 assert.equal(fake.callbacks.size,0);
 fake.api.HoldemConnect("local",hello);
 const silent=fake.link().ws;
@@ -226,10 +283,10 @@ silent.open();
 for(let n=0;n<5;n++)fake.tick(6000);
 assert.equal(fake.api.HoldemClosed(),1);
 assert.equal(fake.callbacks.size,0);
-fake.api.HoldemConnect("local",JSON.stringify({Op:"list",Protocol:5}));
+fake.api.HoldemConnect("local",JSON.stringify({Op:"list",Protocol:6}));
 fake.link().ws.open();
 assert.equal(fake.callbacks.size,0);
-fake.api.HoldemDisconnect(0,5);
+fake.api.HoldemDisconnect(0,6);
 console.log("PASS WebGL long sleep, pending lobby snapshots, socket catchup, wake probes, real timeout and cleanup");
 
 if(process.argv[2]) {
@@ -248,7 +305,7 @@ if(process.argv[2]) {
     browser.hide(false);
     assert.equal(browser.api.HoldemClosed(),0);
     assert.equal(link.messages.length,0);
-    browser.api.HoldemSend(JSON.stringify({Op:"sync",Protocol:5}));
+    browser.api.HoldemSend(JSON.stringify({Op:"sync",Protocol:6}));
     for(let n=0;n<100 && !link.messages.length;n++)await delay(50);
     assert.equal(JSON.parse(link.messages[0]).Code,state.Code);
     assert.equal(JSON.parse(link.messages[0]).You,state.You);
@@ -259,23 +316,23 @@ if(process.argv[2]) {
     const title=browser.document.title;
     for(const tab of tabs) {tab.api.HoldemTurnAlerts(1,0);tab.hide(true);}
     peer.api.HoldemConnect("ws://127.0.0.1:"+port+"/ws",JSON.stringify({
-      Protocol:5,Op:"join",Code:state.Code,Pin:"0007",Nick:"Guest"
+      Protocol:6,Op:"join",Code:state.Code,Pin:"0007",Nick:"Guest"
     }));
     try {
       for(let n=0;n<100 && latest(browser)?.Members.length!==2;n++) await delay(50);
       assert.equal(latest(browser)?.Members.length,2);
-      browser.api.HoldemSend(JSON.stringify({Op:"start",Protocol:5}));
+      browser.api.HoldemSend(JSON.stringify({Op:"start",Protocol:6}));
       for(let n=0;n<100 && tabs.every(t=>t.document.title===title);n++) await delay(50);
       const actor=tabs.find(t=>latest(t)?.Frame?.Actor===0);
       assert.ok(actor,"expected a heads-up decision");
       assert.match(actor.document.title,/轮到你行动/);
       assert.equal(tabs.find(t=>t!==actor).document.title,title);
       const {Hand,Revision}=latest(actor);
-      actor.api.HoldemSend(JSON.stringify({Protocol:5,Op:"act",Id:"qa-fold",Hand,Revision,Action:3}));
+      actor.api.HoldemSend(JSON.stringify({Protocol:6,Op:"act",Id:"qa-fold",Hand,Revision,Action:3}));
       for(let n=0;n<100 && !latest(actor)?.Frame?.Settled;n++) await delay(50);
       assert.ok(latest(actor).Frame.Settled);
       assert.ok(tabs.every(t=>t.document.title===title));
       console.log("PASS two hidden tabs, only the acting player alerted, cleared after fold");
-    } finally {peer.api.HoldemDisconnect(1,5);}
-  }finally{browser.api.HoldemDisconnect(1,5);}
+    } finally {peer.api.HoldemDisconnect(1,6);}
+  }finally{browser.api.HoldemDisconnect(1,6);}
 }

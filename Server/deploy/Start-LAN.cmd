@@ -1,5 +1,5 @@
 @echo off
-rem Run only when this computer is hosting on a trusted local network.
+rem Console operations only. For normal desktop hosting use the LAN launcher.
 cd /d "%~dp0"
-"%~dp0HoldemPractice_Data\RoomServer\Holdem.RoomServer.exe" --lan
+"%~dp0HoldemPractice_Data\RoomServer\Holdem.RoomServer.Console.exe" --lan --no-tray
 if errorlevel 1 pause

@@ -20,12 +20,7 @@ namespace Holdem
             if (OnlinePage) { OnlineScreen(); return; }
 
             var field = FeltBackdrop("mode-menu");
-            float logInset = portrait || compact ? 12 : 26;
-            var releases = Tap(field, "release-notes", "版本日志", logInset, logInset,
-                portrait || compact ? 113 : 143, portrait || compact ? 42 : 49,
-                portrait || compact ? 15 : 18, () => Open(Window.ReleaseNotes));
-            releases.style.paddingLeft = 24;
-            Icon(releases, "log", 12, portrait || compact ? 12 : 13, portrait || compact ? 17 : 21, Mint);
+            bool stackedTool = HomeTools(field);
             float s = portrait ? Mathf.Min(W / 390, H / 705) : Mathf.Min(W / 1080, H / 720);
             // Short landscape screens need room for both the URL and version footer.
             float art = (portrait ? 200 : compact ? 184 : 218) * s;
@@ -41,7 +36,9 @@ namespace Holdem
             float above = 12 * s, below = 30 * s, webGap = 22 * s;
             float total = art + above + title * 1.5f + below + actions + gap + helpH + webGap + webH;
             float y = (H - total) * .5f - 16 * s;
-            Hero(field, W / 2, y + art / 2, art);
+            // A second toolbar row in a narrow desktop window must clear the logo.
+            float logo = stackedTool ? Mathf.Min(art, Mathf.Max(W - 264, art * .70f, y + art - 105)) : art;
+            Hero(field, W / 2, y + art - logo / 2, logo);
             y += art + above;
             Text(field, "德州扑克练习室", 0, y, W, title * 1.5f, title, White, TextAnchor.MiddleCenter, true);
             y += title * 1.5f + below;
@@ -55,6 +52,57 @@ namespace Holdem
             Text(field, "v" + Application.version, 0, H - (compact ? 31 : 49), W, compact ? 22 : 30,
                 compact ? 12 : portrait ? 13 : 15, Muted).name = "app-version";
         }
+
+        // Keep the nickname editor beside the leaderboard, including on phones.
+        bool HomeTools(VisualElement field)
+        {
+            bool small = portrait || compact;
+            float inset = small ? 12 : 26, gap = small ? 8 : 12;
+            float w = small ? 113 : 143, h = small ? 44 : 49, font = small ? 15 : 18;
+            float right = W - inset - w;
+            Button Tool(string id, string text, string icon, float x, System.Action click)
+            {
+                var button = Tap(field, id, text, x, inset, w, h, font, click);
+                button.style.paddingLeft = small ? 23 : 27;
+                float d = small ? 18 : 22;
+                Icon(button, icon, small ? 11 : 14, (h - d) / 2 - 1, d, Mint);
+                return button;
+            }
+            Tool("release-notes", "版本日志", "log", inset, () => Open(Window.ReleaseNotes));
+            var edit = Tool("edit-nickname", "修改昵称", "player", right - w - gap, () => AskName(edit:true));
+            edit.tooltip = Options.HasNickname ? "当前昵称  " + Options.LastNickname : "设置游戏昵称";
+            var leaders = Tap(field, "leaders", "排行榜", right, inset, w, h, font + 1, OpenLeaders, "learn");
+            leaders.style.paddingLeft = small ? 30 : 39;
+            Trophy(leaders, small ? 9 : 12, 3, h - 8);
+            bool stack = inset + w * 2 + gap > W / 2 - Mathf.Min(W * .13f, 143);
+            float x = stack ? inset : inset + w + gap, y = stack ? inset + h + gap : inset;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (HoldemCanDownloadPC() == 0) return false;
+            var download = Tap(field, "pc-download", "", x, y, w, h, font, RequestPCDownload);
+            download.tooltip = "下载完整 Windows x64 压缩包";
+            Icon(download, "download", small ? 9 : 14, (h - 22) / 2, 22, Mint);
+            Text(download, "PC端下载", 25, 1, w - 30, h * .54f, font, White, TextAnchor.MiddleCenter, true);
+            Text(download, "Windows x64", 25, h * .52f, w - 30, h * .41f, small ? 11 : 13, Mint);
+            return stack;
+#elif UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            LocalButton(field, x, y, w, h, font);
+            return stack;
+#else
+            return false;
+#endif
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern int HoldemCanDownloadPC();
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern int HoldemDownloadPC(string version);
+        void RequestPCDownload()
+        {
+            if (modal != Window.None || menuPage != MenuPage.Home || View != null) return;
+            int result = HoldemDownloadPC(Application.version);
+            if (result > 0) Notify("已请求下载，请查看浏览器下载列表");
+            else if (result == 0) Notify("未能请求下载，请稍后重试");
+        }
+#endif
 
         void ModeButton(VisualElement parent, bool solo, float x, float y, float w, float h)
         {

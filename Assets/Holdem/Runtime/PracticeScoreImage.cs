@@ -11,6 +11,10 @@ namespace Holdem
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")]
+        static extern void HoldemBeginScoreCopy();
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        static extern void HoldemCancelScoreCopy();
+        [System.Runtime.InteropServices.DllImport("__Internal")]
         static extern int HoldemDownloadPng(string filename, byte[] bytes, int count);
 #endif
 
@@ -18,9 +22,13 @@ namespace Holdem
         // Retain this model and selection while the live table continues to run.
         void ExportImage()
         {
-            if (buildingImage || scores == null || fetchingScores || scores.Players.Count == 0) return;
+            if (buildingImage || locatingScore || scores == null || fetchingScores || scores.Players.Count == 0) return;
             PlayerScore person = scoreDetail.HasValue ? scores.Players.Find(p => p.Visit == scoreDetail.Value) : null;
             if (scoreDetail.HasValue && person == null) return;
+            ResetScoreDelivery();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            HoldemBeginScoreCopy();
+#endif
             buildingImage = true;
             dirty = true;
             StartCoroutine(WriteScoreImage(scores, person, DateTime.Now));
@@ -28,13 +36,13 @@ namespace Holdem
 
         IEnumerator WriteScoreImage(RoomScores snapshot, PlayerScore person, DateTime timestamp)
         {
-            byte[] data = null;
+            byte[] data = null, dib = null;
             try
             {
                 foreach (int width in new[] { 1080, 864, 720 })
                 {
                     if (width > SystemInfo.maxTextureSize) continue;
-                    var work = RenderReport(snapshot, person, timestamp, width, bytes => data = bytes);
+                    var work = RenderReport(snapshot, person, timestamp, width, (bytes, bitmap) => { data = bytes; dib = bitmap; });
                     try
                     {
                         while (true)
@@ -57,27 +65,37 @@ namespace Holdem
                 if (data == null) { Notify("无法生成完整图片，请重试或导出 CSV"); yield break; }
                 string file = "Holdem-" + snapshot.Code + (person == null ? "" : "-P" + person.Visit) +
                     "-" + timestamp.ToString("yyyyMMdd-HHmmss-fff") + ".png";
+#if UNITY_WEBGL && !UNITY_EDITOR
+                if (HoldemDownloadPng(file, data, data.Length) == 0) Notify("预览失败，请重试或导出 CSV");
+#elif UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                pendingImage = new PendingImage { Name = file, Png = data, Dib = dib };
+                yield return DeliverScoreImage(pendingImage, true, true);
+#else
                 try
                 {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                    Notify(HoldemDownloadPng(file, data, data.Length) == 1 ? "积分长图已生成" : "下载失败，请重试或导出 CSV");
-#else
                     string folder = ScoresDirectory();
                     Directory.CreateDirectory(folder);
                     using (var stream = new FileStream(Path.Combine(folder, file), FileMode.CreateNew, FileAccess.Write))
                         stream.Write(data, 0, data.Length);
-                    exportFolder = folder;
+                    lastScoreFile = Path.Combine(folder, file);
                     Notify("已保存完整积分长图，可从汇总页打开目录");
-#endif
                 }
                 catch (Exception) { Notify("图片保存失败，请检查权限或导出 CSV"); }
+#endif
             }
-            finally { buildingImage = false; dirty = true; }
+            finally
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                HoldemCancelScoreCopy();
+#endif
+                buildingImage = false;
+                dirty = true;
+            }
         }
 
         // A dedicated, non-interactive document reuses the bundled Chinese font.
         // No menu, pagination, timer, invitation or card can enter the export.
-        IEnumerator RenderReport(RoomScores snapshot, PlayerScore person, DateTime time, int width, Action<byte[]> complete)
+        IEnumerator RenderReport(RoomScores snapshot, PlayerScore person, DateTime time, int width, Action<byte[], byte[]> complete)
         {
             float scale = width / 1080f;
             int count = person == null ? snapshot.Players.Count : person.Entries.Count;
@@ -149,7 +167,7 @@ namespace Holdem
                         finally { RenderTexture.active = old; }
                         png.AppendBand(pixels.GetRawTextureData(), rows);
                     }
-                    complete(png.Finish());
+                    complete(png.Finish(), png.ClipboardDib);
                 }
             }
             finally

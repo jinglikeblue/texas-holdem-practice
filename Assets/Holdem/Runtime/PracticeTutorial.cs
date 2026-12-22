@@ -7,11 +7,12 @@ namespace Holdem
 {
     public sealed partial class PracticeGame
     {
-        // This lesson is a separate set of public snapshots. It never opens a live
-        // session, contributes to the archive or changes the player's preferences.
+        // All lesson screens are read-only views of a separate demonstration.
+        // They never touch a room, a live session, the archive or the profit list.
         TableView[] lesson;
-        int lessonIndex;
-        string lessonFeedback;
+        int lessonIndex, tripsIndex;
+        static readonly string[] LessonSteps = { "翻牌前", "翻牌圈", "转牌圈", "摊牌" };
+        static readonly string[] TripSteps = { "比三条", "比第一张", "比第二张", "平分" };
 
         void StartTutorial()
         {
@@ -22,140 +23,182 @@ namespace Holdem
         void LessonStep(int page)
         {
             lessonIndex = page;
-            lessonFeedback = null;
             Open(Window.Tutorial);
         }
 
-        void TutorialPanel()
+        void TripsStep(int page)
         {
-            var view = lesson[lessonIndex];
-            var me = view.Seats[0];
-            string title, explanation, question, answer, other = null, correction = null;
-            switch (lessonIndex)
-            {
-                case 0:
-                    title = "用最好的五张牌赢底池";
-                    explanation = "你有两张底牌，只有自己能看。\n桌上会发五张大家都能用的公共牌。\n从七张中任选最强的五张来比大小。";
-                    question = "大家投入的筹码叫底池。\n若其他人都弃牌，你就直接赢得底池。";
-                    answer = "试一手";
-                    break;
-                case 1:
-                    title = "翻牌前 · 补齐盲注";
-                    explanation = "你是庄家，左边两人先下盲注。\n小盲投 5，大盲投 10。跟注要补差额。\n弃牌会放弃本手，已投的筹码不退。";
-                    question = "你还没投入筹码。\n想花最少的筹码继续，该怎么做？";
-                    answer = "跟注 " + view.CallCost;
-                    other = "过牌";
-                    correction = "桌上已有大盲 10，不能过牌。\n跟注 10 就能继续。";
-                    break;
-                case 2:
-                    title = "翻牌 · 不花筹码也能继续";
-                    explanation = "小盲弃牌，大盲过牌。翻出三张公共牌。\n你手里的 A 和桌上的 A 组成一对。\n翻牌后，庄家左边没弃牌的人先行动。";
-                    question = "对手过牌，这轮还没人下注。\n怎样不花筹码看下一张牌？";
-                    answer = "过牌";
-                    other = "跟注";
-                    correction = "没有要补的差额，点过牌即可。\n有人下注后才需要跟注。";
-                    break;
-                case 3:
-                    title = "转牌 · 试一次加注";
-                    explanation = "第四张公共牌是 K，你有了两对。\n对手下注 20，跟注就是补到 20。\n加注会提高本轮其他人要跟的金额。";
-                    question = "想把本轮总额加到 40，该选哪个？";
-                    answer = "加注到 40";
-                    other = "跟注 20";
-                    correction = "跟注只能补到 20。\n选加注到 40，本轮一共投入 40。";
-                    break;
-                case 4:
-                    title = "河牌 · 最后一轮行动";
-                    explanation = "对手补了 20，翻出第五张公共牌。\n这是河牌，之后不再发牌。\n对手过牌，你也过牌就能摊牌比大小。";
-                    question = "你也可以下注。全下会投入剩余筹码，\n只能争夺自己有份的底池。";
-                    answer = "过牌并摊牌";
-                    break;
-                case 5:
-                    title = "摊牌 · 谁的牌更大";
-                    explanation = "你和对手都有一对 A。\n你还有一对 K，对手的 Q 没配成对子。\n牌型不同，先比较牌型大小。";
-                    question = "谁的五张牌更强，能赢下底池？";
-                    answer = "我 · 两对";
-                    other = "对手 · 一对";
-                    correction = "两对大于一对。\n你的 A 和 K 都配成了对子。";
-                    break;
-                default:
-                    title = "两对获胜，净赢 " + me.Net;
-                    explanation = "金边标出了你的最佳五张牌。\n你投入 " + me.Paid + "，拿到 " + me.Award +
-                        "，净赢 " + me.Net + "。\n牌型相同再比点数，花色不分大小。";
-                    question = "实战时，点牌桌右上角的双牌图标，\n可以查看牌型大小。";
-                    answer = "开始练习";
-                    break;
-            }
-
-            Dialog(portrait ? 540 : compact ? 798 : 1050, portrait ? 736 : compact ? 404 : 580,
-                "新手引导  ·  " + (lessonIndex + 1) + " / " + lesson.Length, Close);
-            float w = pw - Pad * 2, buttonH = compact ? 46 : portrait ? 51 : 58;
-            float buttonY = ph - buttonH - (compact ? 12 : portrait ? 16 : 24);
-            float y = TitleH + (compact ? 11 : 17);
-            float h = buttonY - y - (compact ? 10 : 16);
-            float tableW = portrait ? w : w * .48f;
-            float tableH = portrait ? Mathf.Min(284, h * .5f) : h;
-            for (int i = 0; i < lesson.Length; i++)
-                Box(panel, Pad + i * w / lesson.Length, TitleH, w / lesson.Length - 3, 3, i <= lessonIndex ? Gold : Line, 1);
-            LessonTable(Box(panel, Pad, y, tableW, tableH, Hex(0x0E5342), 14), view, tableW, tableH);
-
-            float x = portrait ? Pad : Pad + tableW + (compact ? 14 : 28);
-            float textY = portrait ? y + tableH + 7 : y;
-            float textW = pw - x - Pad, textH = h - (textY - y);
-            float fs = compact ? 15 : portrait ? 16 : 21;
-            Left(panel, title, x, textY, textW, textH * .22f, compact ? 19 : portrait ? 21 : 28, Gold, true);
-            var body = Left(panel, explanation, x, textY + textH * .22f, textW, textH * .47f, fs, White);
-            body.style.whiteSpace = WhiteSpace.Normal;
-            var prompt = Left(panel, lessonFeedback ?? question, x, textY + textH * .7f, textW, textH * .3f,
-                fs, lessonFeedback == null ? Mint : Gold, true);
-            prompt.name = "tutorial-prompt";
-            prompt.style.whiteSpace = WhiteSpace.Normal;
-
-            float gap = compact || portrait ? 7 : 12;
-            float back = portrait ? 76 : compact ? 110 : 151;
-            float primaryW = w - back - gap;
-            if (other != null) primaryW = (primaryW - gap) * .5f;
-            Tap(panel, "tutorial-prev", lessonIndex == 0 ? "退出" : "上一步", Pad, buttonY, back, buttonH, fs,
-                () => { if (lessonIndex == 0) Close(); else LessonStep(lessonIndex - 1); });
-            bool swap = other != null && lessonIndex % 2 == 0;
-            float first = Pad + back + gap, last = pw - Pad - primaryW;
-            if (other != null)
-                Tap(panel, "tutorial-other", other, swap ? last : first, buttonY, primaryW, buttonH, fs, () => {
-                    lessonFeedback = correction;
-                    dirty = true;
-                }, "accent");
-            Tap(panel, "tutorial-next", answer, swap ? first : last, buttonY, primaryW, buttonH, fs, () => {
-                if (lessonIndex == lesson.Length - 1) StartPractice();
-                else LessonStep(lessonIndex + 1);
-            }, other == null ? "primary" : "accent");
+            tripsIndex = page;
+            Open(Window.Trips);
         }
 
-        void LessonTable(VisualElement field, TableView view, float w, float h)
+        void TutorialPanel() => DrawLesson(false);
+        void TripsPanel() => DrawLesson(true);
+
+        void DrawLesson(bool trips)
         {
-            field.name = "tutorial-table";
-            float font = compact ? 14 : portrait ? 15 : 18;
-            float gap = compact ? 4 : 6;
-            float cw = Mathf.Min((w - 30 - 4 * gap) / 5, h * .20f);
-            float left = (w - 5 * cw - 4 * gap) / 2;
-            Left(field, "公共牌", left, 0, w * .45f, h * .18f, font, White, true);
-            Right(field, "底池 " + view.Pot, w / 2, 0, w / 2 - left, h * .18f, font, Gold, true);
+            int step = trips ? tripsIndex : lessonIndex;
+            bool last = !trips && step == 3;
+            string title = trips ? "三条比大小" : "新手引导  ·  " + (step + 1) + " / 4";
+            Dialog(portrait ? 552 : 1030, portrait ? 746 : compact ? 468 : 606, title, Close);
+            float w = pw - Pad * 2, gap = compact || portrait ? 6 : 11;
+            float tabH = compact ? 40 : 44, tabsY = TitleH + (compact ? 5 : 10);
+            float tabW = (w - 3 * gap) / 4;
+            for (int k = 0; k < 4; k++)
+            {
+                int target = k;
+                Tap(panel, "lesson-tab-" + k, (trips ? TripSteps : LessonSteps)[k],
+                    Pad + k * (tabW + gap), tabsY, tabW, tabH, portrait ? 14 : Font - 1,
+                    () => { if (trips) TripsStep(target); else LessonStep(target); },
+                    k == step ? "selected" : "bare");
+            }
+            float by = ph - (compact ? 58 : portrait ? 72 : 79), bh = compact ? 46 : 55;
+            float y = tabsY + tabH + gap, room = by - y - gap;
+            float fw = portrait ? w : w * .565f;
+            float fh = portrait ? Mathf.Min(341, room * .62f) : room;
+            var field = Box(panel, Pad, y, fw, fh, Hex(0x0E5342), 14);
+            field.name = trips ? "trips-table" : "tutorial-table";
+            string headline, body;
+            if (trips)
+            {
+                DrawTrips(field, fw, fh, GuidedHand.Trips(step));
+                headline = new[] { "三条 8 胜过三条 7", "第一张踢脚牌，A 胜过 K",
+                    "第二张踢脚牌，K 胜过 Q", "最佳五张一样，平分底池" }[step];
+                body = new[] {
+                    "双方都组成了三条。先比三张相同牌的点数。你的 8 大于对手的 7，到这里就能判定你赢。",
+                    "双方都是三条 8。其余两张叫踢脚牌，按点数从大到小比。你的 A 胜过对手的 K，不用再比 9 和 Q。",
+                    "三条之外的两张牌叫踢脚牌。双方都有三条 8，第一张踢脚牌都是公共牌 A。最后比 K 和 Q，你的 K 更大，所以你赢。",
+                    "两人都用桌上的 8、8、8、A、K。其余底牌不参与比较，花色也不分大小。双方平分共同争夺的底池。"
+                }[step];
+            }
+            else
+            {
+                DrawGuidedCards(field, lesson[step], fw, fh);
+                headline = new[] { "跟注 10，补齐差额", "一对 A，可以过牌", "两对，加注到 40", "两对胜过一对，净赢 55" }[step];
+                body = new[] {
+                    "你的底牌是 A 和 K。大盲已下 10，你还没有投入筹码。点跟注补 10，底池就从 15 变为 25。",
+                    "小盲已弃牌。翻出的 A 和你手中的 A 组成一对。对手已经过牌，这轮你也可以过牌，不用再投筹码。",
+                    "转牌 K 让你又多了一对。对手下注 20。加注到 40 指本轮总投入 40，对手再补 20 就能跟注。",
+                    "河牌双方过牌。金边标出你的最佳五张 A、A、K、K、7。你拿到 105，扣除投入的 50，净赢 55。"
+                }[step];
+            }
+            float tx = portrait ? Pad : Pad + fw + (compact ? 14 : 24);
+            float ty = portrait ? y + fh + gap : y;
+            float tw = pw - Pad - tx, th = by - ty - 6;
+            float titleH = Mathf.Min(59, th * .24f);
+            float textSize = compact ? 14 : portrait ? 15 : 20;
+            var name = Left(panel, headline, tx, ty, tw, titleH, Mathf.Min(tw / headline.Length,
+                compact ? 18 : portrait ? 20 : 26), Gold, true);
+            name.name = "tutorial-title";
+            var explanation = Left(panel, body, tx, ty + titleH + 1, tw, th - titleH - 2, textSize, White);
+            explanation.name = "tutorial-prompt";
+            explanation.style.whiteSpace = WhiteSpace.Normal;
+            explanation.style.unityTextAlign = TextAnchor.UpperLeft;
+
+            float back = portrait ? 77 : compact ? 109 : 152;
+            float left = Pad;
+            Tap(panel, "tutorial-prev", trips ? "上一手" : step == 0 ? "退出" : "上一步", left, by,
+                back, bh, Font, () => { if (trips) LessonStep(3); else if (step == 0) Close(); else LessonStep(step - 1); });
+            left += back + gap;
+            if (trips || last)
+            {
+                float extra = portrait ? 106 : compact ? 135 : 195;
+                Tap(panel, "tutorial-extra", trips ? "重看" : "三条比大小", left, by, extra, bh,
+                    portrait ? 14 : Font, () => TripsStep(2), "learn");
+                left += extra + gap;
+            }
+            string action = trips ? "开始练习" : new[] { "跟注 10", "过牌", "加注到 40", "开始练习" }[step];
+            Tap(panel, "tutorial-next", action, left, by, pw - Pad - left, bh, Font + 1, () => {
+                if (last || trips) StartPractice();
+                else LessonStep(step + 1);
+            }, "primary");
+            float resetW = compact || portrait ? 74 : 105;
+            Tap(panel, "tutorial-restart", "从头看", pw - resetW - 59, (TitleH - 43) / 2, resetW, 43,
+                Font - 2, () => LessonStep(0), "bare");
+        }
+
+        void DrawGuidedCards(VisualElement field, TableView view, float w, float h)
+        {
+            int step = lessonIndex;
+            bool final = step == 3;
             var me = view.Seats[0];
-            int[] best = lessonIndex == lesson.Length - 1 ? Evaluator.BestFive(me.First, me.Second, view.Board) : null;
-            Func<int, CardTone> tone = card => best == null ? CardTone.Normal : Array.IndexOf(best, card) >= 0 ? CardTone.Best : CardTone.Gray;
+            int[] best = final ? Evaluator.BestFive(me.First, me.Second, view.Board) : null;
+            CardTone Tone(int value)
+            {
+                if (final) return Array.IndexOf(best, value) >= 0 ? CardTone.Best : CardTone.Gray;
+                int rank = Cards.Rank(value);
+                return step == 0 || rank == 14 || (step == 2 && rank == 13) ? CardTone.Best : CardTone.Normal;
+            }
+            float fs = compact ? 13 : portrait ? 15 : 18;
+            float gap = compact ? 5 : 7, cw = Mathf.Min((w - 7 * gap) / 5, h * .204f);
+            float left = (w - 5 * cw - 4 * gap) / 2, y = h * .17f;
+            Left(field, "公共牌", 14, 0, w * .39f, h * .16f, fs, Muted);
+            Right(field, (final ? "赢得 " : "底池 ") + view.Pot, w * .42f, 0, w * .58f - 14, h * .16f, fs + 2, Gold, true);
             for (int i = 0; i < 5; i++)
             {
-                float x = left + (cw + gap) * i;
-                if (i < view.Board.Length) Card(field, view.Board[i], x, h * .18f, cw, tone:tone(view.Board[i]));
-                else Slot(field, x, h * .18f, cw);
+                float x = left + i * (cw + gap);
+                if (i < view.Board.Length) Card(field, view.Board[i], x, y, cw, tone:Tone(view.Board[i]));
+                else Slot(field, x, y, cw);
             }
-            Box(field, left, h * .51f, w - 2 * left, 1, Hex(0x448672));
-            for (int i = 0; i < 2; i++)
+            Box(field, 12, h * .492f, w - 24, 1, Hex(0x568B75));
+            for (int side = 0; side < 2; side++)
             {
-                var seat = view.Seats[i == 0 ? 0 : 2];
-                float center = w * (i == 0 ? .26f : .74f);
-                Text(field, i == 0 ? "你的底牌" : "大盲的底牌", center - w / 4, h * .52f, w / 2,
-                    h * .15f, font, i == 0 ? Gold : White, TextAnchor.MiddleCenter, true);
-                Card(field, seat.First, center - gap / 2 - cw, h * .68f, cw, tone:tone(seat.First));
-                Card(field, seat.Second, center + gap / 2, h * .68f, cw, tone:tone(seat.Second));
+                var seat = view.Seats[side * 2];
+                float x = side * w / 2;
+                float pwid = Mathf.Min(w * .117f, h * .194f);
+                float start = x + (w / 2 - 2 * pwid - gap) / 2;
+                Text(field, side == 0 ? "你的底牌" : "对手底牌", x, h * .50f, w / 2, h * .113f, fs, side == 0 ? Gold : Muted);
+                for (int i = 0; i < 2; i++)
+                {
+                    int value = i == 0 ? seat.First : seat.Second;
+                    Card(field, value, start + i * (pwid + gap), h * .618f, pwid,
+                        tone:side == 0 ? Tone(value) : final ? CardTone.Gray : CardTone.Normal);
+                }
+                string caption = side == 0 ? new[] { "本轮 0 → 10", "一对 A", "本轮 0 → 40", "两对 · 净赢 55" }[step] :
+                    new[] { "大盲 10", "已过牌", "下注 20", "一对 A" }[step];
+                Text(field, caption, x, h * .88f, w / 2, h * .12f, fs, side == 0 ? Gold : Muted, bold:true);
+                float d = Mathf.Min(30, pwid * .64f);
+                if (step == 0 || step == 2) Chip(field, start - d * .8f, h * .745f, d, side == 0 ? Gold : Hex(0xD97954));
+                else if (final && side == 0) Trophy(field, start - d * 1.38f, h * .744f - d * .57f, d * 1.14f);
+                else if (!final) Icon(field, "check", start - d * 1.25f, h * .744f - d * .5f, d, Mint);
+            }
+        }
+
+        // Equal ranks line up vertically. Grey cards are left out of BestFive.
+        void DrawTrips(VisualElement field, float w, float h, GuidedHand.TripsExample demo)
+        {
+            float fs = compact ? 12 : portrait ? 13 : 17;
+            float cw = Mathf.Min(w * .097f, h * .16f), gap = cw * .14f;
+            float start = (w - 5 * cw - 4 * gap) * .5f;
+            Text(field, "公共牌", 0, 0, w, h * .11f, fs, Muted);
+            for (int i = 0; i < 5; i++)
+                Card(field, demo.Board[i], start + (cw + gap) * i, h * .12f, cw);
+            Box(field, 10, h * .368f, w - 20, 1, Hex(0x568B75));
+            float size = Mathf.Min(w * .093f, h * .166f);
+            float pitch = size * 1.105f;
+            float first = w * .376f, left = w * .102f;
+            float[] xs = { first, first + pitch, first + pitch * 2, first + pitch * 3.35f, first + pitch * 4.58f };
+            void HeaderLabel(string title, float x, bool active)
+            {
+                Text(field, title, x - w * .066f, h * .377f, w * .132f, h * .093f,
+                    Mathf.Min(fs, w * .039f), active ? Gold : Muted, bold:true);
+            }
+            HeaderLabel("底牌", left + pitch, false);
+            HeaderLabel("三条", xs[1] + size / 2, demo.Highlight(0));
+            HeaderLabel("第1张", xs[3] + size / 2, demo.Highlight(3));
+            HeaderLabel("第2张", xs[4] + size / 2, demo.Highlight(4));
+            for (int row = 0; row < 2; row++)
+            {
+                float y = h * (.49f + row * .258f);
+                var hand = row == 0 ? demo.Mine : demo.Other;
+                var five = row == 0 ? demo.MyFive : demo.TheirFive;
+                Text(field, row == 0 ? "你" : "对手", 0, y, left, size * 1.36f, fs, row == 0 ? Gold : White, bold:true);
+                for (int j = 0; j < 2; j++)
+                    Card(field, hand[j], left + j * pitch, y, size,
+                        tone:Array.IndexOf(five, hand[j]) >= 0 ? CardTone.Normal : CardTone.Gray);
+                Icon(field, "forward", w * .317f, y + size * .44f, size * .42f, Muted);
+                for (int j = 0; j < 5; j++)
+                    Card(field, five[j], xs[j], y, size, tone:demo.Highlight(j) ? CardTone.Best : CardTone.Normal);
             }
         }
     }

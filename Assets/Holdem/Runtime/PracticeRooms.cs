@@ -93,25 +93,22 @@ namespace Holdem
             Tap(form, "room-join-tab", "加入房间", half + 8, 0, half, tab, fs,
                 () => RoomTab(false), creating ? "bare" : "selected");
             if (modal != Window.RoomPin)
-            {
                 RoomField(form, "address", "服务器", serverAddress, RoomProtocol.MaxAddressLength, top, width, step, fs);
-                RoomField(form, "nick", "昵称", nickname, 5, top + step, width, step, fs);
-            }
             float submitH = compact ? 48 : portrait ? 58 : 66;
-            float submitY = compact ? h - submitH : portrait ? top + 3 * step + 65 : h - submitH - 46;
+            float submitY = top + 2 * step + (compact ? 49 : portrait ? 65 : 79);
             if (creating)
             {
-                RoomField(form, "pin", "口令", createPin, 4, top + 2 * step, width, step, fs);
+                RoomField(form, "pin", "口令", createPin, 4, top + step, width, step, fs);
                 Tap(form, "room-connect", "创建房间", 0, submitY, width, submitH, fs + 2, ConnectRoom, "primary");
-                string hint = failure ?? (CanHostHere ? "本机开房将自动启动局域网服务 · 仅限可信网络" : "昵称支持中文 · 口令为 4 位数字");
-                var tip = Left(form, hint, 1, top + step * 3, width - 2, submitY - top - 3 * step,
+                string hint = failure ?? (CanHostHere ? "本机开房将自动启动局域网服务 · 仅限可信网络" : "口令为 4 位数字，可直接使用随机口令");
+                var tip = Left(form, hint, 1, top + step * 2, width - 2, submitY - top - 2 * step,
                     fs - 2, failure == null ? Muted : Loss);
                 if (failure != null) tip.name = "room-error";
                 tip.style.whiteSpace = WhiteSpace.Normal;
             }
             else
             {
-                float y = top + 2 * step;
+                float y = top + step;
                 RoomDirectory(form, y, width, h - y);
                 if (portrait) return;
             }
@@ -163,11 +160,15 @@ namespace Holdem
             float buttonsX = width - button * 2 - 17;
             string amount = room.PendingCount > 1 ? " · " + room.PendingCount : "";
             if (compact)
-                Left(banner, room.Applicant + " 申请加入" + amount, 12, 0, buttonsX - 16, h - 4, 16, Gold, true);
+            {
+                var applicant = Left(banner, room.Applicant + " 申请加入" + amount, 12, 0, buttonsX - 16, h - 4, 16, Gold, true);
+                FitNickname(applicant, applicant.text, buttonsX - 16, 16, true);
+            }
             else
             {
                 Left(banner, "加入申请" + amount, 13, 2, buttonsX - 16, (h - 5) * .45f, 14, Gold);
-                Left(banner, room.Applicant, 13, (h - 5) * .45f, buttonsX - 16, (h - 5) * .55f, 19, White, true);
+                var applicant = Left(banner, room.Applicant, 13, (h - 5) * .45f, buttonsX - 16, (h - 5) * .55f, 19, White, true);
+                FitNickname(applicant, room.Applicant, buttonsX - 16, 19, true, inspect:true);
             }
             string id = room.RequestId;
             bool ready = id != handlingRequest && wire != null && !wire.Closed;
@@ -239,10 +240,23 @@ namespace Holdem
             status.style.whiteSpace = WhiteSpace.Normal;
             if (room.Watching)
             {
-                float slot = (width - 8) / 2;
+                // A player who busted keeps the room ledger. Invited observers
+                // without a buy-in must not gain a score button or a score request.
+                int actions = 1 + (room.CanApply ? 1 : 0) + (room.CanScore ? 1 : 0);
+                int columns = Mathf.Max(2, actions);
+                float slot = (width - (columns - 1) * 8) / columns;
+                float x = actions == 1 ? (width - slot) / 2 : 0;
                 if (room.CanApply)
-                    Tap(list, "watch-apply", "入座", 0, y, slot, buttonH, fs, RequestSeat, "primary").SetEnabled(!applyingSeat);
-                Tap(list, "room-out", "退出观战", room.CanApply ? slot + 8 : (width - slot) / 2, y, slot, buttonH, fs, ExitOnline);
+                {
+                    Tap(list, "watch-apply", "入座", x, y, slot, buttonH, fs, RequestSeat, "primary").SetEnabled(!applyingSeat);
+                    x += slot + 8;
+                }
+                if (room.CanScore)
+                {
+                    Tap(list, "room-scores", "房间积分", x, y, slot, buttonH, fs, OpenScores, "learn");
+                    x += slot + 8;
+                }
+                Tap(list, "room-out", "退出观战", x, y, slot, buttonH, fs, ExitOnline);
                 return;
             }
             bool third = AmHost;
