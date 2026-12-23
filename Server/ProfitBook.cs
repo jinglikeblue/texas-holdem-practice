@@ -15,7 +15,8 @@ internal sealed partial class ProfitBook : IDisposable
     Dictionary<string, Standing> standings = new(StringComparer.Ordinal);
     HashSet<string> hands = new(StringComparer.Ordinal);
     // Queue only names and net deltas on storage failure, not private hands.
-    sealed record Deal(string Key, long Time, (string Nick, int Net)[] Results);
+    sealed record Deal(string Key, long Time, SharedBoard.Delta[] Results);
+    string Outbox => Path.Combine(folder, "pending.json");
     readonly Queue<Deal> pending = new();
     bool loaded;
     long written;
@@ -28,6 +29,7 @@ internal sealed partial class ProfitBook : IDisposable
         {
             Acquire();
             Load();
+            Flush();
         }
         catch (Exception e) when (StorageError(e))
         {
@@ -66,11 +68,15 @@ internal sealed partial class ProfitBook : IDisposable
         {
             var change = JsonSerializer.Deserialize<Change>(line);
             if (change == null || string.IsNullOrEmpty(change.Hand) || change.Players == null ||
-                change.Players.Length < 2 || change.Players.Length > RoomProtocol.MaxSeats ||
+                change.Players.Length < 1 || change.Players.Length > RoomProtocol.MaxSeats ||
                 change.Players.Any(s => s == null || !RoomProtocol.ValidName(s.Nick)) ||
                 change.Players.Select(p => p.Nick).Distinct(StringComparer.Ordinal).Count() != change.Players.Length)
                 throw new JsonException("无效的盈利记录");
             if (!seen.Add(change.Hand)) throw new JsonException("重复的盈利记录");
+            // Only an all-same-name hand can produce one row. Its net is zero.
+            if (change.Players.Length == 1 && change.Players[0].Profit !=
+                (rows.GetValueOrDefault(change.Players[0].Nick)?.Profit ?? 0))
+                throw new JsonException("单昵称牌局必须收支平衡");
             foreach (var player in change.Players) rows[player.Nick] = player;
         }
         input.Position = 0;
@@ -82,6 +88,20 @@ internal sealed partial class ProfitBook : IDisposable
         identity = Identity(input);
         standings = rows;
         hands = seen;
+        if (Exists(Outbox))
+        {
+            var deals = JsonSerializer.Deserialize<Deal[]>(File.ReadAllBytes(Outbox));
+            if (deals == null || deals.Length == 0) throw new JsonException("待入账流水无效");
+            foreach (var deal in deals)
+            {
+                if (deal == null || string.IsNullOrWhiteSpace(deal.Key) || deal.Time < 0 ||
+                    deal.Results == null || deal.Results.Length is < 1 or > RoomProtocol.MaxSeats ||
+                    deal.Results.Any(r => r == null || !RoomProtocol.ValidName(r.Nick)) ||
+                    deal.Results.Select(r => r.Nick).Distinct(StringComparer.Ordinal).Count() != deal.Results.Length ||
+                    deal.Results.Sum(r => (decimal)r.Net) != 0) throw new JsonException("待入账结果异常");
+                pending.Enqueue(deal);
+            }
+        }
         loaded = true;
     }
 
@@ -90,8 +110,7 @@ internal sealed partial class ProfitBook : IDisposable
     public void Record(string key, TableView result, long at)
     {
         if (!result.Settled || string.IsNullOrEmpty(key) || (loaded && hands.Contains(key))) return;
-        var deltas = new (string, int)[result.Seats.Length];
-        for (int i = 0; i < deltas.Length; i++) deltas[i] = (result.PlayerName(i), result.Seats[i].Net);
+        var deltas = RoomProfitStore.Totals(result);
         pending.Enqueue(new Deal(key, at, deltas));
         Flush();
     }
@@ -103,12 +122,15 @@ internal sealed partial class ProfitBook : IDisposable
         try
         {
             CheckLease();
+            // A durable queue survives a restart even if the append is blocked.
+            // Already committed hand IDs are ignored when replaying the queue.
+            BoardFiles.Save(Outbox, JsonSerializer.SerializeToUtf8Bytes(pending), overwrite:Exists(Outbox));
             using var output = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
             CheckJournal(output, false);
             output.Position = written;
             while (pending.TryPeek(out var deal))
             {
-                if (hands.Contains(deal.Key)) { pending.Dequeue(); continue; }
+                if (hands.Contains(deal.Key)) { Complete(); continue; }
                 var updates = new Standing[deal.Results.Length];
                 for (int i = 0; i < updates.Length; i++)
                 {
@@ -127,7 +149,7 @@ internal sealed partial class ProfitBook : IDisposable
                 written = output.Position;
                 hands.Add(deal.Key);
                 foreach (var row in updates) standings[row.Nick] = row;
-                pending.Dequeue();
+                Complete();
             }
             output.Dispose();
             changed = File.GetLastWriteTimeUtc(file);
@@ -139,6 +161,13 @@ internal sealed partial class ProfitBook : IDisposable
             Console.Error.WriteLine("盈利榜写入失败，稍后重试 " + ex.Message);
             return false;
         }
+    }
+
+    void Complete()
+    {
+        // Keep the last item queued until the durable outbox is retired.
+        if (pending.Count == 1) File.Delete(Outbox);
+        pending.Dequeue();
     }
 
     public ProfitEntry[] Top()

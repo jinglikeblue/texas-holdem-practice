@@ -82,6 +82,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             if (cmd.Op == "leaders")
             {
                 var board = profits.Rankings();
+                board.QuickRanks = true;
                 board.RequestId = cmd.Id?.Length <= 64 ? cmd.Id : null;
                 peer.Send(board);
                 return;
@@ -114,13 +115,12 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             }
             if (cmd.Op == "create")
             {
-                if (ProfitProblem) { peer.Error("盈利榜存储异常，请先核查数据目录"); return; }
                 if (rooms.Count >= MaxRooms) { peer.Error("房间已满，请稍后重试"); return; }
                 if (cmd.Capacity < RoomProtocol.MinSeats || cmd.Capacity > RoomProtocol.MaxSeats)
                     { peer.Error("房间人数应为 2～9 人"); return; }
                 if (!RoomProtocol.ValidPin(cmd.Pin)) { peer.Error("口令必须是 4 位数字"); return; }
-                if (profits.BeginDeal() == 0 || !Publish(reserve:true, addRoom:true))
-                    { peer.Error("共享榜正在维护或有未核对的旧成绩，请稍后重试"); return; }
+                // Preserve local maintenance counts. A board outage must not block friends.
+                Publish(addRoom:true);
                 string code;
                 do code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
                 while (rooms.ContainsKey(code) || tables.Find(code) != null);
@@ -156,9 +156,10 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
         }
     }
 
-    // Counts are reserved durably before exposing a room or a hold to a client.
+    // Empty permanent tables must not prevent maintenance indefinitely. Their
+    // first occupied seat is published before StartQuick reads the board epoch.
     bool Publish(bool reserve = false, bool addRoom = false) => profits.Shared?.Publish(
-        rooms.Values.Count(r => !r.Persistent) + (addRoom ? 1 : 0), webHosts.Count, webHosts.Count == 1 ? webHosts.Values.First() : "",
+        rooms.Values.Count(r => r.Occupied) + (addRoom ? 1 : 0), webHosts.Count, webHosts.Count == 1 ? webHosts.Values.First() : "",
         manual.Count, manual.Count == 1 ? manual.Values.First().Claim : "", reserve) ?? profits.Ready;
 
     // Each running desktop client can hold the same service open without occupying a seat.
@@ -207,7 +208,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
                 // No hand may settle between reserving a stop and checking the durable outbox.
                 if (!maintenance && !shuttingDown)
                 {
-                    profits.Shared?.RetryIfDue(now);
+                    profits.RetryIfDue(now);
                     foreach (var room in rooms.Values.ToArray())
                     {
                         room.Tick(now);

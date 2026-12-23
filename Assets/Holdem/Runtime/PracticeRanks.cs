@@ -37,7 +37,7 @@ namespace Holdem
                 button.SetEnabled(!retrying);
             }
             if (room.CanScore) Tool("room-scores", "scores", "房间积分与导出", top, OpenScores);
-            Tool("room-leaders", "cup", "联机盈利排行榜", top + size + 6, OpenLeaders);
+            if (QuickRoom) Tool("room-leaders", "cup", "入座即玩盈利榜", top + size + 6, OpenLeaders);
         }
 
         void TableTools(float right, float top)

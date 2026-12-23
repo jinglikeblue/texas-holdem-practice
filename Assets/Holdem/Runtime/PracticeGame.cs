@@ -64,7 +64,7 @@ namespace Holdem
         HandRecord LiveRecord => remoteHand ?? session?.Record;
         TableView View => Reviewing ? replay.Frames[frame] : LiveRecord?.Last;
         bool CanActNow => !Reviewing && Motion == null && View != null && View.YourTurn &&
-            (!OnlineTable || (CanSendMove && !AwayNow && !awayRequest && CurrentTurnReady));
+            (!OnlineTable || (CanSendMove && !AwayNow && !awayRequest && CurrentTurnReady && !ActionExpired));
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")]
@@ -311,10 +311,12 @@ namespace Holdem
                 }
             }
             UpdateMemberActions();
+            UpdateAwayDisplay();
             UpdateTurnAlerts();
             if (dirty) Draw();
             AnimatePocket(Time.unscaledDeltaTime);
             AnimatePreviews();
+            TickShownCards();
             UpdateTableEffects();
             UpdateReactions();
             UpdateScoreTime();
@@ -362,6 +364,8 @@ namespace Holdem
             if (View == null && previewHand != null) ClearPreviews();
             root.Clear();
             elapsedLabel = dealLabel = null;
+            awayDetail = turnWarning = null;
+            warningPainted = false;
             lastClockValue = lastDealValue = -1;
             canvas = Box(root, safeArea.x / density, (lastH - safeArea.yMax) / density, W, H, Back);
             if (View != null)
@@ -383,6 +387,7 @@ namespace Holdem
             SyncBrowserFields();
             if (JoinRequestVisible) AdmissionBanner();
             if (modal != Window.None) Overlay();
+            else if (AwayNow) DrawAwayPrompt();
             if (noticeLife > 0 && !JoinRequestVisible) DrawToast();
         }
 

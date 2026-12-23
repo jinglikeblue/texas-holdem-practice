@@ -54,8 +54,8 @@ namespace Holdem
 
         void PosePocket()
         {
-            if (curls[0] == null) return;
-            foreach (var curl in curls) curl.Pose(peel, Looking);
+            if (curls[0] == null && curls[1] == null) return;
+            foreach (var curl in curls) curl?.Pose(peel, Looking);
             if (peekHint == null) return;
             bool read = Looking && peel >= .74f && !Dealing;
             if (previousRead == read) return;
@@ -67,7 +67,7 @@ namespace Holdem
 
         void AnimatePocket(float dt)
         {
-            if (curls[0] == null) return;
+            if (curls[0] == null && curls[1] == null) return;
             float goal = Looking ? 1 : 0;
             peel = MotionOff ? goal : Mathf.MoveTowards(peel, goal, dt / (Looking ? .30f : .16f));
             PosePocket();
@@ -76,8 +76,11 @@ namespace Holdem
         void BindPrivatePocket(VisualElement table, TableView view)
         {
             var me = view.Seats[0];
+            int shown = ShownMask(0);
+            if (shown == 3) return;
             for (int k = 0; k < 2; k++)
-                curls[k] = new PocketCurl(table, spots.Holes[k], k == 0 ? me.First : me.Second, k, me.Folded);
+                if ((shown & (1 << k)) == 0)
+                    curls[k] = new PocketCurl(table, spots.Holes[k], k == 0 ? me.First : me.Second, k, me.Folded);
             float w = layout.Pocket, x = layout.Hand.x, y = layout.Hand.y;
             if (!view.Settled && !me.Folded)
             {

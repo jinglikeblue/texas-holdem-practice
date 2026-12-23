@@ -527,6 +527,13 @@ dialog.wide{width:min(700px,100vw)}
 .table-preview p{font-size:13px;color:#d3e3ff;line-height:1.65;margin-top:4px}
 .table-preview .mini-label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .quick-inputs{display:grid;gap:15px}
+/* Keep the time control on its own line in both normal and compact forms. */
+.away-form{grid-column:1/-1;display:grid;gap:7px;padding:11px 14px;border-radius:10px;background:#f3f7fc;border:1px solid #dce5f1}
+.away-form .row{justify-content:space-between;gap:8px}
+.away-form .flex{gap:8px}
+.away-form .row[hidden]{display:none}
+.away-form #desk-seconds{width:98px;text-align:center}
+.away-form .sub{font-size:13px;line-height:1.45}
 .quick-inputs .field .sub{width:auto}
 .quick-form .dialog-body{padding-block:18px}
 .quick-form .table-preview{padding-block:14px}

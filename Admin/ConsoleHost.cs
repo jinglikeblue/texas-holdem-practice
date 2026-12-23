@@ -292,7 +292,8 @@ internal sealed class ConsoleHost(AdminSettings settings,History history,UnitCon
                         message+=" #"+d.Id;
                         if(d.Closure!=null)change=$"清退 {d.Closure.Count} 人，退回 {d.Closure.Refund}，结清 {d.Closure.Payout}";
                         else if(m.Table!=null)change=$"{m.Table.Capacity} 人，小盲 {m.Table.SmallBlind}，带入 "+
-                            $"{(m.Table.MinManual?m.Table.BuyMin:m.Table.SmallBlind*80)}–{(m.Table.MaxManual?m.Table.BuyMax:m.Table.SmallBlind*200)}";
+                            $"{(m.Table.MinManual?m.Table.BuyMin:m.Table.SmallBlind*80)}–{(m.Table.MaxManual?m.Table.BuyMax:m.Table.SmallBlind*200)}，"+
+                            (m.Table.AutoAway?$"超时自动暂离 {m.Table.AwaySeconds} 秒":"超时自动暂离已关闭");
                     }
                 }
             }

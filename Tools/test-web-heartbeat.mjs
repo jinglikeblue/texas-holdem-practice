@@ -391,6 +391,23 @@ function verifyPing() {
 }
 verifyPing();
 
+// Simulate a suspended render loop without pausing socket delivery.
+{
+  const tab=bridge(FakeSocket,true);
+  tab.api.HoldemConnect("local",hello);
+  const link=tab.link(), ws=link.ws;ws.open();
+  const message={Type:"state",Protocol:6,HasHand:true,Revision:4,Hand:7,ActingVisit:2,TurnDelayMs:250,TurnMs:0};
+  ws.receive(message);tab.advance(100);ws.receive({...message,TurnDelayMs:150,AwayRemainingMs:300000});
+  tab.advance(3250);
+  const timed=JSON.parse(link.take());
+  assert.equal(timed.TurnDelayMs,0);assert.equal(timed.TurnMs,3100);
+  assert.equal(timed.AgeMs,3250);assert.equal(timed.AwayRemainingMs,296750);
+  ws.receive({...message,AwayExpired:true});ws.receive(message);
+  assert(JSON.parse(link.take()).AwayExpired);assert.equal(link.messages.length,1);
+  tab.api.HoldemDisconnect(0,6);
+  console.log("PASS pending WebGL states preserve elapsed time and away expiry across wake");
+}
+
 const fake=bridge(FakeSocket,true);
 fake.api.HoldemConnect("local",hello);
 const socket=fake.link().ws;

@@ -109,10 +109,12 @@ internal sealed partial class Room
         if (self && !cmd.Away)
         {
             if ((!Persistent && hand == null) || !sender.Away || sender.Left) return "暂离状态已更新";
-            if (cmd.Hand < sender.AwayStartedHand || cmd.Hand > number)
+            if (cmd.Hand < sender.AwayStartedHand || cmd.Hand > number ||
+                cmd.AwaySequence != 0 && cmd.AwaySequence != sender.AwaySequence)
                 return "暂离状态已变化，请重新确认";
             RememberRequest(sender, cmd.Id);
             sender.Away = false;
+            sender.AwaySince = 0;
             if (Persistent && hand == null)
             {
                 allAway = false;
@@ -148,8 +150,7 @@ internal sealed partial class Room
             return "本次行动未超过 1 分钟，或行动已经变化";
         if (target.Away) return "暂离状态已更新";
         RememberRequest(sender, cmd.Id);
-        target.Away = true;
-        target.AwayStartedHand = number;
+        EnterAway(target, now);
         if (force)
             foreach (var p in Everyone)
                 p.Link?.Send(new RoomMessage { Type = "notice", Message = target.Name + " 已由房主设为暂离，本手已弃牌" });
@@ -165,10 +166,20 @@ internal sealed partial class Room
         player.Requests.Enqueue(id);
     }
 
-    bool AutoFold(long now)
+    // One uninterrupted absence spans hands, holds, all-away idle time and
+    // reconnects. Only a fresh transition starts a new five-minute clock.
+    void EnterAway(Player target, long now)
     {
-        if (now < canAct || Current?.Away != true || !hand.FoldForAway(hand.Actor)) return false;
-        Record(now, (int)Math.Clamp(now - canAct, 0, int.MaxValue));
+        target.Away = true;
+        target.AwayStartedHand = number;
+        target.AwaySince = now;
+        target.AwaySequence++;
+    }
+
+    bool AutoFold(long now, bool timedOut = false)
+    {
+        if (now < canAct || Current?.Away != true || !hand.FoldForAway(hand.Actor, timedOut)) return false;
+        Record(now, (int)Math.Clamp(now - canAct, 0, int.MaxValue), timedOut);
         return true;
     }
 

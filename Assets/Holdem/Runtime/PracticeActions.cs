@@ -50,35 +50,41 @@ namespace Holdem
             if (OnlineTable && view.Actor >= 0 && OfflineSeat(view, view.Actor))
             {
                 main = "等待 " + view.PlayerName(view.Actor) + " 重连";
-                hint = "保留 30 秒，超时自动过牌或弃牌";
+                hint = QuickRoom ? "掉线保座 30 秒，到期释放座位" : "保留 30 秒，超时自动过牌或弃牌";
             }
             if (AwayNow)
             {
-                main = "暂离中 · 盲注照扣";
-                hint = view.Seats[0].Folded ? "本手已弃牌，回来后从下一手继续" : "轮到你时自动弃牌，可点「我回来了」";
+                main = "暂离中";
+                hint = "轮到你时自动弃牌，盲注照扣";
             }
             if (OnlineTable && !CanSendMove)
             {
                 main = retrying ? "正在重连" : "正在确认行动";
                 hint = retrying ? "连接恢复后将同步牌局" : "等待服务器响应";
             }
+            Label detailLine;
             if (compact)
             {
                 float titleSize = main.Length >= 10 ? 14 : 16;
                 var title = Text(bar, main, 6, 9, w - 12, 40, titleSize, White, TextAnchor.MiddleCenter, true);
                 if (main.Length >= 10) FitNickname(title, main, w - 12, titleSize, true);
-                var info = Text(bar, hint, 8, 43, w - 16, 54, 14, Muted);
-                info.style.whiteSpace = WhiteSpace.Normal;
+                detailLine = Text(bar, hint, 8, 43, w - 16, 54, 14, Muted);
+                detailLine.style.whiteSpace = WhiteSpace.Normal;
             }
             else if (portrait)
             {
                 Left(bar, main, 16, 17, w - 32, 36, 19, White, true);
-                Left(bar, hint, 16, 55, w - 32, 34, 15, Muted);
+                detailLine = Left(bar, hint, 16, 55, w - 32, 34, 15, Muted);
             }
             else
             {
                 Left(bar, main, 42, 19, w * .43f, 42, 23, White, true);
-                Left(bar, hint, 42, 61, w * .43f, 36, 18, Muted);
+                detailLine = Left(bar, hint, 42, 61, w * .43f, 36, 18, Muted);
+            }
+            if (turn && ActionLimitMs > 0)
+            {
+                turnWarning = detailLine;
+                if (WarnAutoAway) PaintTurnWarning();
             }
 
             if (!turn)
@@ -156,8 +162,9 @@ namespace Holdem
             float cancelW = buttonsW * (compact ? .33f : .29f);
             float costX = compact ? edge + 68 : finalX;
             string verb = view.Price == 0 ? "下注金额" : "加注到";
-            Left(bar, verb, edge, portrait ? editY : 4, portrait ? labelW - 3 : compact ? 69 : 110,
+            turnWarning = Left(bar, verb, edge, portrait ? editY : 4, portrait ? labelW - 3 : compact ? 69 : 110,
                 portrait ? step : 35, portrait ? 15 : fs, White, true);
+            if (WarnAutoAway) PaintTurnWarning();
             if (wide) Right(bar, "本轮已投 " + view.Seats[0].Round, edge + 108, 6, numberW - 108, 35, 16, Muted);
             var cost = portrait ? null : Text(bar, "", costX, compact ? 4 : 6, compact ? inner - 68 : buttonsW,
                 35, compact ? 15 : fs - 1, Gold, compact ? TextAnchor.MiddleRight : TextAnchor.MiddleCenter, true);
@@ -274,6 +281,7 @@ namespace Holdem
                 room.Reserved ? "房主已同意，下一把自动入座" : "已申请入座，等待房主同意";
             if (QuickRoom && applyingSeat && !queued) info = "正在确认入座";
             if (retrying) info = "正在恢复观战";
+            else if (ShowExpiredNotice) info = AwayNotice;
             float textW = small ? w - 16 : w * .48f;
             float tx = small ? 8 : 38;
             var align = small ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
@@ -357,6 +365,12 @@ namespace Holdem
                 subtitle = !main ? "边池赢家" : pot.Winners.Length > 1 ? "平分主池" : "主池赢家";
             }
             string balance = "本手 " + Delta(net);
+            if (CanShowPocket)
+            {
+                ShowEndBar(bar, w, h, result, hand + (subtitle.Length == 0 ? "" : "  ·  " + subtitle),
+                    balance, DeltaColor(net));
+                return;
+            }
             if (compact)
             {
                 var heading = Text(bar, result, 8, h * .15f, w - 16, 54, 17, Gold, TextAnchor.MiddleCenter, true);

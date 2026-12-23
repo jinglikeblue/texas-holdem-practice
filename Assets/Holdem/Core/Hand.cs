@@ -251,14 +251,14 @@ namespace Holdem
 
         // Only the server can take this path, including a big blind entitled to check.
         // An all-in seat has no decision and must keep its right to every pot.
-        public bool FoldForAway(int player)
+        public bool FoldForAway(int player, bool timedOut = false)
         {
             if (Settled || player != Actor || (uint)player >= Count || !players[player].InPlay || Remaining() <= 1)
                 return false;
             players[player].Folded = true;
             Put(player, 0, Move.Fold);
             lastPrice[player] = price;
-            message = roster[player] + " 暂离弃牌";
+            message = roster[player] + (timedOut ? " 行动超时，进入暂离" : " 暂离弃牌");
             FindActor(player);
             return true;
         }

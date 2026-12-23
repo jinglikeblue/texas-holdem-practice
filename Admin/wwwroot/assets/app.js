@@ -79,7 +79,7 @@ const pages={
 // 设计稿统一使用域名占位符，不向示例地址发请求。
 
 const adminEntry=esc(location.origin+'/admin/');
-const names={create:'允许创建好友房',join:'允许加入好友房',quick:'允许入座即玩',notice:'维护公告',message:'公告内容',max:'房间数上限',lan:'局域网监听',port:'监听端口',url:'游戏公开地址',origin:'额外网页来源'};
+const names={autoAway:'超时自动暂离',create:'允许创建好友房',join:'允许加入好友房',quick:'允许入座即玩',notice:'维护公告',message:'公告内容',max:'房间数上限',lan:'局域网监听',port:'监听端口',url:'游戏公开地址',origin:'额外网页来源'};
 const descriptions={create:'不影响管理员创建常驻桌',quick:'控制常驻桌新观战和入座，允许原玩家重连',join:'关闭后原玩家仍可重连',notice:'在游戏大厅显示维护提示'};
 const bootKeys=['port','lan','url','origin'];
 const liveKeys=['create','join','quick','notice','message','max'];
@@ -356,7 +356,7 @@ function banners(){
  return (!connected?strip('bad','管理连接中断，保留上次快照。恢复连接前无法提交操作。','reconnect','重新连接'):'')+
  (readonly?strip('info','观察员可查看运行概览和房间摘要。'):'')+
  (connected&&dashboard.problem?strip('bad',esc(dashboard.problem)):'')+
- (fault?strip('bad','盈利榜存储异常，待入账 '+(dashboard.game?.pending||0)+' 条。暂停创建好友房并阻止停服。',isLocked()?'':'retry','重试写入'):'')+
+ (fault?strip('bad','入座即玩盈利榜存储异常，待入账 '+(dashboard.game?.pending||0)+' 条。暂停常驻桌发牌和停服，好友房可正常开局。',isLocked()?'':'retry','重试写入'):'')+
  (tableFault?strip('bad','常驻桌存储异常，暂停受影响牌桌的入座及下一手发牌，暂不能停服。',isLocked()?'':'retry','重试写入'):'')+
  (waiting?strip('wait','等待好友房结束、常驻桌清空后'+(waiting==='restart'?'重启':'停服')+'，原玩家仍可重连。',readonly||page==='service'?'':'page:service','查看进度'):'')+
  (Object.keys(pending).length?strip('info','有 '+Object.keys(pending).length+' 项启动参数待生效。','pending','查看变更'):'');
@@ -565,7 +565,7 @@ function roomResults(list){
         <div class="quick-cell">${r.closed?`<span class="small">${r.closedAt}</span>`:roomState(r)}
           ${r.next?'<p class="sub"><span class="blue">本手后调整</span></p>':''}</div>
         <div class="quick-actions">${action('room','详情')}${r.closed?'':action('editDesk','调整参数')}${action('report','房间统计')}${r.closed?'':action('closeDesk','关闭房间',true)}</div>
-        ${r.next?`<div class="next-line"><b>本手结束后</b>${esc(r.next.name)} · ${r.next.capacity} 人桌 · 盲注 ${blindText(r.next)} · 带入 ${buyText(r.next)}</div>`:''}
+        ${r.next?`<div class="next-line"><b>本手结束后</b>${esc(r.next.name)} · ${r.next.capacity} 人桌 · 盲注 ${blindText(r.next)} · 带入 ${buyText(r.next)} · ${clockText(r.next)}</div>`:''}
       </div>`;
     }).join('')}</div>`;
 }
@@ -600,21 +600,25 @@ function deskDetails(r){
   const stats=r.closed?[['关闭时间',r.closedAt],['累计手数',r.hand+' 手'],['房间状态','已关闭 · 统计已归档']]:
     [['房间状态',roomState(r)],['在线人数',r.online+' 人（含观战）'],['占用座位',r.seats+' / '+r.capacity],['剩余空位',r.capacity-r.seats+' 席'],['牌局进度',r.hand?'第 '+r.hand+' 手':'尚未发牌']];
   if(r.closure)stats.push(['关房清退',r.closure.count+' 人'],['退回本手投入',num(r.closure.refund)+' 筹码'],['本次结清带出',num(r.closure.payout)+' 筹码']);
-  const notice=next?`<div class="note info table-pending"><b>已通知全桌，本手结束后调整</b><p>${esc(next.name)} · ${next.capacity} 人桌 · 盲注 ${blindText(next)} · 可带入 ${buyText(next)}</p>
+  const notice=next?`<div class="note info table-pending"><b>已通知全桌，本手结束后调整</b><p>${esc(next.name)} · ${next.capacity} 人桌 · 盲注 ${blindText(next)} · 可带入 ${buyText(next)} · ${clockText(next)}</p>
     </div>`:'';
   const buttons=(r.closed||cannotManage()?'':btn('closeDesk:'+r.id,'关闭房间','','red'))+
     (readonly?'':btn('report:'+r.id,'房间统计','file'))+(r.closed||cannotManage()?'':btn('editDesk:'+r.id,'调整参数','sliders','primary'));
   modal('常驻桌详情',tablePreview(r)+(r.closed?'':summaryBox([['在线在座',r.seats-r.queued-r.offline],['等候发牌',r.queued],['离线保座',r.offline],['观战',r.watch]]))+
-    notice+detailList([...stats,['带入范围',buyText(r)+' 筹码'],['默认带入',num(r.buyMax)+' 筹码']])+
+    notice+detailList([...stats,['带入范围',buyText(r)+' 筹码'],['默认带入',num(r.buyMax)+' 筹码'],['行动规则',clockText(r)],['暂离规则','单次超过 5 分钟离座转观战']])+
     `<p class="table-note">${r.closed?'已移出大厅。用相同名称创建新房间时，将分配新编号和独立统计。':'等候发牌和断线保座均占座。新玩家首次发到牌才记录带入，纯观战不会产生积分。空桌在服务重启后仍然保留。'}</p>`,buttons,'sheet');
 }
 // 沿用 QuickTable 的整数筹码预算，为九人同时带入留出空间。
 const maxBuyIn=Math.floor(2147483647/9),maxSmallBlind=Math.floor(maxBuyIn/200);
+// The desk clock limits a decision. The five-minute absence rule is independent.
+function clockText(t){
+  return t.autoAway===false?'自动暂离已关闭':'行动限时 '+(t.awaySeconds||60)+' 秒 · 超时自动暂离';
+}
 function openTableForm(r){
   if(cannotManage()||r?.closed||(!r&&atLimit()))return;
   const data=r?.next||r,sb=data?.sb||5;
   tableForm={instance:dashboard.game.instance,id:r?.id||'',name:data?.name||'',capacity:data?.capacity||6,sb,rev:r?.rev,
-    ...(data?buySettings(data):recommendedBuy(sb))};
+    autoAway:data?.autoAway??true,awaySeconds:data?.awaySeconds||60,...(data?buySettings(data):recommendedBuy(sb))};
   drawTableForm();
 }
 function drawTableForm(){
@@ -636,6 +640,12 @@ function drawTableForm(){
             <input id="desk-max" inputmode="numeric" autocomplete="off" aria-label="最大带入" aria-describedby="table-error" value="${f.buyMax}"></label>
         </div>
         <div class="row range-hint" aria-live="polite"><span>推荐 <output id="desk-bounds"></output>（40–100 BB）</span><span id="desk-default"></span></div>
+      </div>
+      <div class="away-form">
+        <div class="row"><b>超时自动暂离</b>${toggle('autoAway',f.autoAway,'deskTimer')}</div>
+        <label class="row" id="desk-time-field" ${f.autoAway?'':'hidden'}>每次行动限时
+          <span class="flex"><input id="desk-seconds" aria-label="每次行动限时（秒）" inputmode="numeric" autocomplete="off" aria-describedby="table-error" value="${f.awaySeconds}">秒</span></label>
+        <small class="sub">开启后从可行动时开始倒计时。单次暂离超过 5 分钟转为观战，回来后重新计时。</small>
       </div>
       <div id="table-error" role="alert"></div>
     </div><p class="table-note">${explain}</p>`,confirmButtons('saveDesk',r?'保存调整':'创建并上架'),'quick-form');
@@ -661,6 +671,9 @@ function updateTableForm(changedInput=''){
     source.classList.toggle('manual',f[flag]);
     input.setAttribute('aria-invalid',String((valid||f[flag])&&(!f[key]||f[key]>maxBuyIn)));
   }
+  const seconds=$('#desk-seconds'), validSeconds=/^[0-9]{1,4}$/.test(seconds.value)&&Number(seconds.value)>0&&Number(seconds.value)<=3600;
+  if(validSeconds)f.awaySeconds=Number(seconds.value);
+  seconds.setAttribute('aria-invalid',String(f.autoAway&&!validSeconds));
   const reversed=f.buyMin>0&&f.buyMax>0&&f.buyMin>f.buyMax;
   if(reversed)for(const id of ['#desk-min','#desk-max'])$(id).setAttribute('aria-invalid','true');
   $('#desk-bounds').textContent=valid?buyText(recommended):'—';
@@ -673,13 +686,14 @@ function updateTableForm(changedInput=''){
   else if(!f.buyMin||!f.buyMax)error='最小和最大带入都必须填写正整数。';
   else if(f.buyMin>maxBuyIn||f.buyMax>maxBuyIn)error='每次带入不能超过 '+num(maxBuyIn)+' 筹码。';
   else if(reversed)error='最小带入不能高于最大带入。';
+  else if(f.autoAway&&!validSeconds)error='每次行动限时须为 1 至 3600 之间的整数秒数。';
   else if(f.capacity<2||f.capacity>9||!Number.isInteger(f.capacity))error='最大人数必须为 2–9 人。';
   else if(r&&r.seats>f.capacity)error=`已有 ${r.seats} 人占座（含等候和保座），不能缩至 ${f.capacity} 人。`;
   else if(f.instance!==dashboard.game?.instance||f.id&&(!r||r.rev!==f.rev))error='牌桌已关闭或参数已更新，请重新打开。';
   else if(!r&&atLimit())error='已达到房间上限。';
   else if(!title&&($('#desk-name').value||r))error='房间名称不能为空。';
   $('#table-error').textContent=error;
-  const unchanged=r&&!diffs(f,r.next||r,['name','sb','capacity','buyMin','buyMax','minManual','maxManual']).length;
+  const unchanged=r&&!diffs(f,r.next||r,['name','sb','capacity','buyMin','buyMax','minManual','maxManual','autoAway','awaySeconds']).length;
   const save=$('#dialog [data-action="saveDesk"]');
   save.disabled=!!error||!title||!!unchanged||!!cannotManage();
   return !save.disabled;
@@ -689,7 +703,7 @@ function saveDesk(){
   const {id}=tableForm;
   if(!id)return applyDesk();
   const r=liveTable(id);
-  const summary=t=>`${esc(t.name)} · ${t.capacity} 人桌 · 盲注 ${blindText(t)} · 带入 ${buyText(t)}${t.minManual||t.maxManual?'（自定义）':'（推荐）'}`;
+  const summary=t=>`${esc(t.name)} · ${t.capacity} 人桌 · 盲注 ${blindText(t)} · 带入 ${buyText(t)}${t.minManual||t.maxManual?'（自定义）':'（推荐）'} · ${clockText(t)}`;
   modal('确认调整房间参数',`<div class="change"><b>当前 · #${id}</b><p>${summary(r)}</p></div>
     <div class="change"><b class="blue">${r.playing?'本手结束后':'立即生效'}</b><p>${summary(tableForm)}</p></div>
     <p class="sub">${r.next?'本次修改将替换此前尚未生效的调整。':''}在桌筹码保持原值，缩桌不会强制移出玩家。</p>
@@ -701,12 +715,12 @@ async function applyDesk(){
   const f=tableForm;
   await submit(f.id?'quickEdit':'quickCreate',{
     instance:f.instance,table:{code:f.id,tableName:f.name,capacity:f.capacity,smallBlind:f.sb,
-      buyMin:f.buyMin,buyMax:f.buyMax,minManual:f.minManual,maxManual:f.maxManual,tableRevision:f.rev||0}
+      buyMin:f.buyMin,buyMax:f.buyMax,minManual:f.minManual,maxManual:f.maxManual,autoAway:f.autoAway,awaySeconds:f.awaySeconds,tableRevision:f.rev||0}
   },!f.id);
 }
 async function ledger(id){
   const {desk,rows,participants=[]}=await api('report?code='+encodeURIComponent(id));
-  const reason=['在座','离线保座','离桌待结算','已离桌','已出局','本桌结束','弃牌退出','断线超时','关房带出','服务重启'];
+  const reason=['在座','离线保座','离桌待结算','已离桌','已出局','本桌结束','弃牌退出','断线超时','关房带出','服务重启','暂离超时'];
   return {...mapDesk(desk),rows:rows.map(r=>{
     const peer=participants.find(x=>x.owner===r.owner);
     return {...r,bet:r.pending,out:r.cashOut,reason:reason[r.status]||'—',
@@ -764,7 +778,7 @@ function report(r){
     ${items?`<div class="book"><div class="book-line book-head">${labels.map(x=>'<span>'+x+'</span>').join('')}</div>${items}</div>`:
       '<div class="empty">暂无筹码记录。首次发牌才记带入，等候和纯观战不计入。</div>'}
     <div class="row totals"><span class="small">净盈亏 ＝ 累计带出 ＋ 在桌余额 ＋ 待结算 − 累计带入</span><b>全房净额　${signed(net(sum))}</b></div>
-    <p class="sub">仅统计本房间实例的虚拟筹码，不计入好友房盈利榜。同名但编号不同的玩家各自汇总。</p>`,
+    <p class="sub">本桌按玩家编号统计，同名玩家分别汇总。入座即玩盈利榜另按完整昵称累计各桌已结算净额。</p>`,
     btn('room:'+r.id,'返回详情')+(items?btn('exportDesk:'+r.id,'导出 CSV','download','primary'):''),'report');
 }
 function entries(){
@@ -890,7 +904,7 @@ function serviceView(){
     ['常驻桌',running?activeTables().length+' 间 · '+activeTables().filter(r=>r.seats||r.watch||r.playing).length+' 间未空':savedTables.length+' 间待恢复'],
     ['待入账结算',fault?badge(''+(dashboard.game?.pending||0)+' 条待写入','bad'):badge('0 条','good',false)],
     ['常驻桌积分',tableFault?badge('待保存','bad'):running?badge('已保存'):'—'],
-    ['实例盈利榜',fault?badge('写入异常','bad'):running?badge('可写'):'—'],
+    ['入座即玩盈利榜',fault?badge('写入异常','bad'):running?badge('可写'):'—'],
     ['启动配置',Object.keys(pending).length?link('pending','查看待生效参数','right'):'没有待生效的变更']];
   const controls=waiting?
     `<div class="note wait">正在等待好友房结束和常驻桌清空，之后将${waiting==='restart'?'重启':'停服'}。未结束的牌局可继续，原玩家可重连。</div>
@@ -1027,6 +1041,15 @@ async function act(action,arg,target){
     }
     case 'newDesk':openTableForm();break;
     case 'editDesk':openTableForm(liveTable(arg));break;
+    case 'deskTimer':{
+      tableForm.autoAway=!tableForm.autoAway;
+      const button=$('.away-form [role="switch"]');
+      button.setAttribute('aria-checked',String(tableForm.autoAway));
+      button.querySelector('span').textContent=tableForm.autoAway?'开':'关';
+      $('#desk-time-field').hidden=!tableForm.autoAway;
+      $('#desk-seconds').value=tableForm.awaySeconds;
+      updateTableForm();break;
+    }
     case 'resetBuy':tableForm.minManual=tableForm.maxManual=false;updateTableForm();break;
     case 'capacity':
       tableForm.capacity=Number(arg);
@@ -1067,7 +1090,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const t=e.target,k=t.dataset.field;
-  if(['desk-name','desk-sb','desk-min','desk-max'].includes(t.id)){updateTableForm(t.id);return}
+  if(['desk-name','desk-sb','desk-min','desk-max','desk-seconds'].includes(t.id)){updateTableForm(t.id);return}
   if(t.id==='search'||t.id==='filter'){
     search=$('#search').value;filter=$('#filter')?.value||'all';
     if(page==='rooms'){

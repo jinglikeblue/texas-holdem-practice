@@ -32,6 +32,7 @@ namespace Holdem
         sealed class Health
         {
             public string service = null, version = null, boardScope = null;
+            public bool quickRanks = false;
             public int protocol = 0;
         }
 
@@ -185,7 +186,8 @@ namespace Holdem
                 if (Listener(port, out _) != pid || ProcessIdentity(pid) != item.Started) return Unknown(port);
                 item.State = "运行中";
                 item.Protocol = health.protocol;
-                item.BoardScope = health.boardScope;
+                // Old and new hosts use separate, incompatible score histories.
+                item.BoardScope = health.quickRanks ? health.boardScope : "legacy";
                 item.Version = System.Version.TryParse(health.version, out var valid) ? valid.ToString() : "未知";
                 item.Reason = "无法核验本机管理通道，请由启动者管理";
                 if (item.Protocol != RoomProtocol.Version || item.Version != version)
@@ -274,6 +276,8 @@ namespace Holdem
                 request.BuyMax = table.BuyMax;
                 request.MinManual = table.MinManual;
                 request.MaxManual = table.MaxManual;
+                request.AutoAway = table.AutoAway;
+                request.AwaySeconds = table.AwaySeconds;
                 request.TableRevision = table.TableRevision;
                 request.TableStamp = table.TableStamp;
                 request.Offset = table.Offset;

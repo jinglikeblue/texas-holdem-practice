@@ -12,6 +12,9 @@ internal sealed class SavedTable
     public int SmallBlind, Capacity, Hand, LastVisit, Revision = 1;
     public int BuyMin, BuyMax;
     public bool MinManual, MaxManual;
+    // Only configuration survives a restart, never a live player's deadline.
+    public bool AutoAway = true;
+    public int AwaySeconds = QuickTable.DefaultAwaySeconds;
     public long ClosedAt, Refund, PaidOut;
     public int Cleared;
     public long Created;
@@ -24,7 +27,8 @@ internal sealed class SavedTable
         Name = Name, Code = Code, SmallBlind = SmallBlind, Capacity = Capacity,
         Revision = Revision, Closed = Closed, Hand = Hand,
         BuyMin = MinManual ? BuyMin : SmallBlind * 80, BuyMax = MaxManual ? BuyMax : SmallBlind * 200,
-        MinManual = MinManual, MaxManual = MaxManual
+        MinManual = MinManual, MaxManual = MaxManual,
+        SupportsAwayTimer = true, AutoAway = AutoAway, AwaySeconds = AwaySeconds
     };
 
     // Configuration writes use a copy so no observer can see a proposed
@@ -40,6 +44,8 @@ internal sealed class SavedTable
         BuyMax = settings.Maximum;
         MinManual = settings.MinManual;
         MaxManual = settings.MaxManual;
+        AutoAway = settings.AutoAway;
+        AwaySeconds = settings.AwaySeconds;
     }
 
     // No live connections survive a restart. Folded and active players alike
@@ -68,7 +74,7 @@ internal sealed class SavedTable
 }
 
 // Per-service data, outside the web root and independent of the machine-wide
-// friend leaderboard. A corrupt table must not silently become an empty desk.
+// quick-play leaderboard. A corrupt table must not silently become an empty desk.
 internal sealed class QuickStore(string root) : IDisposable
 {
     readonly string folder = Path.Combine(root, "QuickTables");
@@ -94,12 +100,15 @@ internal sealed class QuickStore(string root) : IDisposable
                 if (table == null || !RoomProtocol.Digits(table.Code, 6, 6) ||
                     Path.GetFileNameWithoutExtension(file) != table.Code || !QuickTable.ValidTitle(table.Name) ||
                     table.Capacity is < 2 or > RoomProtocol.MaxSeats || !QuickTable.ValidBlind(table.SmallBlind) ||
-                    !table.Details().ValidRange || table.Next != null && (!table.Next.ValidRange ||
+                    !table.Details().ValidRange || !table.Details().ValidAway ||
+                    table.Next != null && (!table.Next.ValidRange || !table.Next.ValidAway ||
                         !QuickTable.ValidTitle(table.Next.Name) || table.Next.Capacity is < 2 or > 9) ||
                     table.Rows == null || table.Owners == null || table.Rows.Sum(r => r.Net) != 0)
                     throw new InvalidDataException("常驻牌桌数据异常");
+                // Write already registers the recovered copy. A restart during
+                // a hand must reopen that table exactly once.
                 if (table.Recover()) Write(table);
-                saved.Add(table.Code, table);
+                else saved.Add(table.Code, table);
             }
         }
         catch (Exception e) when (StorageError(e))

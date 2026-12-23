@@ -85,20 +85,21 @@ async Task<bool> ServeAsync()
     if (dataDirectory.Equals(webRoot, StringComparison.OrdinalIgnoreCase) ||
         dataDirectory.StartsWith(Path.TrimEndingDirectorySeparator(webRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         throw new ArgumentException("请将 --data-dir 设在网页目录以外");
-    string boardRoot = Path.GetFullPath(testBoard ?? BoardFiles.DefaultRoot);
+    string boardRoot = BoardFiles.QuickRoot(testBoard);
     if (builder.Configuration["restore-board"] is string backup)
     {
         if (!OperatingSystem.IsWindows() || embedded || builder.Configuration["confirm-restore"] != "恢复共享榜")
             throw new ArgumentException("仅允许在所有服务离线时由开服账户明确确认恢复共享榜");
         SharedBoard.Restore(boardRoot, backup, testBoard != null);
-        Console.WriteLine("已核验并恢复共享榜，旧库另存于 Backups，请重新启动服务。");
+        Console.WriteLine("已核验并恢复入座即玩共享榜，原库另存于 Backups，请重新启动服务。");
         return false;
     }
     if (OperatingSystem.IsWindows() && (boardRoot.Equals(webRoot, StringComparison.OrdinalIgnoreCase) ||
         boardRoot.StartsWith(Path.TrimEndingDirectorySeparator(webRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
         throw new ArgumentException("共享榜不能位于网页目录");
-    var legacy = (builder.Configuration["legacy-dir"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
-    builder.Services.AddSingleton(_ => new RoomProfitStore(port, dataDirectory, testBoard, legacy));
+    if (!string.IsNullOrEmpty(builder.Configuration["legacy-dir"]))
+        Console.WriteLine("旧好友房成绩保持独立，不导入入座即玩盈利榜。");
+    builder.Services.AddSingleton(_ => new RoomProfitStore(port, dataDirectory, testBoard));
     builder.Services.AddSingleton(_ => new QuickStore(dataDirectory));
     var operations = new Operations(linkConfig, new BootSettings(port,lan,published??"",extraOrigin??""),dataDirectory,webRoot);
     // An explicit tray restart keeps the service running until the user stops it.
@@ -142,7 +143,7 @@ async Task<bool> ServeAsync()
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
     app.MapGet("/health", (RoomProfitStore scores) => Results.Json(new {
-        health.Service, health.Protocol, health.Version, BoardScope = scores.Scope
+        health.Service, health.Protocol, health.Version, BoardScope = scores.Scope, QuickRanks = true
     }));
     // This small read-only feed is also used by a static IIS game page.
     // No session, room list or management connection is involved.
@@ -244,7 +245,8 @@ async Task<bool> ServeAsync()
     Console.WriteLine("好友房和未完成的牌局只保存在内存。常驻牌桌和房间积分在重启后保留。按 Ctrl+C 关闭服务。");
     Console.WriteLine("服务实例数据目录 " + dataDirectory);
     var scores = app.Services.GetRequiredService<RoomProfitStore>();
-    Console.WriteLine("联机盈利榜数据目录 " + (scores.Shared?.Folder ?? (OperatingSystem.IsWindows() ? "共享库不可用" : dataDirectory)));
+    Console.WriteLine("入座即玩盈利榜数据目录 " + (scores.Shared?.Folder ??
+        (OperatingSystem.IsWindows() ? "共享库不可用" : BoardFiles.QuickRoot(dataDirectory))));
     if (!scores.Ready) tray?.Log("共享榜未就绪，请检查存储和待入账记录");
     tray?.Running(hub, home.TrimEnd('/') + "/");
     await app.WaitForShutdownAsync();

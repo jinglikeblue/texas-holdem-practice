@@ -25,6 +25,9 @@ namespace Holdem
         public string Code, TableName;
         public int Capacity, SmallBlind, TableRevision, Offset, BuyMin, BuyMax;
         public bool MinManual, MaxManual;
+        // Turning off automatic away does not erase the saved number of seconds.
+        public bool AutoAway = true;
+        public int AwaySeconds = QuickTable.DefaultAwaySeconds;
         public long TableStamp;
     }
 

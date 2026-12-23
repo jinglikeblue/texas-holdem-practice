@@ -78,8 +78,14 @@ internal sealed class BoardDb : IDisposable
 // database, reparse point, network path, or a new empty file at an existing site.
 internal static class BoardFiles
 {
-    public static readonly string DefaultRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "HoldemPractice", "Leaderboard");
+    // The friend-room database and its identity must stay intact for backups
+    // and rollback. Never open either generation as the other generation's board.
+    static readonly string Parent = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "HoldemPractice");
+    public static readonly string FriendRoot = Path.Combine(Parent, "Leaderboard");
+    public static readonly string DefaultRoot = Path.Combine(Parent, "QuickLeaderboard");
+    public static string QuickRoot(string testRoot) => string.IsNullOrEmpty(testRoot)
+        ? DefaultRoot : Path.GetFullPath(Path.Combine(testRoot, "QuickLeaderboard"));
     public static bool Error(Exception ex) => ex is IOException or SqliteException or UnauthorizedAccessException or
         InvalidOperationException or JsonException or ArgumentException or OverflowException or FormatException or
         System.Security.SecurityException or NotSupportedException or System.ComponentModel.Win32Exception;

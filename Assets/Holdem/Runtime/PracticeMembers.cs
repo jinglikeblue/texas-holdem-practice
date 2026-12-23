@@ -19,6 +19,11 @@ namespace Holdem
         bool awayRequest => pendingAway != null;
         bool Returning => awayRequest && !pendingAway.Away;
 
+        // A player reconnecting after a skipped deal sees a public frame, but
+        // still owns the away seat. Keep return available without exposing cards.
+        bool OwnAwaySeat => QuickRoom && room.Reserved && MyMember is RoomMember member &&
+            member.Away && !member.Left && !member.Spectating;
+
         bool CurrentTurnReady => room == null || ElapsedSinceRoom >= room.TurnDelayMs;
         bool actionUnlockPending;
         bool CanForce => OnlineTable && AmHost && !Watching && !retrying && !room.BetweenHands &&
@@ -39,6 +44,7 @@ namespace Holdem
             if (forceVisible != CanForce) { forceVisible = !forceVisible; dirty = true; }
             if (awayRequest && awaySent && !retrying && Now > awayDeadline)
             {
+                awayRetry = Returning;
                 ClearAwayRequest();
                 Notify("暂离设置未确认，正在同步，请稍后重试");
                 SendRoom(new RoomCommand { Op = "sync" });
@@ -67,7 +73,8 @@ namespace Holdem
             if (Returning && self != null && !self.Away && room.Code == pendingAwayRoom &&
                 room.YouVisit == pendingAway.TargetVisit) returnedAt = Now;
             if (self == null || room.Code != pendingAwayRoom || room.YouVisit != pendingAway.TargetVisit ||
-                room.Watching || self.Left || (!room.Playing && !QuickRoom) || self.Away == pendingAway.Away ||
+                (room.Watching && !OwnAwaySeat) || self.Left || (!room.Playing && !QuickRoom) || self.Away == pendingAway.Away ||
+                (Returning && pendingAway.AwaySequence != 0 && pendingAway.AwaySequence != room.AwaySequence) ||
                 (pendingAway.Away && (!room.HasHand || pendingAway.Hand != room.Hand)))
             {
                 ClearAwayRequest();
@@ -84,7 +91,7 @@ namespace Holdem
 
         void ToggleAway()
         {
-            if (room == null || room.Watching || Reviewing) return;
+            if (room == null || (room.Watching && !OwnAwaySeat) || Reviewing) return;
             if (Returning)
             {
                 Notify(awaySent ? "正在确认回来，请稍候" : "已记下，重连后恢复");
@@ -94,7 +101,7 @@ namespace Holdem
             if (!returning && (!CanGoAway || Now - returnedAt < .5)) return;
             pendingAwayRoom = room.Code;
             pendingAway = new RoomCommand { Op = "away", Away = !returning, TargetVisit = room.YouVisit,
-                Id = Guid.NewGuid().ToString("N"), Hand = room.Hand };
+                AwaySequence = returning ? room.AwaySequence : 0, Id = Guid.NewGuid().ToString("N"), Hand = room.Hand };
             awaySent = false;
             showRaise = false;
             SyncAwayRequest(MyMember);
@@ -106,10 +113,10 @@ namespace Holdem
 
         void AwayButton(float x, float y, float width, float height)
         {
-            if (room == null || room.Watching) return;
+            if (room == null || (room.Watching && !OwnAwaySeat)) return;
             bool away = AwayNow;
             bool immediate = !away && View?.YourTurn == true;
-            string label = away ? "我回来了" : awayRequest ? "同步中" : immediate ? "暂离并弃牌" : "暂离";
+            string label = Returning ? "正在回来…" : away ? "我回来了" : awayRequest ? "同步中" : immediate ? "暂离并弃牌" : "暂离";
             float icon = portrait || compact ? 19 : 24;
             float fs = Mathf.Min(portrait || compact ? 13 : 17, (width - icon - 12) / label.Length);
             var button = Tap(canvas, "away", label, x, y, width, height, fs, ToggleAway, away ? "primary" : "learn");
@@ -118,7 +125,7 @@ namespace Holdem
             Icon(button, away ? "rest" : "sit-out", iconX, (height - icon) / 2 - 1, icon, away ? Ink : Gold);
             button.tooltip = away ? "取消暂离，已弃手牌无法恢复" : "暂离时轮到你会自动弃牌，盲注照扣";
             // Even if a second tap arrives during reconnect, it must never turn away back on.
-            button.SetEnabled(away || CanGoAway);
+            button.SetEnabled(!Returning && (away || CanGoAway));
         }
 
         void AskManagement(RoomMember player, bool force)
@@ -249,8 +256,14 @@ namespace Holdem
                 string current = room.Table.Name + " · 盲注 " + room.Table.Blinds;
                 bool pendingChange = !string.IsNullOrEmpty(room.Table.Pending);
                 string notice = pendingChange ? current + "    本手后 " + room.Table.Pending : current;
-                float lineHeight = pendingChange ? 45 : 28;
-                var line = Left(panel,notice,Pad,top,w,lineHeight,Font-2,Gold);
+                if (room.Table.SupportsAwayTimer)
+                {
+                    notice = current + " · " + room.Table.Bounds + "\n" + QuickTimeNote(room.Table);
+                    if (pendingChange) notice += "\n本手后 " + room.Table.Pending;
+                }
+                float lineHeight = room.Table.SupportsAwayTimer ?
+                    (compact ? 43 : 51) + (pendingChange ? (portrait ? 45 : 24) : 0) : pendingChange ? 45 : 28;
+                var line = Left(panel,notice,Pad,top,w,lineHeight,compact || portrait ? 13 : 15,Gold);
                 line.style.whiteSpace = WhiteSpace.Normal;
                 top += lineHeight;
             }

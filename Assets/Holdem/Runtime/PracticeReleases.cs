@@ -8,6 +8,10 @@ namespace Holdem
     {
         // Keep player-facing highlights in the build so the history works offline too.
         static readonly string[][] Releases = {
+            new[] { "0.9.26",
+                "派彩后的 5 秒内，可点一下秀左牌、秀右牌或秀两张。秀出后全桌可见，无法撤回。",
+                "入座即玩盈利榜只累计新榜启用后常驻桌的结算。好友房积分仍可查看和导出。",
+                "常驻桌默认限时 60 秒，超时自动暂离。点击中央提示即可回来。单次暂离超过 5 分钟转为观战，回来清零。"},
             new[] { "0.9.25",
                 "点击联机对战直接进入选桌大厅。好友房单独分区，创建和加入各有独立弹窗。",
                 "加入时可输入房号或从列表选房。口令默认隐藏，换房时自动清空。",

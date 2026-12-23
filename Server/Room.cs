@@ -18,6 +18,9 @@ internal sealed class Player
     public bool Reserved, ScoreAccess;
     public bool Public => Watching || Reserved;
     public int AwayStartedHand;
+    public long AwaySince;
+    public int AwaySequence;
+    public bool AwayExpired;
     public readonly Queue<string> Requests = new();
     public readonly List<TableView> Frames = new();
     public readonly HashSet<string> Actions = new();
@@ -213,6 +216,7 @@ internal sealed partial class Room
 
     public string Resume(Peer peer, string token, long now)
     {
+        if (Persistent) CheckQuickClocks(now);
         var p = Everyone.FirstOrDefault(m => !m.Left && m.Secret == token);
         if (p == null || (p.Link == null && p.Deadline <= now)) return "座位保留时间已过，请重新加入";
         if (p.Link != null)
@@ -249,6 +253,7 @@ internal sealed partial class Room
 
     public void Detach(Peer peer, bool leave, long now)
     {
+        if (Persistent) CheckQuickClocks(now);
         var p = peer.Player;
         if (p == null || p.Link != peer) return;
         waitingForHost.RemoveAll(r => r.Peer == peer);
@@ -299,6 +304,10 @@ internal sealed partial class Room
     {
         if (Persistent)
         {
+            // Timer ticks and incoming actions share one gate. Resolve deadlines
+            // first so a packet just after the cutoff cannot beat the next tick.
+            CheckQuickClocks(now);
+            if (p.Left) return null; // The connection now belongs to a spectator.
             if (cmd.Op == "quickSit") { QuickSit(p, cmd, now); return null; }
             if (cmd.Op is "start" or "apply" or "join" or "approve" or "reject" or "kick" or "forceAway")
                 return "常驻牌桌无需房主操作";
@@ -311,6 +320,9 @@ internal sealed partial class Room
             case "apply":
                 var problem = Apply(p, cmd, now);
                 if (problem != null) p.Link?.Send(new RoomMessage { Type = "apply-error", Message = problem });
+                return null;
+            case "show":
+                ShowPocket(p, cmd, now);
                 return null;
             case "preview":
                 // A click never broadcasts the card, updates the revision or advances the deck.
@@ -350,8 +362,6 @@ internal sealed partial class Room
                 if (p != host) return "只有房主可以发牌";
                 if (hand != null) return "牌局已经开始";
                 if (!MayStart(p)) return "至少需要两人在线入座";
-                boardEpoch = profits.BeginDeal();
-                if (boardEpoch == 0) return profits.Error ?? "请先核对旧成绩或等待总榜维护结束";
                 order = people.Where(m => m.Link != null).OrderBy(m => m.Id).ToArray();
                 foreach (var member in order)
                 {
@@ -446,6 +456,7 @@ internal sealed partial class Room
         betweenHands = allAway = false;
         startedAt = now;
         paidAt = 0;
+        shown.Clear();
         handKey = Guid.NewGuid().ToString("N");
         notice = "";
         hand = new Hand(order.Select(m => m.Stack).ToArray(), button, cards,
@@ -468,16 +479,18 @@ internal sealed partial class Room
         Record(now, 0);
     }
 
-    void Record(long now, int ms)
+    void Record(long now, int ms, bool autoAwayFold = false)
     {
         revision++;
         changed = now;
         publicFrame = hand.PublicView();
         publicFrame.ActionMs = ms;
+        publicFrame.AutoAwayFold = autoAwayFold;
         for (int i = 0; i < order.Length; i++)
         {
             var view = hand.RelativeViewFor(i);
             view.ActionMs = ms;
+            view.AutoAwayFold = autoAwayFold;
             order[i].Frames.Add(view);
             order[i].Stack = view.Seats[0].Chips;
             ledger.Update(order[i], number, view.Seats[0], hand.Settled);
@@ -485,7 +498,7 @@ internal sealed partial class Room
         var history = order[0].Frames;
         var state = history[^1];
         var cue = HandCue.From(history.Count == 1 ? null : history[^2], state);
-        // Use the same presentation beats on all clients. Connected turns have no deadline.
+        // All clients share the point at which the next decision becomes legal.
         int duration = cue.MotionMs(state);
         // A fold out of turn must not reset the current player's elapsed time.
         if (history.Count == 1 || state.Actor < 0 || history[^2].Actor != state.Actor)
@@ -495,8 +508,9 @@ internal sealed partial class Room
         }
         if (hand.Settled)
         {
-            // Freeze the original generation, unrotated deltas and time exactly once.
-            if (!Persistent)
+            // Only a dealt quick hand contributes, including visits that left mid-hand.
+            // The original roster and payouts never come from the current seat occupants.
+            if (Persistent)
             {
                 profits.Record(handKey, publicFrame, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), boardEpoch);
                 if (profits.Error != null) notice = profits.Error;
@@ -564,14 +578,6 @@ internal sealed partial class Room
         }
         if (enough)
         {
-            boardEpoch = profits.BeginDeal();
-            if (boardEpoch == 0)
-            {
-                notice = profits.Error ?? "总榜待核查，暂缓发牌";
-                nextStep = now + 2500;
-                Broadcast(now);
-                return;
-            }
             int anchor = survivors.Count + waiting.Length == 2 ? publicFrame.Big : publicFrame.Button;
             int previousSeat = order[anchor].Id;
             survivors.AddRange(waiting);
@@ -611,7 +617,8 @@ internal sealed partial class Room
     void Broadcast(long now, Player catchup = null, bool hostOnly = false, bool onlyCatchup = false)
     {
         var members = people.Select(Describe).ToArray();
-        var viewers = observers.Select(Describe).ToArray();
+        var viewers = observers.Where(p => !Persistent || p.Link != null).Select(Describe).ToArray();
+        var exposures = CanShowNow(now) && shown.Count != 0 ? ShownNow() : null;
         foreach (var p in Everyone)
         {
             if (p.Link == null || (hostOnly && p != host) || (onlyCatchup && p != catchup)) continue;
@@ -626,6 +633,9 @@ internal sealed partial class Room
                 You = watching ? 0 : p.Id, YouVisit = p.Visit, Host = host?.Id ?? 0, Members = members,
                 Observers = viewers, Watching = watching, Playing = hand != null, Message = notice,
                 Table = Persistent ? QuickListing() : null, NextTable = quick?.Next,
+                AwaySequence = p.AwaySequence, AwayExpired = p.AwayExpired,
+                AwayRemainingMs = Persistent && p.Away ? (int)Math.Clamp(
+                    p.AwaySince + QuickTable.AwaySeatMs - now, 0, QuickTable.AwaySeatMs) : 0,
                 MyBuyIn = Persistent ? ledger.Original(p) : 0,
                 Applying = applying, Reserved = p.Reserved || (watching && !p.Watching), CanScore = CanScore(p),
                 EntryBlock = entryBlock,
@@ -650,6 +660,8 @@ internal sealed partial class Room
             {
                 var view = watching ? publicFrame : p.Frames[^1];
                 state.HandKey = handKey + (watching ? "-public" : "-" + p.Visit);
+                state.SupportsShow = true;
+                state.Shown = exposures;
                 state.Names = view.Roster;
                 state.Slots = view.StartingSeats;
                 int offset = watching ? 0 : seat;
@@ -661,6 +673,7 @@ internal sealed partial class Room
                     p.Frames.Take(p.Frames.Count - 1).ToArray();
             }
             p.Link.Send(state);
+            p.AwayExpired = false;
         }
     }
 }

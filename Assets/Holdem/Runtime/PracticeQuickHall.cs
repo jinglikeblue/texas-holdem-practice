@@ -234,7 +234,7 @@ namespace Holdem
             if (selected == null && items.Length > 0) selected = items[0];
             if (selected != null) pickedTable = selected.Code;
             float header = HallTools(listing, items.Length);
-            float detailH = portrait ? 168 : h;
+            float detailH = portrait ? (selected?.SupportsAwayTimer == true ? 191 : 168) : h;
             float listH = h - header - (portrait ? detailH + 9 : 0);
             if (items.Length == 0)
             {
@@ -453,7 +453,9 @@ namespace Holdem
                 // competing with the viewer count or the two action buttons.
                 string smallBlind = "盲注 " + t.Blinds;
                 string range = (t.FixedBuy ? "带入 " : "带入范围 ") + t.Bounds;
-                float infoHeight = stateY - titleH;
+                float infoHeight = stateY - titleH - (t.SupportsAwayTimer ? 23 : 0);
+                if (t.SupportsAwayTimer)
+                    Text(box, QuickTimeNote(t), pad, stateY - 23, inside, 23, 12, Mint).name = "quick-clock-rule";
                 float namesWidth = (smallBlind.Length + range.Length + viewers.Length) * 9.5f + 42;
                 bool wrap = namesWidth > inside;
                 float row = wrap ? infoHeight / 2 : infoHeight;
@@ -468,7 +470,8 @@ namespace Holdem
             else
             {
                 float y = titleH + (compact ? 0 : 11);
-                float step = Mathf.Min(compact ? 31 : 46, (stateY - y) / 3);
+                float clockHeight = t.SupportsAwayTimer ? (compact ? 36 : 49) : 0;
+                float step = Mathf.Min(compact ? 31 : 46, (stateY - y - clockHeight) / 3);
                 if (!compact) Box(box, pad, titleH, inside, 1, Line);
                 string[] labels = { "盲注", "带入范围", "观战" };
                 string[] values = { t.Blinds, t.Bounds, t.Watchers + " 人" };
@@ -484,6 +487,13 @@ namespace Holdem
                     Right(box, values[i], pad + labelW, y, valueW, step,
                         Mathf.Min(compact ? 15 : 20, valueW / (values[i].Length * .61f + 1)), i == 1 ? Gold : White, true);
                     y += step;
+                }
+                if (t.SupportsAwayTimer)
+                {
+                    var rule = Text(box, t.AwayLabel+"\n单次暂离超过 5 分钟转观战", pad, y, inside, clockHeight,
+                        compact ? 12 : 15, Mint, TextAnchor.MiddleLeft);
+                    rule.name = "quick-clock-rule";
+                    y += clockHeight;
                 }
                 if (!compact)
                 {

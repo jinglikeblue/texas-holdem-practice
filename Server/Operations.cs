@@ -82,8 +82,9 @@ internal sealed partial class Room
             Id=Code, Quick=Persistent, Name=table?.Name, Host=host?.Name ?? (!Persistent?people.FirstOrDefault()?.Name:null),
             Sb=table?.SmallBlind??Hand.SmallBlind, BuyMin=table?.Minimum??Hand.BuyIn,
             BuyMax=table?.Maximum??Hand.BuyIn, MinManual=table?.MinManual??false, MaxManual=table?.MaxManual??false,
+            AutoAway=table?.AutoAway??false, AwaySeconds=table?.AwaySeconds??0,
             Seats=people.Count, Capacity=capacity, Online=Everyone.Count(p=>p.Link!=null),
-            Watch=observers.Count, Offline=people.Count(p=>p.Link==null),
+            Watch=Persistent ? OnlineWatchers : observers.Count, Offline=people.Count(p=>p.Link==null),
             Queued=people.Count(p=>p.Link!=null && (p.Reserved||hand!=null&&!order.Contains(p))),
             Hand=number, Playing=hand!=null, Minutes=(int)((Environment.TickCount64-opened)/60000),
             Revision=table?.Revision??0, Stamp=TableStamp, Next=DeskInfo.From(quick?.Next),
@@ -98,6 +99,7 @@ internal sealed partial class Room
             Id=s.Code, Name=s.Name, Quick=true, Closed=true, ClosedAt=s.ClosedAt,
             Capacity=t.Capacity, Sb=t.SmallBlind, BuyMin=t.Minimum, BuyMax=t.Maximum,
             MinManual=t.MinManual, MaxManual=t.MaxManual, Owners=s.Owners.Count, Hand=s.Hand,
+            AutoAway=t.AutoAway, AwaySeconds=t.AwaySeconds,
             Revision=s.Revision, Closure=s.ClosedAt==0?null:new EndInfo(s.Cleared,s.Refund,s.PaidOut)
         };
     }

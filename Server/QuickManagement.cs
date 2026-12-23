@@ -17,7 +17,7 @@ internal sealed partial class RoomHub
 
     Room RestoreTable(SavedTable saved)
     {
-        var room = new Room(saved, tables, profits, () => generation++);
+        var room = new Room(saved, tables, profits, () => { generation++; Publish(); });
         room.RestrictEntry(EntryBlock(true));
         rooms.Add(saved.Code, room);
         generation++;
@@ -82,6 +82,7 @@ internal sealed partial class RoomHub
                     return Reject("房间成员有变化，请重新确认清退人数");
                 room.CloseQuick(true, null);
                 rooms.Remove(saved.Code);
+                Publish();
                 generation++;
                 result.Table = saved.Details();
                 result.Message = "房间已关闭，统计已归档";
@@ -94,8 +95,10 @@ internal sealed partial class RoomHub
                 if (!QuickTable.ValidBlind(req.SmallBlind)) return Reject("请输入筹码可计算范围内的正整数小盲");
                 var settings = new QuickTable {
                     Name = name, Capacity = req.Capacity, SmallBlind = req.SmallBlind,
+                    SupportsAwayTimer = true, AutoAway = req.AutoAway, AwaySeconds = req.AwaySeconds,
                     MinManual = req.MinManual, MaxManual = req.MaxManual, BuyMin = req.BuyMin, BuyMax = req.BuyMax
                 };
+                if (!settings.ValidAway) return Reject("行动限时须为 1 至 " + QuickTable.MaxAwaySeconds + " 的整数秒数");
                 if (!settings.ValidRange) return Reject("带入上下限须为正整数，最小值不得大于最大值，最高 " + QuickTable.MaxBuyIn);
                 settings.BuyMin = settings.Minimum;
                 settings.BuyMax = settings.Maximum;

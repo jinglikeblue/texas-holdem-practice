@@ -122,7 +122,24 @@ mergeInto(LibraryManager.library, {
   HoldemConnect: function (address, greeting) {
     var previous = Module.pokerLink;
     if (previous && previous.stop) previous.stop();
-    var link = { messages: [], closed: false };
+    var link = { messages: [], arrival: [], closed: false };
+    // A background tab can receive several seconds of snapshots before Unity
+    // renders again. Preserve the remaining turn and absence clocks on wake.
+    link.take = function () {
+      var raw = link.messages.shift(), arrival = link.arrival.shift();
+      if (arrival == null) return raw;
+      var delay = Math.floor(performance.now() - arrival);
+      if (delay < 16) return raw;
+      var m = JSON.parse(raw);
+      if (m.HasHand) m.AgeMs = Math.min(2147483647, (m.AgeMs || 0) + delay);
+      if (m.AwayRemainingMs > 0) m.AwayRemainingMs = Math.max(0, m.AwayRemainingMs - delay);
+      if (m.ActingVisit > 0) {
+        var wait = m.TurnDelayMs || 0;
+        m.TurnMs = Math.min(2147483647, (m.TurnMs || 0) + Math.max(0, delay - wait));
+        m.TurnDelayMs = Math.max(0, wait - delay);
+      }
+      return JSON.stringify(m);
+    };
     Module.pokerLink = link;
     try {
       var endpoint = UTF8ToString(address);
@@ -269,11 +286,17 @@ mergeInto(LibraryManager.library, {
         }
         if (state && lastState && link.messages.length && !lastState.Earlier &&
             lastState.Revision === packet.Revision && lastState.Hand === packet.Hand &&
-            lastState.HasHand === packet.HasHand) link.messages.pop();
+            !lastState.AwayExpired && lastState.HasHand === packet.HasHand) {
+          link.messages.pop(); link.arrival.pop();
+        }
         if (state && link.messages.length >= 128) {
           // If a long sleep filled the queue, ask for this seat's complete current
           // hand on the same socket instead of disconnecting and losing its seat.
-          link.messages = link.messages.filter(function (raw) { return JSON.parse(raw).Type !== 'state'; });
+          link.messages = link.messages.filter(function (raw) {
+            var old = JSON.parse(raw);
+            return old.Type !== 'state' && old.Type !== 'show';
+          });
+          link.arrival = link.messages.map(function () { return null; });
           lastState = null;
           if (packet.HasHand && !packet.Earlier) {
             ws.send(JSON.stringify({ Protocol: request.Protocol, Op:'sync' }));
@@ -283,6 +306,7 @@ mergeInto(LibraryManager.library, {
         if (link.messages.length >= 128) { link.stop(); return; }
         lastState = state ? packet : null;
         link.messages.push(e.data);
+        link.arrival.push(state ? received : null);
       };
       ws.onerror = ws.onclose = link.stop;
     } catch (e) { link.closed = true; }
@@ -295,7 +319,7 @@ mergeInto(LibraryManager.library, {
   HoldemRead: function () {
     var link = Module.pokerLink;
     if (!link || !link.messages.length) return 0;
-    var text = link.messages.shift(), size = lengthBytesUTF8(text) + 1;
+    var text = link.take(), size = lengthBytesUTF8(text) + 1;
     var result = _malloc(size);
     stringToUTF8(text, result, size);
     return result;

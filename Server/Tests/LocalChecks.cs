@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Holdem;
+using Holdem.Server;
 
 // Windows integration fixture. The executable under test and the data root are
 // disposable copies. No command is ever issued to a pre-existing service.
@@ -46,6 +47,21 @@ static class LocalChecks
         picker.Stop();
         string claim = Id();
         string board = Path.Combine(temp, "board");
+        // The old friend database cannot seed the new board. Provide one
+        // legitimate quick-table result so the clear/restore tests have data.
+        void Seed(string location, bool quick)
+        {
+            using var writer = new SharedBoard(port, data, location, quickOnly:quick);
+            var snapshot = new LocalStatus();
+            writer.Describe(snapshot, "");
+            writer.Enqueue(new SharedBoard.Deal(snapshot.Board, snapshot.Epoch, Id(), 5,
+                [new(quick ? "新榜" : "旧榜", 20), new("B", -20)]));
+            Check(writer.Healthy);
+        }
+        Seed(board, false);
+        string ranked = BoardFiles.QuickRoot(board);
+        Seed(ranked, true);
+        var old = File.ReadAllBytes(Path.Combine(board, "board.sqlite"));
         var start = new ProcessStartInfo(Path.Combine(root, "Holdem.RoomServer.exe")) {
             CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = root
         };
@@ -119,20 +135,18 @@ static class LocalChecks
         Process second = null;
         try
         {
-            var initial = await Send("status");
-            Check(initial.Ok && initial.NeedsImport && initial.DataPresent && initial.Directory == board);
-            var preview = await Send("preview", initial);
-            Check(preview.Ok && !preview.Exclusions && preview.Preview.Contains("2 个昵称"));
-            var merged = await Send("merge", preview, typed:"确认合并");
-            Check(merged.Ok && File.Exists(merged.Backup));
             var ready = await Send("status");
-            Check(ready.Total == 2 && ready.Ranked == 0 && ready.Content == 1 && !ready.NeedsImport);
+            Check(ready.Ok && ready.DataPresent && ready.Directory == ranked && !ready.NeedsImport);
+            Check(ready.Total == 2 && ready.Ranked == 1 && ready.Content == 1);
+            Check(old.SequenceEqual(File.ReadAllBytes(Path.Combine(board, "board.sqlite"))));
+            Check(File.Exists(Path.Combine(ranked, "friends-before-quick-board.sqlite")));
+            Check(!(await Send("preview", ready)).Ok);
             Check(!(await Send("clear", ready, typed:port.ToString())).Ok);
             Check(!(await Send("clearShared", ready, typed:port.ToString())).Ok);
             if (quickOnly)
             {
                 // Use the exact authenticated pipe used by the packaged client.
-                var baseline = (ready.Board, ready.Epoch, ready.Content, ready.Total, ready.Ranked);
+                var baseline = (ready.Board, ready.Epoch, ready.Content);
                 async Task Restart()
                 {
                     var state = await Send("status");
@@ -143,12 +157,11 @@ static class LocalChecks
                     ready = await Send("status");
                 }
                 await QuickChecks.Run(endpoint, command => Send(command.Op, ready, table:command), Restart, cancel);
-                // Quick-table stacks, departing visits and spectators must
-                // never change the machine-wide friend-room standings.
-                var unchanged = await Send("status");
-                Check(unchanged.Ok && unchanged.Pending == 0 &&
-                    (unchanged.Board, unchanged.Epoch, unchanged.Content, unchanged.Total, unchanged.Ranked) == baseline);
-                Console.WriteLine("PASS quick-table activity and spectators never changed the isolated shared leaderboard");
+                var updated = await Send("status");
+                Check(updated.Ok && updated.Pending == 0 && updated.Board == baseline.Board &&
+                    updated.Epoch == baseline.Epoch && updated.Content > baseline.Content);
+                Check(old.SequenceEqual(File.ReadAllBytes(Path.Combine(board, "board.sqlite"))));
+                Console.WriteLine("PASS quick settlements ranked, friend archive unchanged");
                 return;
             }
             Check((await Send("hold", ready)).Ok);
@@ -188,7 +201,8 @@ static class LocalChecks
                 try
                 {
                     var info = await http.GetFromJsonAsync<JsonElement>($"http://127.0.0.1:{otherPort}/health", cancel);
-                    Check(info.GetProperty("boardScope").GetString() == "machine" && info.EnumerateObject().Count() == 4);
+                    Check(info.GetProperty("boardScope").GetString() == "machine" &&
+                        info.GetProperty("quickRanks").GetBoolean() && info.EnumerateObject().Count() == 5);
                     listening = true;
                 }
                 catch (HttpRequestException) { await Task.Delay(100,cancel); }
@@ -223,11 +237,12 @@ static class LocalChecks
             {
                 using var socket = new ClientWebSocket();
                 var reply = await Exchange(socket, "leaders", socketPort:p);
-                Check(reply.GetProperty("BoardScope").GetString()=="machine" && !reply.TryGetProperty("Ports",out _) &&
+                Check(reply.GetProperty("QuickRanks").GetBoolean() && reply.GetProperty("BoardScope").GetString()=="machine" && !reply.TryGetProperty("Ports",out _) &&
                     !reply.TryGetProperty("Directory",out _) && !reply.TryGetProperty("Instance",out _));
                 return reply;
             }
             var primary = await Board(port);
+            Check(primary.GetProperty("Leaders")[0].GetProperty("Nick").GetString() == "新榜");
             var readOnly = await Board(otherPort);
             Check(primary.GetProperty("BoardEpoch").GetInt64() == readOnly.GetProperty("BoardEpoch").GetInt64());
             Check(primary.GetProperty("BoardVersion").GetInt64() == readOnly.GetProperty("BoardVersion").GetInt64());
@@ -316,7 +331,7 @@ static class LocalChecks
             Check(!(await Send("stop", disconnected)).Ok && !(await Send("stop", beforeDisconnect, typed:LocalRequest.ForceStop)).Ok);
             Check(!(await Send("stop", resumed, typed:"确定")).Ok);
             // Even a confirmed stop must first verify the durable outbox.
-            string pending = Path.Combine(data, "Pending", port.ToString(), "fixture.tmp");
+            string pending = Path.Combine(data, "PendingQuick", port.ToString(), "fixture.tmp");
             File.WriteAllText(pending, "test");
             Check(!(await Send("stop", resumed, typed:LocalRequest.ForceStop)).Ok);
             File.Move(pending, Path.Combine(temp, "saved-fixture"));

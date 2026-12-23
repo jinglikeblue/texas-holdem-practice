@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Holdem
 {
-    public enum BuyInStatus { Playing, Offline, Departing, Left, Eliminated, TableEnded, FoldExit, TimedOut, AdminClosed, Restarted }
+    public enum BuyInStatus { Playing, Offline, Departing, Left, Eliminated, TableEnded, FoldExit, TimedOut, AdminClosed, Restarted, AwayExpired }
 
     // One entry per actual stack received, spanning as many hands as it lasts.
     // No cards, room secrets or seat-resume credentials belong in a score report.
@@ -34,6 +34,7 @@ namespace Holdem
                     case BuyInStatus.TimedOut: return "断线超时";
                     case BuyInStatus.AdminClosed: return "关房带出";
                     case BuyInStatus.Restarted: return "服务重启";
+                    case BuyInStatus.AwayExpired: return "暂离超时";
                     default: return "在桌";
                 }
             }

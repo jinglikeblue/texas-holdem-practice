@@ -239,12 +239,16 @@ namespace Holdem
         public int Capacity, Hand, Revision, Action, Target;
         // One-based public card position. The server rejects the default zero.
         public int BoardSlot;
+        // Voluntary exposure selects original hole positions only, never client-supplied cards.
+        public int ShowMask;
         // TargetVisit never refers to a reusable seat number. TurnId belongs to one decision.
         public int TargetVisit, TurnId, RosterVersion;
         public TableReaction Reaction;
         public int ReactionTravelMs;
         public bool ReactionStill;
         public bool Away;
+        // A delayed return must not clear a later absence during the same hand.
+        public int AwaySequence;
         // Only the desktop web-share socket can pause automatic relaunch on a tray stop.
         public bool CanPauseWeb;
         // An authenticated guest credential is separate from a seat resume token.
@@ -294,8 +298,13 @@ namespace Holdem
         // Only the recipient's own admission status is exposed. A reserved spectator
         // has no private hand until the service actually includes them in a deal.
         public bool Applying, Reserved, CanApply, CanScore;
+        // Only this viewer's own absence clock and conversion to spectator.
+        public int AwaySequence, AwayRemainingMs;
+        public bool AwayExpired;
         public PotLayer[] Pools;
         public CardPreview Preview;
+        public bool SupportsShow;
+        public ShownCard[] Shown;
         public RoomMember[] Observers;
         public int[] Visits;
         public RoomMember[] Members;
@@ -310,6 +319,8 @@ namespace Holdem
         public string Guest, Announcement, EntryBlock;
         public int MyBuyIn;
         public ProfitEntry[] Leaders;
+        // Old protocol-6 servers ranked friend rooms. Only trust an explicit quick-table result.
+        public bool QuickRanks;
         // Optional read-only scope and counters. No private database path, member list or management rights.
         public string BoardScope;
         public long BoardEpoch, BoardVersion;
@@ -328,6 +339,13 @@ namespace Holdem
     {
         public string Nick;
         public long Profit;
+    }
+
+    // Public only during the current payout hold. No second card, rank or private history.
+    [Serializable]
+    public sealed class ShownCard
+    {
+        public int Visit, Slot, Card;
     }
 
     // Only the private response to an individual click can carry this object.

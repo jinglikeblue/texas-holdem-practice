@@ -17,6 +17,14 @@ namespace Holdem
         // snapshots have both flags false and keep following the blinds.
         public int BuyMin, BuyMax;
         public bool MinManual, MaxManual;
+        // Missing saved settings opt in to the default. An older live server
+        // never sets the capability flag and still has unrestricted decisions.
+        public const int DefaultAwaySeconds = 60, MaxAwaySeconds = 3600, AwaySeatMs = 300000;
+        public bool SupportsAwayTimer, AutoAway = true;
+        public int AwaySeconds = DefaultAwaySeconds;
+        public bool ValidAway => AwaySeconds >= 1 && AwaySeconds <= MaxAwaySeconds;
+        public int TurnLimitMs => AutoAway && ValidAway ? AwaySeconds * 1000 : 0;
+        public string AwayLabel => TurnLimitMs > 0 ? "行动限时 " + AwaySeconds + " 秒 · 超时自动暂离" : "自动暂离已关闭";
         public int BigBlind => SmallBlind * 2;
         public int Minimum => MinManual ? BuyMin : SmallBlind * 80;
         public int Maximum => MaxManual ? BuyMax : SmallBlind * 200;

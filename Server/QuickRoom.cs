@@ -11,8 +11,10 @@ internal sealed partial class Room
     readonly QuickStore tableStore;
     public bool Persistent => quick != null;
     public long TableStamp { get; private set; } = 1;
-    int lastButton, lastBig;
+    int lastButton, lastBig, oldestEntryRevision;
+    int OnlineWatchers => observers.Count(p => p.Link != null);
     long retrySave;
+    long retryRanking;
     const string StorageNotice = "房间积分待保存，暂停入座和下一手发牌";
 
     public Room(SavedTable data, QuickStore store, RoomProfitStore profits, Action changed)
@@ -20,6 +22,7 @@ internal sealed partial class Room
     {
         tableStore = store;
         quick = data;
+        oldestEntryRevision = data.Revision;
         number = data.Hand;
         lastVisit = data.LastVisit;
         ledger.Restore(data.Rows);
@@ -29,12 +32,12 @@ internal sealed partial class Room
     {
         var table = quick.Details();
         table.Count = people.Count;
-        table.Watchers = observers.Count;
+        table.Watchers = OnlineWatchers;
         table.Playing = hand != null && !betweenHands;
         table.Hand = number;
         table.Stamp = TableStamp;
         if (quick.Next != null) table.Pending = quick.Next.Name + " · " + quick.Next.Capacity + " 人 · " +
-            quick.Next.Blinds + " · 带入 " + quick.Next.Bounds;
+            quick.Next.Blinds + " · 带入 " + quick.Next.Bounds + " · " + quick.Next.AwayLabel;
         if (seats)
         {
             table.Seats = new int[capacity];
@@ -90,6 +93,7 @@ internal sealed partial class Room
 
     public string QuickJoin(Peer peer, RoomCommand cmd, string guestId, long now)
     {
+        CheckQuickClocks(now);
         if (guestId == null) return "访客身份已过期，请刷新牌桌列表";
         string name = cmd.Nick?.Trim();
         if (RoomProtocol.NameError(name) is string error) return error;
@@ -128,7 +132,10 @@ internal sealed partial class Room
             { Fail("本次入座已处理"); return; }
         RememberRequest(p, cmd.Id);
         if (QuickSavePending) { Fail(StorageNotice); return; }
-        if (cmd.Code != Code || cmd.SmallBlind != quick.SmallBlind || cmd.TableRevision != quick.Revision)
+        // A timer-only change cannot invalidate a buy-in already confirmed by
+        // the visitor. A stale price, room change or unrecognised revision can.
+        if (cmd.Code != Code || cmd.SmallBlind != quick.SmallBlind ||
+            cmd.TableRevision < oldestEntryRevision || cmd.TableRevision > quick.Revision)
             { Fail("牌桌参数已更新，请按新范围重新确认带入"); return; }
         if (people.Count >= capacity) { Fail("最后一席已被占用，可继续观战"); return; }
         if (!QuickListing().Accepts(cmd.BuyIn)) { Fail("请输入本桌带入范围内的整数筹码"); return; }
@@ -164,6 +171,22 @@ internal sealed partial class Room
         if (hand != null || QuickSavePending || quick.Closed || quick.Next != null) return false;
         var ready = people.Where(m => m.Link != null && m.Stack > 0).OrderBy(m => m.Id).ToArray();
         if (ready.Length < 2 || ready.All(m => m.Away)) return false;
+        // Never start a ranked hand without its durable generation. A failed
+        // read retries without spinning in the 50ms game loop.
+        if (now < retryRanking) return false;
+        boardEpoch = profits.BeginDeal();
+        if (boardEpoch == 0)
+        {
+            retryRanking = now + 2500;
+            string problem = profits.Error ?? "入座即玩盈利榜待核查，暂缓发牌";
+            if (notice != problem)
+            {
+                notice = problem;
+                Broadcast(now);
+            }
+            return false;
+        }
+        retryRanking = 0;
         order = ready;
         int anchor = ready.Length == 2 ? lastBig : lastButton;
         int next = anchor == 0 ? RandomNumberGenerator.GetInt32(ready.Length) :
@@ -172,7 +195,7 @@ internal sealed partial class Room
         return true;
     }
 
-    void ReleaseQuick(Player p, long now, bool intentional)
+    void ReleaseQuick(Player p, long now, bool intentional, bool toObserver = false)
     {
         // An explicit exit forfeits even an all-in hand. Losing the connection
         // does not forfeit an all-in player's showdown or delayed refund.
@@ -180,11 +203,27 @@ internal sealed partial class Room
         bool pending = hand != null && !hand.Settled && i >= 0;
         bool fold = pending && !publicFrame.Seats[i].Folded &&
             (intentional || publicFrame.Seats[i].Chips > 0) && hand.FoldForExit(i);
-        p.ExitReason = !intentional ? BuyInStatus.TimedOut : fold ? BuyInStatus.FoldExit : BuyInStatus.Left;
+        p.ExitReason = toObserver ? BuyInStatus.AwayExpired : !intentional ? BuyInStatus.TimedOut :
+            fold ? BuyInStatus.FoldExit : BuyInStatus.Left;
+        if (toObserver)
+        {
+            // Preserve the connection and existing resume deadline, but leave
+            // private frames and unsettled contributions on the old visit.
+            var viewer = new Player {
+                Visit = ++lastVisit, Name = p.Name, GuestId = p.GuestId, Owner = p.Owner,
+                ScoreAccess = p.ScoreAccess, Stack = 0, Watching = true, AwayExpired = true,
+                Secret = p.Secret, Deadline = p.Deadline, Link = p.Link
+            };
+            foreach (string id in p.Requests) RememberRequest(viewer, id);
+            if (viewer.Link != null) viewer.Link.Player = viewer;
+            p.Link = null;
+            observers.Add(viewer);
+        }
         p.Left = true;
         p.Secret = null;
         people.Remove(p);
         observers.Remove(p);
+        if (hand == null) allAway = people.Count > 0 && people.All(m => m.Away || m.Link == null);
         rosterVersion++;
         TableStamp++;
         presenceChanged();
@@ -195,10 +234,26 @@ internal sealed partial class Room
         if (!fold) Broadcast(now);
     }
 
+    // Re-evaluate on the server tick AND before accepting a command. Connection
+    // loss never extends the turn, and five minutes exactly is still in time.
+    void CheckQuickClocks(long now)
+    {
+        foreach (var member in Everyone.Where(p => p.Link == null && p.Deadline <= now ||
+            p.Away && now - p.AwaySince > QuickTable.AwaySeatMs).ToArray())
+        {
+            bool observe = member.Away && (member.Link != null || member.Deadline > now);
+            ReleaseQuick(member, now, intentional:false, toObserver:observe);
+        }
+        var actor = Current;
+        if (!quick.AutoAway || actor == null || actor.Away || actor.Left ||
+            now - canAct < quick.AwaySeconds * 1000L) return;
+        EnterAway(actor, now);
+        AutoFold(now, timedOut:true);
+    }
+
     bool QuickTick(long now)
     {
-        foreach (var member in Everyone.Where(p => p.Link == null && p.Deadline <= now).ToArray())
-            ReleaseQuick(member, now, intentional:false);
+        CheckQuickClocks(now);
         if (QuickSavePending && now >= retrySave)
         {
             PersistQuick();
@@ -230,6 +285,7 @@ internal sealed partial class Room
         hand = null;
         publicFrame = null;
         order = [];
+        if (!Occupied) presenceChanged();
         betweenHands = false;
         allAway = people.Count > 0 && people.All(m => m.Away || m.Link == null);
         if (!StartQuick(now)) Broadcast(now);
@@ -242,7 +298,7 @@ internal sealed partial class Room
         if (hand != null)
         {
             if (!SaveSettings(settings, defer:true)) return StorageNotice;
-            notice = "本手后调整为 " + settings.Name + " · 盲注 " + settings.Blinds + " · 带入 " + settings.Bounds;
+            notice = "本手后调整为 " + settings.Name + " · 盲注 " + settings.Blinds + " · 带入 " + settings.Bounds + " · " + settings.AwayLabel;
         }
         else ApplyQuick(settings);
         foreach (var p in Everyone) p.Link?.Send(new RoomMessage { Type = "notice", Message = notice });
@@ -266,6 +322,8 @@ internal sealed partial class Room
             notice=StorageNotice;
             return false;
         }
+        if (settings == null || settings.Name != quick.Name || settings.Capacity != quick.Capacity ||
+            quick.Details().EntryChanged(settings)) oldestEntryRevision = candidate.Revision;
         quick=candidate;
         TableStamp++;
         return true;

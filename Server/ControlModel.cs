@@ -60,10 +60,11 @@ public sealed record GameRequest
     public RoomPolicy Policy { get; init; }
 }
 
-public sealed record DeskInfo(string Name, int Capacity, int Sb, int BuyMin, int BuyMax, bool MinManual, bool MaxManual)
+public sealed record DeskInfo(string Name, int Capacity, int Sb, int BuyMin, int BuyMax, bool MinManual, bool MaxManual,
+    bool AutoAway, int AwaySeconds)
 {
     public static DeskInfo From(QuickTable t) => t == null ? null :
-        new(t.Name,t.Capacity,t.SmallBlind,t.Minimum,t.Maximum,t.MinManual,t.MaxManual);
+        new(t.Name,t.Capacity,t.SmallBlind,t.Minimum,t.Maximum,t.MinManual,t.MaxManual,t.AutoAway,t.AwaySeconds);
 }
 public sealed record EndInfo(int Count, long Refund, long Payout);
 public sealed record Desk
@@ -77,6 +78,8 @@ public sealed record Desk
     public int BuyMax { get; init; }
     public bool MinManual { get; init; }
     public bool MaxManual { get; init; }
+    public bool AutoAway { get; init; }
+    public int AwaySeconds { get; init; }
     public int Seats { get; init; }
     public int Capacity { get; init; }
     public int Online { get; init; }

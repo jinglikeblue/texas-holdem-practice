@@ -41,9 +41,13 @@ namespace Holdem
                 Notify(current == null ? "房间已关闭" : "座位已满，可继续观战");
                 return;
             }
-            if (current.EntryChanged(buyTable) || current.Revision != buyTable.Revision)
-                OpenBuy(current,true);
-            else if (current.Count != buyTable.Count) { buyTable = current; dirty = true; }
+            if (current.EntryChanged(buyTable)) OpenBuy(current,true);
+            else if (current.Count != buyTable.Count || current.Revision != buyTable.Revision)
+            {
+                // An action clock edit does not change the price or erase typed chips.
+                buyTable = current;
+                dirty = true;
+            }
         }
 
         void BuyPanel()
@@ -53,18 +57,20 @@ namespace Holdem
             {
                 // Fixed stakes have no slider or keyboard. Confirmation still
                 // carries the exact config revision used to display this price.
-                Dialog(470,compact?276:326,"固定带入",Close);
+                Dialog(470,compact?305:355,"固定带入",Close);
                 float space = pw-2*Pad, halfW = (space-10)/2;
                 Text(panel,t.Name+"  ·  盲注 "+t.Blinds,Pad,TitleH,space,41,Font-1,Muted);
                 Text(panel,t.Maximum.ToString("N0")+" 筹码",Pad,TitleH+41,space,62,Font+11,Gold,
                     TextAnchor.MiddleCenter,true).name="fixed-buy";
                 Text(panel,buyChanged?"参数已更新，请重新确认":"首次发牌时计入带入",Pad,TitleH+102,space,36,Font-2,Muted);
+                if (t.SupportsAwayTimer)
+                    Text(panel,QuickTimeNote(t),Pad,TitleH+138,space,42,portrait?12:14,Mint).style.whiteSpace = WhiteSpace.Normal;
                 Tap(panel,"cancel","取消",Pad,ph-65,halfW,50,Font,Close);
                 Tap(panel,"quick-confirm","确认入座",Pad+halfW+10,ph-65,halfW,50,Font,ConfirmBuy,"primary")
                     .SetEnabled(!applyingSeat);
                 return;
             }
-            Dialog(512,compact ? 352 : 466,"选择带入筹码",Close);
+            Dialog(512,compact ? 352 : 496,"选择带入筹码",Close);
             float w = pw-2*Pad, y = TitleH, fs = Font-1;
             string intro = t.Name + "  ·  盲注 " + t.Blinds + "  ·  空 " + (t.Capacity-t.Count) + " 席";
             Left(panel,intro,Pad,y,w,compact?32:45,Mathf.Min(fs,w/(intro.Length*.82f)),Muted);
@@ -95,8 +101,14 @@ namespace Holdem
             }
             float bottom = ph-(compact?57:72);
             float bh = compact?46:54;
+            if (t.SupportsAwayTimer)
+            {
+                float noteTop = y + (compact ? 41 : 52);
+                Text(panel,QuickTimeNote(t),Pad,noteTop,w,compact?29:43,compact||portrait?12:14,Mint)
+                    .style.whiteSpace = WhiteSpace.Normal;
+            }
             if (!compact)
-                Text(panel,"1 BB 为 1 个大盲。首次发牌时计入带入。",Pad,y+51,w,bottom-y-51,14,Muted);
+                Text(panel,"1 BB 为 1 个大盲。首次发牌时计入带入。",Pad,bottom-40,w,37,14,Muted);
             float half = (w-10)/2;
             Tap(panel,"cancel","取消",Pad,bottom,half,bh,Font,Close);
             Tap(panel,"quick-confirm","确认入座",Pad+half+10,bottom,half,bh,Font,ConfirmBuy,"primary");
@@ -221,12 +233,14 @@ namespace Holdem
             EndIdleReactions();
             string hint=AwayNow?"暂离中，点击「我回来了」恢复":room.Reserved?"等待下一把  ·  首次发牌时计入筹码":
                 room.Watching?"观战中  ·  不占座，不扣盲注":"两名在线玩家入座后自动发牌";
+            if (ShowExpiredNotice) hint = AwayNotice;
             Text(parent,hint,0,top+fieldH,w,h-top-fieldH-buttonH,fs-1,Muted).name="room-status";
             int count = 1+(room.CanScore?1:0)+(room.Watching&&!room.Reserved?1:0)+(AwayNow?1:0);
             float bw = (w-(count-1)*8)/count, x0=0, by=h-buttonH;
             if (AwayNow)
             {
-                Tap(parent,"quick-away-back","我回来了",x0,by,bw,buttonH,fs,ToggleAway,"primary");
+                Tap(parent,"quick-away-back",Returning?"正在回来…":"我回来了",x0,by,bw,buttonH,fs,ToggleAway,"primary")
+                    .SetEnabled(!Returning);
                 x0+=bw+8;
             }
             if(room.Watching&&!room.Reserved)

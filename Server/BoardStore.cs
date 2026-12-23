@@ -39,29 +39,32 @@ internal sealed partial class SharedBoard : IDisposable
     public bool Healthy => !disposed && fault == null && !registrationDirty && Pending == 0;
     public string Notice => fault ?? (registrationDirty ? "本机服务状态待同步" : Pending != 0 ? "结算待入账，暂缓发牌" : null);
 
-    public SharedBoard(int port, string data, string testRoot = null, string[] legacy = null)
+    public SharedBoard(int port, string data, string testRoot = null, string[] legacy = null, bool quickOnly = true)
     {
         this.port = port;
         test = !string.IsNullOrEmpty(testRoot);
+        if (!test && !quickOnly) throw new IOException("入座即玩榜不能导入好友房成绩");
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(test ? testRoot : BoardFiles.DefaultRoot));
         file = Path.Combine(folder, "board.sqlite");
-        if (test && (folder.Equals(BoardFiles.DefaultRoot, StringComparison.OrdinalIgnoreCase) ||
-            folder.StartsWith(BoardFiles.DefaultRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+        if (test && new[] { BoardFiles.DefaultRoot, BoardFiles.FriendRoot }.Any(root =>
+            folder.Equals(root, StringComparison.OrdinalIgnoreCase) ||
+            folder.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("隔离测试不得使用正式总榜路径");
         data = Path.GetFullPath(data);
         string live = Path.GetDirectoryName(ProfitBook.DefaultDirectory(port))!;
         if (test && (data.Equals(live, StringComparison.OrdinalIgnoreCase) ||
             data.StartsWith(live + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("隔离测试不得写入正式实例目录");
-        outbox = Path.Combine(data, "Pending", port.ToString());
-        legacyInputs = LegacyInputs(data, legacy ?? Array.Empty<string>());
+        // Old deal IDs, outboxes and journals belong exclusively to friend rooms.
+        outbox = Path.Combine(data, quickOnly ? "PendingQuick" : "Pending", port.ToString());
+        legacyInputs = quickOnly ? [] : LegacyInputs(data, legacy ?? Array.Empty<string>());
         using var self = Process.GetCurrentProcess();
         started = self.StartTime.ToUniversalTime().Ticks;
         string parent = Path.GetDirectoryName(folder);
         if (!test) BoardFiles.PrivateDirectory(parent);
         BoardFiles.PrivateDirectory(folder);
         BoardFiles.PrivateDirectory(data);
-        BoardFiles.PrivateDirectory(Path.Combine(data, "Pending"));
+        BoardFiles.PrivateDirectory(Path.GetDirectoryName(outbox)!);
         BoardFiles.PrivateDirectory(outbox);
         try
         {
@@ -71,7 +74,7 @@ internal sealed partial class SharedBoard : IDisposable
             bool known = ProfitBook.Exists(origin);
             // A machine marker outside the DB directory also protects an entirely
             // removed Leaderboard folder when a previously unused port starts.
-            string machine = Path.Combine(parent, ".leaderboard.origin");
+            string machine = Path.Combine(parent, ".quickleaderboard.origin");
             bool existing = !test && ProfitBook.Exists(machine);
             if (ProfitBook.Exists(MarkerPath))
             {
@@ -250,13 +253,18 @@ internal sealed partial class SharedBoard : IDisposable
             if (Sources(db).Any(Changed)) return 0;
             return ReadStamp(db).Epoch;
         }
-        catch (Exception e) when (BoardFiles.Error(e)) { return 0; }
+        catch (Exception e) when (BoardFiles.Error(e))
+        {
+            fault = "入座即玩盈利榜暂时不可用，暂停发牌";
+            retryAt = Environment.TickCount64 + 3000;
+            return 0;
+        }
     }
 
     public void Record(string key, TableView result, long when, long epoch)
     {
         if (!result.Settled) return;
-        var players = result.Seats.Select((seat, i) => new Delta(result.PlayerName(i), seat.Net)).ToArray();
+        var players = RoomProfitStore.Totals(result);
         Enqueue(new Deal(marker.Id, epoch, key, when, players));
     }
 
@@ -269,7 +277,8 @@ internal sealed partial class SharedBoard : IDisposable
 
     static string Fingerprint(Deal deal)
     {
-        if (deal.Results == null || deal.Results.Length is < 2 or > RoomProtocol.MaxSeats ||
+        // Two visitors with the identical name can yield a single zero-net entry.
+        if (deal.Results == null || deal.Results.Length is < 1 or > RoomProtocol.MaxSeats ||
             deal.Results.Any(p => p == null || !RoomProtocol.ValidName(p.Nick)) ||
             deal.Results.Select(p => p.Nick).Distinct(StringComparer.Ordinal).Count() != deal.Results.Length ||
             deal.Results.Sum(p => (decimal)p.Net) != 0 || deal.Time < 0 || string.IsNullOrWhiteSpace(deal.Hand))

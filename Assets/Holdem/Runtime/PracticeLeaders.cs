@@ -149,6 +149,16 @@ namespace Holdem
         void ReceiveLeaders(RoomMessage response)
         {
             if (!string.IsNullOrEmpty(response.RequestId) && response.RequestId != leaderQuery) return;
+            // Legacy protocol-6 servers return a friend-room ranking on this
+            // command. An old list must never be presented as quick play.
+            if (!response.QuickRanks)
+            {
+                leaderScope = null;
+                leaderEpoch = leaderVersion = 0;
+                LeadersFailed();
+                leaderError = "当前服务不支持入座即玩盈利榜，请升级房间服务";
+                return;
+            }
             if (response.Type == "error")
             {
                 leaderScope = response.BoardScope;
@@ -192,13 +202,15 @@ namespace Holdem
 
         void LeaderPanel()
         {
-            Dialog(608, 745, "联机盈利榜", Close, 47);
+            Dialog(608, 745, "入座即玩盈利榜", Close, 47);
             Trophy(panel, Pad - 2, (TitleH - 43) / 2, 43);
-            float w = pw - 2 * Pad, extra = compact ? 32 : 43;
-            if (pw > 465) Right(panel, "TOP 100", pw - 272, 0, 96, TitleH, 15, Gold, true);
-            var refresh = Tap(panel, "refresh-leaders", "刷新", pw - 147, (TitleH - 40) / 2, 80, 40, Font - 2, RefreshRanks);
+            float w = pw - 2 * Pad, extra = compact ? 52 : 66;
+            if (pw > 535) Right(panel, "TOP 100", pw - 272, 0, 96, TitleH, 15, Gold, true);
+            float refreshW = pw < 420 ? 63 : 80;
+            var refresh = Tap(panel, "refresh-leaders", "刷新", pw - 65 - refreshW, (TitleH - 40) / 2, refreshW, 40, Font - 2, RefreshRanks);
             refresh.tooltip = "自动刷新间隔 5 秒";
-            var origin = Left(panel, LeaderTitle, Pad, TitleH, w, extra, Font - 2, Muted);
+            Left(panel, "仅统计入座即玩的已结算牌局", Pad, TitleH + 2, w, extra / 2, Font - 2, Mint, true);
+            var origin = Left(panel, LeaderTitle, Pad, TitleH + extra / 2 - 2, w, extra / 2, Font - 2, Muted);
             origin.name = "leaders-source";
             origin.style.overflow = Overflow.Hidden;
             origin.style.textOverflow = TextOverflow.Ellipsis;
@@ -210,13 +222,13 @@ namespace Holdem
             var header = Box(panel, Pad, y, w, head, Hex(0x20463C), 7);
             Text(header, "名次", 0, 0, rankW, head, Font - 2, Mint);
             Left(header, "玩家昵称", rankW + 4, 0, nickW, head, Font - 2, Mint);
-            Right(header, "累计盈利", rankW + nickW, 0, amountW, head, Font - 2, Mint);
+            Right(header, "累计净盈利", rankW + nickW, 0, amountW, head, Font - 2, Mint);
             y += head;
             float remaining = ph - y - 13;
             if (leaderRows == null || leaderRows.Length == 0)
             {
                 bool failed = leaderError != null;
-                string message = leaderError ?? (leaderRows == null ? "正在读取排名…" : "暂时没有累计净盈利为正的玩家");
+                string message = leaderError ?? (leaderRows == null ? "正在读取排名…" : "暂无盈利玩家\n参与入座即玩，结算后计入排行");
                 var status = Text(panel, message, Pad + 8, y + remaining * .30f - 25, w - 16, 60,
                     Font, failed ? Loss : Muted);
                 status.name = failed ? "leaders-error" : leaderRows == null ? "leaders-loading" : "leaders-empty";

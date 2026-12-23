@@ -21,6 +21,9 @@ namespace Holdem
         int draftSeats;
         string draftMin, draftMax;
         bool manualMin, manualMax;
+        bool draftAutoAway;
+        string draftSeconds;
+        int lastValidSeconds;
         bool confirmEdit;
         double nextTableRead;
         float tableScroll;
@@ -175,8 +178,8 @@ namespace Holdem
             foreach(var item in managedTables)
             {
                 bool pending=!string.IsNullOrEmpty(item.Pending);
-                float line=narrow?158:114;
-                if (pending) line+=32;
+                float line=narrow?182:138;
+                if (pending) line+=narrow?52:45;
                 var row = Box(list,0,top,width,line-8,Back,10);
                 float action=narrow?0:Mathf.Min(width*.45f,387);
                 float tw=width-25-action;
@@ -186,7 +189,8 @@ namespace Holdem
                 string info="盲注 "+item.Blinds+"   在座 "+item.Count+" / "+item.Capacity+"   观战 "+item.Watchers;
                 Left(row,info,12,38,tw,31,Mathf.Min(fs-1,tw/(info.Length*.77f)),Muted);
                 Left(row,"带入  "+item.Bounds,12,65,tw,29,Mathf.Min(fs-1,tw/20),Gold);
-                if (pending) Left(row,"本手后  "+item.Pending,12,93,tw,28,Mathf.Min(fs-2,tw/30),Gold);
+                Left(row,item.SupportsAwayTimer?item.AwayLabel:"请升级服务以设置行动限时",12,92,tw,25,fs-2,Mint);
+                if (pending) Left(row,"本手后  "+item.Pending,12,116,tw,narrow?50:45,13,Gold).style.whiteSpace=WhiteSpace.Normal;
                 float x=narrow?10:width-action-8, by=narrow?line-61:19;
                 float col=((narrow?width-20:action)-12)/3;
                 if (!item.Closed)
@@ -224,6 +228,9 @@ namespace Holdem
             draftMax=(item?.Maximum??1000).ToString();
             manualMin=item?.MinManual==true;
             manualMax=item?.MaxManual==true;
+            draftAutoAway=item==null || !item.SupportsAwayTimer || item.AutoAway;
+            lastValidSeconds=item!=null && item.ValidAway ? item.AwaySeconds : QuickTable.DefaultAwaySeconds;
+            draftSeconds=lastValidSeconds.ToString();
             confirmEdit=false;
             Open(Window.QuickEdit);
         }
@@ -235,18 +242,20 @@ namespace Holdem
             {
                 int sb=int.Parse(draftSmall);
                 Confirm("确认调整房间？",draftName+" · "+draftSeats+" 人桌 · 盲注 "+sb+" / "+(sb*2)+"\n"+
-                    "带入 "+draftMin+" – "+draftMax+"\n"+
+                    "带入 "+draftMin+" – "+draftMax+" · "+(draftAutoAway?draftSeconds+" 秒自动暂离":"自动暂离已关闭")+"\n"+
                     (editingTable.Playing?"本手结束后生效，保留原有筹码。":"调整将立即生效。")+
                     (editingTable.SmallBlind==sb && editingTable.Minimum==int.Parse(draftMin) &&
                         editingTable.Maximum==int.Parse(draftMax)?"":"等候者需重新确认带入。"),
                     "确认调整",SaveTable,Close);
                 return;
             }
-            Dialog(605,compact?353:565,creatingTable?"创建常驻房间":"调整参数 · "+editingTable.Code,Close);
-            float w=pw-2*Pad, fs=Font-1, y=TitleH+9;
+            Dialog(compact?650:605,compact?353:646,creatingTable?"创建常驻房间":"调整参数 · "+editingTable.Code,Close);
+            float w=pw-2*Pad, fs=Font-1, y=TitleH+(compact?5:9);
+            float firstRow=y;
             float fh=compact?34:48, label=compact?87:92;
             Left(panel,"房间名称",Pad,y,label,fh,fs,Muted);
-            var name=At(panel,new TextField { value=draftName, maxLength=10, name="table-name" },Pad+label,y,w-label,fh);
+            var name=At(panel,new TextField { value=draftName, maxLength=10, name="table-name" },Pad+label,y,
+                (compact?w*.5f:w)-label,fh);
             name.AddToClassList("room-input");
             name.style.fontSize=Font;
             y+=fh+(compact?5:13);
@@ -261,22 +270,25 @@ namespace Holdem
                     ()=>{draftSeats=cap;ValidateTable();},cap==draftSeats?"selected":"");
             }
             y+=fh+(compact?5:13);
-            Left(panel,"小盲",Pad,y,label,fh,fs,Muted);
-            float sw=(w-label)*.42f;
-            var blind=At(panel,new TextField { value=draftSmall, maxLength=10, name="table-small" },Pad+label,y,sw,fh);
+            float bx=compact?Pad+w*.5f+12:Pad, byBlind=compact?firstRow:y;
+            float blindLabel=compact?42:label;
+            Left(panel,"小盲",bx,byBlind,blindLabel,fh,fs,Muted);
+            float sw=compact?116:(w-label)*.42f;
+            var blind=At(panel,new TextField { value=draftSmall, maxLength=10, name="table-small" },bx+blindLabel,byBlind,sw,fh);
             blind.AddToClassList("room-input");
             blind.style.fontSize=Font;
-            Right(panel,"",Pad+label+sw+3,y,w-label-sw-4,fh,fs,Mint,true).name="table-big";
-            y+=fh+(compact?3:9);
+            float bigX=bx+blindLabel+sw+3;
+            Right(panel,"",bigX,byBlind,pw-Pad-bigX,fh,fs,Mint,true).name="table-big";
+            if(!compact)y+=fh+9;
             float by=ph-(compact?51:72), bh=compact?43:53;
             float rangeW=(w-10)*.5f;
-            void Bound(bool low, float bx)
+            void Bound(bool low, float boundX)
             {
                 string suffix = low ? "min" : "max";
-                var caption=Left(panel,"",bx,y,rangeW,compact?22:31,compact?12:14,Muted);
+                var caption=Left(panel,"",boundX,y,rangeW,compact?22:31,compact?12:14,Muted);
                 caption.name="table-source-"+suffix;
                 var box=At(panel,new TextField { value=low?draftMin:draftMax, maxLength=10, name="table-"+suffix },
-                    bx,y+(compact?22:31),rangeW,fh);
+                    boundX,y+(compact?22:31),rangeW,fh);
                 box.AddToClassList("room-input");box.style.fontSize=Font;
                 box.RegisterValueChangedCallback(e=>{
                     if(low){manualMin=true;draftMin=e.newValue;}
@@ -292,7 +304,37 @@ namespace Holdem
                 ValidateTable();
             },"learn");
             y+=compact?28:43;
-            Left(panel,"",Pad,y,w,by-y-2,fs-2,Muted).name="table-error";
+            // In compact landscape, put the clock and its switch on one line.
+            float clockH=compact?42:49;
+            float blockH=compact?clockH:portrait?102:76;
+            var group=Box(panel,Pad,y,w,blockH,Hex(0x20493F),10);
+            Border(group,Hex(0x53806D));
+            SwitchRow(group,"table-auto-away","超时自动暂离",draftAutoAway,10,0,
+                portrait?w-22:w*.49f-15,clockH,fs,()=>{
+                    if(tableTask!=null)return;
+                    draftAutoAway=!draftAutoAway;
+                    draftSeconds=lastValidSeconds.ToString();
+                    dirty=true;
+                });
+            if(draftAutoAway)
+            {
+                float rowX=portrait?11:w*.52f, rowY=portrait?clockH:0;
+                Left(group,"每次行动限时",rowX,rowY,w-rowX-125,clockH,fs-1,White);
+                var seconds=At(group,new TextField {value=draftSeconds,name="table-away-seconds"},
+                    w-116,rowY+4,76,clockH-8);
+                seconds.AddToClassList("room-input");
+                seconds.style.fontSize=Font;
+                seconds.RegisterValueChangedCallback(evt=>{
+                    draftSeconds=evt.newValue;
+                    if(ValidSeconds(out int validSeconds))lastValidSeconds=validSeconds;
+                    ValidateTable();
+                });
+                Right(group,"秒",w-38,rowY,25,clockH,fs,Muted);
+            }
+            if(!compact && !portrait)
+                Left(group,"单次暂离超过 5 分钟转观战，回来后重新计时。",11,clockH-1,w-18,23,14,Muted);
+            y+=blockH;
+            Left(panel,"",Pad,y,w,by-y-2,compact?12:fs-2,Muted).name="table-error";
             float half=(w-10)/2;
             Tap(panel,"cancel","取消",Pad,by,half,bh,Font,Close);
             Tap(panel,"table-save",creatingTable?"创建并上架":"保存调整",Pad+half+10,by,half,bh,Font,()=>{
@@ -306,6 +348,9 @@ namespace Holdem
             blind.RegisterValueChangedCallback(e=>{draftSmall=e.newValue;ValidateTable();});
             ValidateTable();
         }
+
+        bool ValidSeconds(out int value) => QuickTable.Positive(draftSeconds,out value) &&
+            value<=QuickTable.MaxAwaySeconds;
 
         bool ValidateTable()
         {
@@ -333,16 +378,19 @@ namespace Holdem
                 !QuickTable.ValidTitle(draftName.Trim())?"请填写 1 至 10 字的房间名称":
                 !lowOK || !highOK ? "带入需为 1 至 "+QuickTable.MaxBuyIn.ToString("N0")+" 之间的整数" :
                 low>high ? "最小带入不能大于最大带入" :
+                draftAutoAway&&!ValidSeconds(out _)?"请输入 1 至 3600 之间的整数秒数":
                 editingTable!=null && editingTable.Count>draftSeats?"在座及保座共 "+editingTable.Count+" 人，不能缩桌":null;
             var note=panel.Q<Label>("table-error");
             note.style.whiteSpace=WhiteSpace.Normal;
             note.style.color=error==null?Muted:Loss;
-            note.text=error??(editingTable==null?"空桌也会保留，满两人自动发牌。":
-                editingTable.Playing?"本手结算后生效，现有筹码数不变。":"立即生效，现有筹码数不变。");
+            string applies=editingTable==null?"满两人自动发牌。":
+                editingTable.Playing?"本手结束后生效。":"保存后立即生效。";
+            note.text=error??applies+(portrait||compact?"单次暂离超过 5 分钟转观战。":"空桌和配置会保留。");
             bool enabled=error==null && tableTask==null && (editingTable==null||editingTable.Name!=draftName.Trim()||
                 editingTable.SmallBlind!=sb||editingTable.Capacity!=draftSeats||
                 editingTable.Minimum!=low||editingTable.Maximum!=high||
-                editingTable.MinManual!=manualMin||editingTable.MaxManual!=manualMax);
+                editingTable.MinManual!=manualMin||editingTable.MaxManual!=manualMax||
+                editingTable.AutoAway!=draftAutoAway||editingTable.AwaySeconds!=lastValidSeconds);
             panel.Q<Button>("table-save").SetEnabled(enabled);
             return enabled;
         }
@@ -354,6 +402,7 @@ namespace Holdem
                 Op=editingTable==null?"quickCreate":"quickEdit", Code=editingTable?.Code,
                 TableRevision=editingTable?.Revision??0, Capacity=draftSeats,
                 TableName=draftName.Trim(), SmallBlind=int.Parse(draftSmall),
+                AutoAway=draftAutoAway, AwaySeconds=lastValidSeconds,
                 BuyMin=int.Parse(draftMin), BuyMax=int.Parse(draftMax), MinManual=manualMin, MaxManual=manualMax
             });
             panel.Query<Button>().ForEach(b=>b.SetEnabled(false));

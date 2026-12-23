@@ -153,10 +153,23 @@ async function test(){
   for(const text of ['','0','401.2','1501','238609295']){
     await page.fill('#desk-min',text);assert(await page.locator('[data-action="saveDesk"]').isDisabled());
   }
-  await page.fill('#desk-min','300');await shot('new');await click('saveDesk');
+  await page.fill('#desk-min','300');
+  // Each desk owns an integer turn limit independent of its buy-in range.
+  const timer=page.locator('.away-form [role="switch"]'),seconds=page.locator('#desk-seconds');
+  assert.equal(await timer.getAttribute('aria-checked'),'true');assert.equal(await seconds.inputValue(),'60');
+  for(const bad of ['0','-1','1.25','','3601']) {
+    await seconds.fill(bad);
+    assert(await page.locator('[data-action="saveDesk"]').isDisabled());
+  }
+  await seconds.fill('45');await timer.click();
+  assert.equal(await timer.getAttribute('aria-checked'),'false');assert(!await seconds.isVisible());
+  await timer.click();assert.equal(await seconds.inputValue(),'45');
+  await shot('new');await click('saveDesk');
   await page.waitForSelector('.quick-actions');await shot('rooms');
   let desk=(await snapshot()).rooms.find(d=>d.name==='松月桌');
   assert.equal(desk.buyMin,300);assert.equal(desk.buyMax,1500);assert(desk.minManual&&desk.maxManual);
+  assert.equal(desk.autoAway,true);assert.equal(desk.awaySeconds,45);
+  console.log('PASS desk limit default, invalid values, switch, custom seconds and server readback');
   // Reserve the snapshot's temporary name in this isolated store to emulate
   // a failed replacement without changing file permissions on any user's data.
   const failPath=file('data/QuickTables/'+desk.id+'.json.new');

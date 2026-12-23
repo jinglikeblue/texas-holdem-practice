@@ -63,8 +63,9 @@ static class BoardChecks
         File.WriteAllText(FileAt(29375), first + Old("B", 120, 2));
         File.WriteAllText(FileAt(29376), Old("C", -40, 3));
         File.WriteAllText(FileAt(29377), first);
-        using (var a = new SharedBoard(29375, Folder(29375), path, [Folder(29377)]))
-        using (var b = new SharedBoard(29376, Folder(29376), path))
+        // Legacy import remains testable only in explicitly isolated old-format boards.
+        using (var a = new SharedBoard(29375, Folder(29375), path, [Folder(29377)], quickOnly:false))
+        using (var b = new SharedBoard(29376, Folder(29376), path, quickOnly:false))
         {
             var draft = State(a);
             Check(draft.NeedsImport && a.BeginDeal() == 0);
@@ -176,7 +177,7 @@ static class BoardChecks
         // with different deltas must block the entire import, not just one row.
         Directory.CreateDirectory(Folder(29380));
         File.WriteAllText(FileAt(29380), "{bad");
-        using (var verify = new SharedBoard(29380, Folder(29380), path))
+        using (var verify = new SharedBoard(29380, Folder(29380), path, quickOnly:false))
         {
             var draft = State(verify);
             verify.Preview(draft);
@@ -190,7 +191,7 @@ static class BoardChecks
         }
         Directory.CreateDirectory(Folder(29381));
         File.WriteAllText(FileAt(29381), Old("A", 160, 1));
-        using (var conflict = new SharedBoard(29381, Folder(29381), path))
+        using (var conflict = new SharedBoard(29381, Folder(29381), path, quickOnly:false))
         {
             var preview = State(conflict);
             conflict.Preview(preview);

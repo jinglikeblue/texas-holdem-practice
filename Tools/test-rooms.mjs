@@ -41,6 +41,7 @@ class Client {
         this.probed = true; this.pongs.push(data.RequestId);
       }
       else if (data.Type === "leaders") {
+        assert.equal(data.QuickRanks,true,"legacy friend scores must not masquerade as quick rankings");
         // The public list shares a game socket, but never carries a private room snapshot.
         assert.ok(Array.isArray(data.Leaders) && data.Leaders.length <= 100);
         assert.ok(data.Leaders.every(row => row.Nick && row.Profit > 0));
@@ -513,9 +514,11 @@ async function invitationChecks() {
   assert.equal((await owner.scores()).length,2);
   const full=await connect({...link,Nick:"Sean"});
   assert.ok(full.state.Watching&&!full.state.Applying&&!full.state.CanApply&&!full.state.Reserved);
-  // Both tool buttons must work on the same connection, without giving a spectator access to scores.
+  // Old clients may still query the public quick ranking on a friend socket.
+  // It must not contain friend hands or grant spectator access to scores.
   const [publicList, seatedList] = await Promise.all([full.leaders(), owner.leaders()]);
   assert.deepEqual(publicList, seatedList);
+  assert.deepEqual(publicList, []);
   await full.reject({Op:"scores"}, /入座/);
   assert.equal((await owner.scores()).length, 2);
   assert.deepEqual(await owner.leaders(), seatedList);

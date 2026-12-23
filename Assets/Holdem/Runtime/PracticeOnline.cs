@@ -476,6 +476,7 @@ namespace Holdem
                         SendRoom(new RoomCommand { Op = "sync" });
                     }
                     else if (packet.Type == "preview") ReceivePreview(packet);
+                    else if (packet.Type == "show" || packet.Type == "show-error") ReceiveShow(packet);
                     else if (packet.Type == "leaders" || (packet.Type == "error" && !string.IsNullOrEmpty(packet.BoardScope)))
                     {
                         if (modal == Window.Leaders && fetchingLeaders && packet.RequestId == leaderQuery)
@@ -508,6 +509,7 @@ namespace Holdem
                             }
                             if (pendingAway?.Id == packet.RequestId)
                             {
+                                awayRetry = Returning;
                                 ClearAwayRequest();
                                 Notify(packet.Message);
                                 SendRoom(new RoomCommand { Op = "sync" });
@@ -617,9 +619,11 @@ namespace Holdem
             friendAttempt = Window.None;
             creating = friendLocal = joinPinVisible = false;
             createPin = "";
+            SyncAwayDisplay(self);
             if (room.Watching || self.Away) { showRaise = false; EndPeek(); }
             connecting = retrying = awaitingApproval = false;
             SyncAwayRequest(self);
+            SyncShownCards(message, sync);
             if (modal == Window.Scores) RefreshScores();
             handlingRequests.RemoveWhere(id => !HasApplication(id));
             if (modal == Window.Applications && (!MultipleApplications || WaitingForSeat)) modal = Window.None;
@@ -761,6 +765,8 @@ namespace Holdem
             resumeToken = inviteUrl = null;
             connecting = retrying = awaitingApproval = applyingSeat = false;
             ClearReactions();
+            ClearShownCards();
+            ClearAwayDisplay();
             lastReactionId = 0;
             reactionReadyAt = 0;
             handlingRequests.Clear();

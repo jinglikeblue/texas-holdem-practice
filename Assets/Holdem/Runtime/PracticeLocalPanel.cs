@@ -94,7 +94,7 @@ namespace Holdem
             Border(box, Hex(0x357360));
             float bw = w - 26;
             y += 7;
-            Left(content, "本机共享榜", 13, y, bw * .58f, row + 5, fs + 2, Mint, true);
+            Left(content, "入座即玩共享榜", 13, y, bw * .58f, row + 5, fs + 2, Mint, true);
             string scope = services == null ? "检查中…" : activePorts?.Length > 0 ? activePorts.Length + " 个服务接入" : "未确认接入";
             Right(content, scope, 13 + bw * .46f, y, bw * .54f, row + 5, fs - 1, Muted);
             y += row + 5;
@@ -214,7 +214,7 @@ namespace Holdem
                 if (s.Running)
                     LineOfText(s.BoardScope == "machine" ? "已接入本机共享榜" : s.BoardScope == "local" ? "独立榜" :
                         s.BoardScope == "unavailable" ? "共享榜不可用" :
-                        s.Version != "未知" ? "旧版独立榜 · 未接入" : "榜单接入待确认", s.BoardScope == "machine" ? Mint : Gold);
+                        s.Version != "未知" ? "旧版服务 · 请升级后查看新榜" : "榜单接入待确认", s.BoardScope == "machine" ? Mint : Gold);
                 if (!s.Free && !s.Stopped)
                 {
                     string Stamp() => s.Started <= 0 ? "未知" : DateTime.FromFileTime(s.Started).ToString("MM-dd HH:mm:ss");
@@ -275,7 +275,7 @@ namespace Holdem
             var item = targetService;
             bool clear = confirmOp == "clearShared", merge = confirmOp == "merge", start = confirmOp == "start";
             bool force = confirmOp == "stop";
-            string title = clear ? "清空本机共享榜？" : merge ? "核对旧榜合并" : start ? "启动服务器" : "强制关闭服务器？";
+            string title = clear ? "清空入座即玩共享榜？" : merge ? "核对旧榜合并" : start ? "启动服务器" : "强制关闭服务器？";
             void Cancel() => Open(Window.LocalServices);
             float forceHeight = compact ? 272 : portrait ? 306 : 320;
             Dialog(clear || merge ? 650 : 530, clear || merge ? 505 : force ? forceHeight : 315, title, Cancel);
@@ -330,8 +330,8 @@ namespace Holdem
             Paragraph("接入端口  " + string.Join("、", state.Ports ?? Array.Empty<int>()), Gold, true);
             if (clear)
             {
-                Paragraph($"将清空本机全部 {state.Total} 个昵称的累计盈亏，包括已停服端口的成绩、亏损、持平和未上榜记录。所有接入服务将从 0 开始记分。", White);
-                Paragraph("先保存并校验完整数据库备份。其他电脑、未接入的旧榜、昵称设置、单机牌谱和已导出的积分文件保留。", Muted);
+                Paragraph($"将清空本机入座即玩的全部 {state.Total} 个昵称的累计盈亏，包括已停服端口的成绩、亏损、持平和未上榜记录。所有接入服务将从 0 开始记分。", White);
+                Paragraph("先保存并校验入座即玩榜备份。旧好友房榜、每桌积分、其他主机的榜单和已导出的文件保留。", Muted);
             }
             else
             {

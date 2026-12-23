@@ -43,7 +43,7 @@ namespace Holdem
 
         bool CanShowDecision(int index)
         {
-            if (Reviewing || Motion != null || Collecting != null || View.Settled) return false;
+            if (Reviewing || Motion != null || Collecting != null || View.Settled || ActionExpired) return false;
             if (!OnlineTable) return true;
             var actor = SeatMember(index);
             return !retrying && CurrentTurnReady && actor != null && actor.Connected && !actor.Away;
@@ -76,7 +76,9 @@ namespace Holdem
                 p.ClosePath();
                 p.Fill();
             };
-            elapsedLabel = Text(turnBadge, "", arrow + h * .18f, -1.4f, w - h * .85f, h, h * .53f,
+            bool countdown = ActionLimitMs > 0;
+            if (countdown) mark.style.display = DisplayStyle.None;
+            elapsedLabel = Text(turnBadge, "", countdown ? 0 : arrow + h * .18f, -1.4f, w - h * .85f, h, h * .53f,
                 Hex(0x36290E), TextAnchor.MiddleCenter, true);
             elapsedLabel.name = "action-seconds";
             RefreshActionBadge();
@@ -86,19 +88,26 @@ namespace Holdem
         {
             if (elapsedLabel == null || turnBadge == null) return;
             int ms = OnlineTable ? CurrentTurnMs : clock.Milliseconds;
-            int seconds = DecisionClock.DisplaySecond(ms);
+            int limit = ActionLimitMs;
+            int seconds = limit > 0 ? Math.Max(1, (limit - ms + 999) / 1000) : DecisionClock.DisplaySecond(ms);
+            if (limit > 0 && ms >= limit)
+            {
+                turnBadge.style.display = DisplayStyle.None;
+                return;
+            }
             if (lastClockValue == seconds) return;
             lastClockValue = seconds;
             // Keep the badge centred as the digit count changes.
             float h = actionBounds.height;
-            float w = h * (2.60f + .32f * Mathf.Max(0, seconds.ToString().Length - 2));
+            float w = h * ((limit > 0 ? 3.04f : 2.60f) + .32f * Mathf.Max(0, seconds.ToString().Length - 2));
             float x = faceRegions[View.Actor].center.x - w * .5f;
             actionBounds.x = x;
             actionBounds.width = w;
             turnBadge.style.left = x;
             turnBadge.style.width = w;
-            elapsedLabel.style.width = w - h * .85f;
-            elapsedLabel.text = seconds + " 秒";
+            elapsedLabel.style.width = limit > 0 ? w - 2 : w - h * .85f;
+            elapsedLabel.text = (limit > 0 ? "剩 " : "") + seconds + " 秒";
+            if (limit > 0) turnBadge.style.backgroundColor = Hex(seconds <= 10 ? 0xFFAB6D : 0xFFDA8C);
         }
 
         Vector2 SafeWager(int index, Vector2 origin, float width, float height)
@@ -194,7 +203,7 @@ namespace Holdem
             var member = SeatMember(i);
             var state = SeatStyle.For(view, i, acting, Revealing);
             if (member?.Away == true && !view.Settled && (seat.Folded || seat.Chips > 0))
-                state = new SeatStyle(seat.Folded ? "暂离弃牌" : "暂离中", "close", 0xC9D7D3, 0x273F3B);
+                state = new SeatStyle("暂离中", "close", 0xC9D7D3, 0x273F3B);
             if (seat.InPlay && OfflineSeat(view, i))
                 state = new SeatStyle("已掉线", "close", 0xFFAF8D, 0x4A3329);
             if (OnlineTable && member == null && !view.Settled)
@@ -334,7 +343,7 @@ namespace Holdem
                     if (Motion?.RevealsHands == true) Motion.BindReveal(table, 2 * index + k, open, card);
                     else DrawCard(table, open, card, start:back);
                 }
-                else if (!Opening && !seat.Folded) DrawCard(table, back, Cards.Hidden);
+                else if (!Opening && !seat.Folded && ShownMask(index) == 0) DrawCard(table, back, Cards.Hidden);
             }
         }
 

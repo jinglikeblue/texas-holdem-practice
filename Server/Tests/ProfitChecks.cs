@@ -46,6 +46,9 @@ static class ProfitChecks
         Deal("b9", "小林A", 70, 9);
         Deal("b10", "小林a", 60, 9);
         Check(Score("小林A") == 10 && Score("小林a") == 60);
+        Deal("twins", "飞鱼", 550, 12, "飞鱼");
+        Restart();
+        Check(Score("飞鱼") == 120);
         Deal("b11", "WWWWWaaWWWWW", 3, 10);
         Deal("b12", "WWWWWbbWWWWW", 4, 11);
         Check(Score("WWWWWaaWWWWW") == 3 && Score("WWWWWbbWWWWW") == 4);
@@ -79,9 +82,17 @@ static class ProfitChecks
             Deal("retry", last, 10, 151);
             Check(book.Top() == null);
         }
-        Check(Score(last) == 421);
+        // Simulate a process restart before the failed append can be retried.
+        var pending = Path.Combine(folder, "pending.json");
+        byte[] replay = File.ReadAllBytes(pending);
         Restart();
+        Check(!File.Exists(pending));
         Check(Score(last) == 421);
+        // A process exit after the journal flush but before outbox removal
+        // must not apply the already committed result again.
+        File.WriteAllBytes(pending, replay);
+        Restart();
+        Check(Score(last) == 421 && !File.Exists(pending));
         Check(book.ProtectExit(out _));
         void RemoveFixture()
         {

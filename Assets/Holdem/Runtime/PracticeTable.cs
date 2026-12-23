@@ -74,6 +74,8 @@ namespace Holdem
                 resultLayer = Box(table, 0, 0, fieldW, fieldH, Clear);
                 LayoutResults();
             }
+            BindShownCards(table);
+            resultLayer?.BringToFront();
             chipLayer.BringToFront();
             BindTableReactions(x, fieldW, fieldH);
 
@@ -145,7 +147,7 @@ namespace Holdem
                         () => CopyRoomValue(inviteUrl), "learn").tooltip = "复制本桌观战邀请链接";
                     rx -= 5;
                 }
-                if (!Watching && (OnlineTable || solo))
+                if ((!Watching || OwnAwaySeat) && (OnlineTable || solo))
                 {
                     rx -= AwayWidth;
                     if (OnlineTable) AwayButton(rx, y, AwayWidth, size);
@@ -409,19 +411,22 @@ namespace Holdem
             float cw = layout.Pocket, top = cy - cw * .68f, badgeH = layout.RankHeight;
             spots.Holes[0] = new CardSpot(cx - cw * 1.086f, top, cw, -4);
             spots.Holes[1] = new CardSpot(cx + cw * .086f, top, cw, 4);
+            // A disclosed card replaces its original pocket visual, including
+            // the private folded preview. The other position keeps its privacy.
+            int publicMask = ShownMask(0);
             bool privatePair = PrivatePocket && !Opening && Motion?.Folding != 0 &&
                 (payout == null || payout.ReceivingReactions);
             bool faceUp = !Opening && !PrivatePocket && (!me.Folded || (peekFolded && Motion?.Folding != 0));
             if (privatePair) BindPrivatePocket(parent, view);
             else if (!Opening && !me.Folded)
             {
-                DrawCard(parent, spots.Holes[0], PrivatePocket ? Cards.Hidden : me.First);
-                DrawCard(parent, spots.Holes[1], PrivatePocket ? Cards.Hidden : me.Second);
+                if ((publicMask & 1) == 0) DrawCard(parent, spots.Holes[0], PrivatePocket ? Cards.Hidden : me.First);
+                if ((publicMask & 2) == 0) DrawCard(parent, spots.Holes[1], PrivatePocket ? Cards.Hidden : me.Second);
             }
             else if (faceUp && me.Folded)
             {
-                spots.Holes[0].Draw(parent, me.First, CardTone.Folded);
-                spots.Holes[1].Draw(parent, me.Second, CardTone.Folded);
+                if ((publicMask & 1) == 0) spots.Holes[0].Draw(parent, me.First, CardTone.Folded);
+                if ((publicMask & 2) == 0) spots.Holes[1].Draw(parent, me.Second, CardTone.Folded);
             }
             if (faceUp && !Dealing && !view.Settled && me.Visible && me.Second != Cards.Hidden)
                 PocketRank(parent, view, cx, cy + cw * .73f + 2, cw, badgeH);
