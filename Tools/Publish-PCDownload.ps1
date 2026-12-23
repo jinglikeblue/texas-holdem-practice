@@ -58,6 +58,18 @@ try {
             if (!$entries.ContainsKey($server + $dep)) { throw "Missing leaderboard runtime entry: $dep" }
         }
     }
+    if ([Version]$Version -ge [Version]'0.9.22') {
+        # The Windows download must include the same verified HTTPS/WSS library used during acceptance.
+        . "$PSScriptRoot/WindowsTransport.ps1"
+        $spec = $transportSpec
+        $module = Read-PackageBytes ($data + 'Plugins/x86_64/HoldemCurl.dll')
+        $hash = [Security.Cryptography.SHA256]::Create()
+        try { $digest = [BitConverter]::ToString($hash.ComputeHash($module)).Replace('-', '') }
+        finally { $hash.Dispose() }
+        $notices = [Text.Encoding]::UTF8.GetString((Read-PackageBytes ($data + 'Plugins/HoldemCurl-NOTICES.txt')))
+        if ($digest -ne $spec.LibrarySHA256 -or !$notices.Contains('dep/libressl/COPYING.txt') -or
+            !$notices.Contains("curl-$($spec.Version)-win64-mingw/COPYING.txt")) { throw 'Invalid Windows HTTPS/WSS runtime' }
+    }
     $exe = Read-PackageBytes ($prefix + 'HoldemPractice.exe')
     $offset = [BitConverter]::ToInt32($exe,0x3c)
     if ([BitConverter]::ToUInt16($exe,0) -ne 0x5a4d -or [BitConverter]::ToInt32($exe,$offset) -ne 0x4550 -or

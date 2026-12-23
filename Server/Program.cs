@@ -1,5 +1,6 @@
 using Holdem;
 using Holdem.Server;
+using Holdem.Management;
 using System.Net;
 using Microsoft.AspNetCore.StaticFiles;
 
@@ -58,10 +59,23 @@ async Task<bool> ServeAsync()
         return site.GetLeftPart(UriPartial.Authority);
     }
     string published = Site(builder.Configuration["public-url"]), extraOrigin = Site(builder.Configuration["origin"]);
+    string linkFile = builder.Configuration["control-link"] ?? Environment.GetEnvironmentVariable("HOLDEM_CONTROL_LINK");
+    ControlLink linkConfig = string.IsNullOrEmpty(linkFile) ? null : ControlLink.Read(linkFile);
+    if (linkConfig != null && File.Exists(linkConfig.NetworkFile))
+    {
+        var boot=Wire.Read<BootSettings>(linkConfig.NetworkFile);
+        if (!boot.Valid || boot.Port==linkConfig.Port) throw new InvalidDataException("受管启动配置无效");
+        port=boot.Port;
+        lan=boot.Lan;
+        published=string.IsNullOrEmpty(boot.Url)?null:Site(boot.Url);
+        extraOrigin=string.IsNullOrEmpty(boot.Origin)?null:Site(boot.Origin);
+    }
     if (port is < 1 or > 65535) throw new ArgumentException($"请使用 --port {RoomProtocol.DefaultPort} 指定有效端口");
 
     builder.Logging.SetMinimumLevel(LogLevel.Warning);
-    builder.WebHost.UseUrls($"http://{(lan ? "0.0.0.0" : "127.0.0.1")}:{port}");
+    string gameUrl=$"http://{(lan ? "0.0.0.0" : "127.0.0.1")}:{port}";
+    if (linkConfig!=null) builder.WebHost.UseUrls(gameUrl,"http://127.0.0.1:"+linkConfig.Port);
+    else builder.WebHost.UseUrls(gameUrl);
     builder.WebHost.ConfigureKestrel(k => k.Limits.MaxConcurrentUpgradedConnections = 900);
     string testBoard = builder.Configuration["test-board"];
     if (!string.IsNullOrWhiteSpace(testBoard) && string.IsNullOrWhiteSpace(builder.Configuration["data-dir"]))
@@ -85,6 +99,8 @@ async Task<bool> ServeAsync()
         throw new ArgumentException("共享榜不能位于网页目录");
     var legacy = (builder.Configuration["legacy-dir"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
     builder.Services.AddSingleton(_ => new RoomProfitStore(port, dataDirectory, testBoard, legacy));
+    builder.Services.AddSingleton(_ => new QuickStore(dataDirectory));
+    var operations = new Operations(linkConfig, new BootSettings(port,lan,published??"",extraOrigin??""),dataDirectory,webRoot);
     // An explicit tray restart keeps the service running until the user stops it.
     bool autoStop = embedded && tray == null;
     string version = typeof(RoomHub).Assembly.GetName().Version?.ToString(3);
@@ -98,11 +114,12 @@ async Task<bool> ServeAsync()
         if (tray == null) { Environment.ExitCode = 1; return false; }
     }
     builder.Services.AddSingleton(sp => new RoomHub(autoStop, sp.GetRequiredService<IHostApplicationLifetime>(),
-        sp.GetRequiredService<RoomProfitStore>()));
+        sp.GetRequiredService<RoomProfitStore>(), sp.GetRequiredService<QuickStore>(), operations));
     builder.Services.AddHostedService(sp => sp.GetRequiredService<RoomHub>());
     if (embedded) builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(2));
     await using var app = builder.Build();
 
+    operations.Map(app);
     app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(8), KeepAliveTimeout = TimeSpan.FromSeconds(12) });
     var health = new ServiceHealth("Holdem", RoomProtocol.Version, version);
     using var http = new HttpClient(new SocketsHttpHandler {
@@ -127,6 +144,14 @@ async Task<bool> ServeAsync()
     app.MapGet("/health", (RoomProfitStore scores) => Results.Json(new {
         health.Service, health.Protocol, health.Version, BoardScope = scores.Scope
     }));
+    // This small read-only feed is also used by a static IIS game page.
+    // No session, room list or management connection is involved.
+    app.MapGet("/announcement", (HttpContext ctx, RoomHub hub) =>
+    {
+        ctx.Response.Headers.CacheControl="no-store";
+        ctx.Response.Headers.AccessControlAllowOrigin="*";
+        return Results.Text(hub.PublicNotice(), "text/plain");
+    });
     if (OperatingSystem.IsWindows())
     {
         // A browser on a different computer must use its own local profile.
@@ -169,7 +194,9 @@ async Task<bool> ServeAsync()
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         var peer = new Peer(socket, context.Connection.RemoteIpAddress?.ToString() ?? "local", InviteBase,
             localPlayer ? () => HasWebGame() ? version : "" : null);
-        await peer.Run(hub, context.RequestAborted, app.Lifetime.ApplicationStopping);
+        Interlocked.Increment(ref operations.Connections);
+        try { await peer.Run(hub, context.RequestAborted, app.Lifetime.ApplicationStopping); }
+        finally { Interlocked.Decrement(ref operations.Connections); }
     });
 
     // Restrict static hosting to the bundled client. Server settings, executable and logs stay outside wwwroot.
@@ -214,7 +241,7 @@ async Task<bool> ServeAsync()
             $"局域网地址已通过本机检测 http://{address}:{port}/");
     }
     Console.WriteLine("输入 4 位口令后，未开局可直接入座，已开局需房主同意。至少两人在线入座即可由房主发牌。");
-    Console.WriteLine("房间和进行中的牌局保存在内存中。按 Ctrl+C 关闭服务。");
+    Console.WriteLine("好友房和未完成的牌局只保存在内存。常驻牌桌和房间积分在重启后保留。按 Ctrl+C 关闭服务。");
     Console.WriteLine("服务实例数据目录 " + dataDirectory);
     var scores = app.Services.GetRequiredService<RoomProfitStore>();
     Console.WriteLine("联机盈利榜数据目录 " + (scores.Shared?.Folder ?? (OperatingSystem.IsWindows() ? "共享库不可用" : dataDirectory)));

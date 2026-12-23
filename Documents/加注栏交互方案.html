@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>加注操作栏 · 牌桌交互提案</title>
+<style>
+/* 评审页适应窗口宽度。牌桌图取自现有的九人满桌截图，演示只替换底部操作区域。 */
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f3;color:#183832;font:15px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}
+h1,h2,h3,p,figure{margin:0}
+a{color:#146652;text-underline-offset:3px}
+main,header{padding-inline:clamp(14px,2.6vw,54px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px;border-bottom:1px solid #d7e1da;background:#fff}
+header div,header a{display:flex;align-items:center;gap:10px;font-weight:650}
+header small{padding-inline-start:16px;border-left:1px solid #cdd9d0;margin-left:5px;letter-spacing:.06em;font-weight:500;color:#597168}
+header a{font-size:14px;text-decoration:none}
+main{padding-block:clamp(18px,2vw,38px) 38px}
+.lede{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 20px;margin-bottom:clamp(14px,1.5vw,24px)}
+.lede h1{font-size:clamp(24px,2.25vw,36px);line-height:1.35;letter-spacing:.01em}
+.lede p{color:#50645f;margin-top:5px}
+.lede aside{font-size:14px;color:#5a7469}
+.lede aside b{display:inline-block;width:8px;height:8px;background:#3b977e;border-radius:50%;margin-right:8px}
+.toolbar,.choices,.tools,.tools label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.toolbar{justify-content:space-between;gap:12px 22px;margin:0 0 12px}
+.choices{background:#e2eae5;padding:4px;border-radius:11px;gap:3px}
+.choices button,select{color:#466058;font-weight:600;font-family:inherit;font-size:14px;cursor:pointer}
+.choices button{padding:0 18px;height:39px;border:0;background:transparent;border-radius:8px;font-weight:600;white-space:nowrap}
+.choices button[aria-pressed=true]{background:#113f36;color:#fff;box-shadow:0 1px 3px #18362818}
+.choices button:hover:not([aria-pressed=true]){background:#ffffff99}
+.tools{gap:16px}
+.tools label{color:#556e63;font-size:14px;font-weight:500;gap:8px}
+.tools select{border:1px solid #cbd9d1;border-radius:8px;height:40px;padding:0 10px;color:#1f463a;background:white}
+.tools select:disabled{opacity:.6;cursor:default}
+.presentation{display:grid;gap:clamp(20px,2.5vw,48px);align-items:start}
+figure{min-width:0}
+.screen{container-name:screen;container-type:inline-size;background:#092b25;border-radius:14px;overflow:hidden;box-shadow:0 4px 14px #0b29210b}
+.table-crop{width:100%;height:30.7cqw;background:url("UI/九人满桌-电脑横屏-展开加注.png") center calc(100% + 10cqw) / 100% auto no-repeat}
+main[data-view=table] .table-crop{height:46.25cqw}
+#raise-lab .poker-sample{border-radius:0}
+#raise-lab .original svg{display:block;width:100%}
+#raise-lab .original .phone{display:none}
+figcaption{display:flex;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;margin-top:11px;align-items:baseline;font-size:14px;color:#526d63}
+figcaption b{margin-right:9px;color:#17624f}
+figcaption small{font-size:13px}
+figcaption kbd{font:600 12px/1.5 "Segoe UI",sans-serif;color:#274e42;word-spacing:3px;padding:2px 6px;border:1px solid #c7d7cf;background:#fff;border-radius:5px}
+.notes{display:grid;gap:22px}
+.rule{border-top:1px solid #cfddd6;padding-top:18px}
+.rule h2{font-size:19px;margin:0 0 12px}
+.points{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(18px,3vw,68px)}
+.points article h3,.sources h3{font-size:16px;font-weight:650;margin-bottom:4px;line-height:1.45}
+.points p,.sources p,.rule>p{font-size:14px;line-height:1.8;color:#50655d;text-wrap:pretty}
+.points strong{color:#165346;font-weight:650}
+.sources{display:grid;grid-template-columns:1fr 1fr;gap:clamp(18px,3vw,68px)}
+.rule>p{margin-top:10px}
+@container screen (max-width:679px){
+  .screen .table-crop{height:55cqw;background-image:url("UI/九人满桌-手机竖屏-展开加注.png");background-position:center calc(100% + 51.28205cqw)}
+  main[data-view=table] .screen .table-crop,main[data-view=phone] .screen .table-crop{height:165.128205cqw}
+  #raise-lab .original .pc{display:none}
+  #raise-lab .original .phone{display:block}
+}
+@media(min-width:860px){
+  main[data-view=phone] .presentation{grid-template-columns:390px minmax(0,1fr)}
+  main[data-view=phone] .points,main[data-view=phone] .sources{grid-template-columns:1fr;gap:20px}
+}
+@media(max-width:859px){
+  .lede aside{display:none}
+  .points,.sources{grid-template-columns:1fr;gap:18px}
+  main[data-view=phone] figure{width:min(100%,390px);justify-self:center}
+  .tools,.choices{flex:1 1 100%}
+  .choices button{padding-inline:6px;flex:1}
+  .tools{justify-content:flex-start;gap:10px}
+  .tools label{font-size:13px}
+  figcaption small{display:none}
+}
+@media(max-width:590px){
+  main{padding-inline:10px}
+  header small{display:none}
+  .tools label{display:grid;gap:3px;flex:auto;min-width:0}
+  .tools select{width:100%;font-size:13px;padding:0 5px;min-width:0}
+  .choices button{font-size:13px}
+  .lede p{font-size:14px}
+  .screen{border-radius:10px}
+}
+</style>
+<style>
+/* 以底栏可用宽度为准切换横向或纵向布局。 */
+#raise-lab [data-kind] {container-type:inline-size}
+#raise-lab .poker-sample {
+  --gold:#ffdfa0; --aqua:#77efd1; --frost:#f1faf6; --quiet:#add0c6;
+  --panel:#0a211f; --soft:#153631; --r:12px;
+  background:var(--panel);color:var(--frost);color-scheme:dark;
+  font:500 15px/1.2 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  font-variant-numeric:tabular-nums; overflow:hidden;
+  box-shadow:0 4px 14px #00130f18;
+}
+#raise-lab .poker-sample * {box-sizing:border-box;min-width:0;letter-spacing:normal}
+#raise-lab .poker-sample [hidden] {display:none!important}
+#raise-lab .poker-sample button,#raise-lab .poker-sample input {
+  font:inherit;line-height:1.15;color:inherit;border:none;margin:0;padding:0;min-height:0;
+  border-radius:var(--r);background:transparent;text-align:center;touch-action:manipulation;
+}
+#raise-lab .poker-sample button {font-weight:600;transition:background-color .14s,filter .14s,transform .1s;white-space:nowrap;user-select:none}
+#raise-lab .poker-sample button:enabled {cursor:pointer}
+#raise-lab .poker-sample button:disabled {cursor:default}
+#raise-lab .poker-sample button:enabled:active {transform:translateY(1px)}
+#raise-lab .poker-sample button:focus-visible,#raise-lab .poker-sample input:focus-visible {outline:2px solid var(--gold);outline-offset:-3px}
+#raise-lab .dock {
+  --gap:clamp(14px,2.25cqw,42px);--h:78px;--space:8px;
+  border-top:1px solid #47685f;background:linear-gradient(#102c29,#081e1c);
+  padding:0 clamp(16px,2.5cqw,52px);height:128px;
+  display:grid;grid-template-columns:minmax(0,1.98fr) minmax(198px,.93fr) minmax(224px,1.08fr);
+  align-items:center;column-gap:var(--gap);
+}
+#raise-lab .pick-area {display:grid;gap:5px}
+#raise-lab .fast-row,#raise-lab .presets {display:flex;gap:var(--space)}
+#raise-lab .presets {flex:1}
+#raise-lab .fast-row button {
+  position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  height:var(--h);background:linear-gradient(#1d413b,#173831);box-shadow:inset 0 0 0 1px #56827687,0 2px 2px #021a1655;
+}
+#raise-lab .presets span {font-weight:550;font-size:clamp(14px,1.32cqw,17px);color:#c0ded4}
+#raise-lab .presets strong {font-size:clamp(20px,1.9cqw,24px);font-weight:650}
+#raise-lab .presets kbd {
+  position:absolute;top:7px;left:7px;font:600 11px/17px "Segoe UI",sans-serif;min-width:17px;
+  border:0;padding:0;background:#051c1b6b;box-shadow:none;border-radius:4px;color:var(--quiet);
+}
+#raise-lab .presets button[aria-pressed=true] {
+  background:linear-gradient(145deg,#1b6654,#1c5146);color:#f5fff9;
+  box-shadow:inset 0 0 0 2px var(--aqua),0 0 16px #41dbb415;
+}
+#raise-lab .presets button[aria-pressed=true] span {color:#a9ffe7}
+#raise-lab .presets button[aria-pressed=true]:after {
+  content:"";position:absolute;top:10px;right:10px;width:9px;height:5px;transform:rotate(-45deg);
+  border:solid var(--aqua);border-width:0 0 2px 2px;
+}
+#raise-lab .presets button:disabled {background:#122e2a;box-shadow:inset 0 0 0 1px #779b911e}
+#raise-lab .presets button:disabled :is(kbd,span,strong) {color:#8aa8a0}
+#raise-lab .presets button:disabled strong {font-size:clamp(13px,1.2cqw,16px);line-height:1.6;font-weight:500}
+#raise-lab .fast-row .tune,#raise-lab .rail .back {
+  flex:0 0 clamp(54px,5cqw,80px);background:transparent;box-shadow:none;color:var(--quiet);
+  font-size:14px;gap:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+#raise-lab .tune svg,#raise-lab .back svg {width:23px;height:23px}
+#raise-lab .rail {display:flex;align-items:center;gap:9px;height:var(--h)}
+#raise-lab .rail .back {height:100%;gap:1px}
+#raise-lab .limit {height:100%;min-width:50px;padding:0 5px;display:grid;gap:5px;place-content:center;font-size:14px;color:var(--quiet)}
+#raise-lab .limit b {font-size:19px;color:var(--frost)}
+#raise-lab .rail .max,#raise-lab .rail .max b {color:#ffb79c}
+#raise-lab .rail .limit[aria-pressed=true] {background:#1d4941;box-shadow:inset 0 0 0 1.5px currentColor}
+#raise-lab .rail .slider {flex:1;width:100%;height:44px;cursor:ew-resize;appearance:none;background:linear-gradient(to right,var(--aqua) var(--position),#43645d var(--position)) center/100% 5px no-repeat}
+#raise-lab .slider::-webkit-slider-thumb {appearance:none;border:4px solid #c8f6e5;width:20px;height:20px;border-radius:50%;background:#318d75;box-shadow:0 2px 6px #03161288}
+#raise-lab .slider::-moz-range-thumb {border:4px solid #c8f6e5;width:12px;height:12px;border-radius:50%;background:#318d75}
+#raise-lab [data-kind=quick] .pick-area:not(.adjust) .rail,
+#raise-lab [data-kind=quick] .adjust .fast-row,
+#raise-lab [data-kind=track] :is(.tune,.back) {display:none}
+#raise-lab [data-kind=track] .pick-area {grid-template-rows:44px 58px;gap:4px}
+#raise-lab [data-kind=track] .fast-row {grid-row:2}
+#raise-lab [data-kind=track] .fast-row button {height:100%;gap:2px}
+#raise-lab [data-kind=track] .presets strong {font-size:19px}
+#raise-lab [data-kind=track] .presets button:disabled strong {font-size:14px}
+#raise-lab [data-kind=track] .rail {grid-row:1;height:44px}
+#raise-lab [data-kind=track] .rail .limit {display:flex;align-items:center;gap:6px;padding:0 7px}
+#raise-lab [data-kind=track] .limit b {font-size:16px}
+#raise-lab .stepper {height:var(--h);display:grid;grid-template-columns:clamp(44px,4.2cqw,66px) 1fr clamp(44px,4.2cqw,66px);align-items:center;background:#071e1c;box-shadow:inset 0 0 0 1px #45685f;border-radius:var(--r)}
+#raise-lab .stepper button {height:100%;font-weight:400;color:#ddf6ed;font-size:27px}
+#raise-lab .stepper button:disabled {color:#62857b}
+#raise-lab .value-box {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-inline:1px solid #35524e;cursor:text}
+#raise-lab .value-box span {display:flex;align-items:center;gap:5px;color:#afd1c7;font-size:14px;white-space:nowrap}
+#raise-lab .value-box svg {width:13px;height:13px}
+#raise-lab .value-box .target {width:100%;font-size:clamp(25px,2.4cqw,32px);font-weight:650;line-height:1.2;border-radius:6px}
+#raise-lab .stepper:focus-within {box-shadow:inset 0 0 0 2px var(--aqua)}
+#raise-lab .stepper:has([aria-invalid=true]) {box-shadow:inset 0 0 0 2px #fda686}
+#raise-lab .actions,#raise-lab .next-actions {height:var(--h);display:grid;grid-template-columns:1fr 2.5fr;gap:clamp(8px,1.2cqw,18px)}
+#raise-lab .dock :is(.cancel,.secondary) {font-weight:550;font-size:clamp(16px,1.4cqw,19px);color:#c7e0d8;box-shadow:inset 0 0 0 1px #42645b}
+#raise-lab .dock :is(.commit,.primary) {
+  display:flex;flex-direction:column;gap:5px;align-items:center;justify-content:center;color:#202d23;
+  background:linear-gradient(130deg,#ffe4ab,#f3c477);box-shadow:inset 0 1px 0 #fff4d5b3,0 3px 1px #76592e,0 5px 12px #031b1a66;
+  font-size:clamp(19px,1.7cqw,24px);font-weight:700;
+}
+#raise-lab .dock .commit span {font-size:clamp(14px,1.28cqw,17px);color:#504427;font-weight:550}
+#raise-lab .dock .commit b {font-weight:700}
+#raise-lab .dock .commit:disabled {background:#39504b;box-shadow:none;color:#e0eee8}
+#raise-lab .dock .commit:disabled span {color:#fdd6b1}
+#raise-lab .dock button:is(.commit,.primary):focus-visible {outline-color:#384434}
+#raise-lab .dock .danger {background:linear-gradient(130deg,#ffc6ac,#fa9b7a);box-shadow:inset 0 1px 0 #ffe6d8,0 3px 1px #864937;color:#472615}
+#raise-lab .bar-step {grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:18px}
+#raise-lab .feedback {display:grid;gap:8px}
+#raise-lab .feedback strong {font-size:21px}
+#raise-lab .feedback span {color:var(--quiet);font-size:16px}
+#raise-lab .next-actions {min-width:36%;grid-template-columns:1fr 1.55fr}
+#raise-lab .next-actions:has(.secondary[hidden]) {grid-template-columns:1fr;min-width:26%}
+/* 确认全下移到另一侧，连点原来的位置会回到调节。 */
+#raise-lab .next-actions:has(.danger) {grid-template-columns:1.1fr 1fr}
+#raise-lab .dock:has(.bar-step:not([hidden]) .danger) .next-actions {width:max(44%,360px)}
+#raise-lab .next-actions .danger {grid-column:1;grid-row:1}
+#raise-lab .dock .fold {box-shadow:inset 0 0 0 1px #805247;color:#ffc2a8}
+#raise-lab .next-actions:has(.fold:not([hidden])) {grid-template-columns:1fr 1.5fr 1.3fr}
+@media(hover:hover){
+  #raise-lab .dock button:enabled:hover {filter:brightness(1.14);background-color:#294f46}
+}
+@container (max-width:1099px) {
+  #raise-lab .presets kbd {display:none}
+  #raise-lab .dock {--space:6px;--gap:13px}
+}
+@container (max-width:909px) {
+  #raise-lab .dock {--gap:10px;--space:5px;--h:74px;padding:0 12px;grid-template-columns:1.9fr minmax(171px,.92fr) minmax(186px,1.03fr)}
+  #raise-lab .fast-row .tune,#raise-lab .rail .back {flex-basis:44px;font-size:13px}
+  #raise-lab .presets button[aria-pressed=true]:after {width:7px;height:4px;top:7px;right:6px}
+  #raise-lab .presets button {gap:4px}
+  #raise-lab .actions {grid-template-columns:1fr 2.2fr;gap:7px}
+  #raise-lab .dock .commit {font-size:18px}
+  #raise-lab .dock .commit span {font-size:13px}
+  #raise-lab .value-box .target {font-size:23px}
+  #raise-lab .value-box span {font-size:13px}
+  #raise-lab .rail {gap:5px}
+  #raise-lab [data-kind=track] .rail .limit {padding:0 5px;font-size:13px}
+  #raise-lab [data-kind=track] .limit b {font-size:14px}
+  #raise-lab .next-actions {min-width:42%}
+  #raise-lab .feedback span {font-size:14px}
+}
+@container (max-width:679px) {
+  #raise-lab .dock {height:200px;grid-template-columns:1fr;grid-template-rows:auto 46px 50px;gap:7px;padding:8px 12px;--h:50px;--r:10px}
+  #raise-lab [data-kind=quick] .dock {grid-template-rows:64px 50px 52px;row-gap:8px;align-content:center}
+  #raise-lab [data-kind=quick] .pick-area {--h:64px}
+  #raise-lab [data-kind=track] .dock {grid-template-rows:94px 44px 46px;row-gap:4px;padding-block:4px}
+  #raise-lab [data-kind=track] .pick-area {grid-template-rows:44px 50px;gap:0}
+  #raise-lab .dock .stepper,#raise-lab .dock .actions {height:100%}
+  #raise-lab .edit-wrap {height:100%}
+  #raise-lab .stepper {grid-template-columns:50px 1fr 50px}
+  #raise-lab .value-box {flex-direction:row;gap:10px}
+  #raise-lab .value-box span {font-size:15px}
+  #raise-lab .value-box .target {width:66px;font-size:23px}
+  #raise-lab .dock .commit {flex-direction:row;gap:10px;font-size:16px}
+  #raise-lab .dock .commit span {font-size:14px}
+  #raise-lab .actions {grid-template-columns:1fr 2.7fr}
+  #raise-lab .presets strong,#raise-lab [data-kind=track] .presets strong {font-size:18px}
+  #raise-lab .presets button:disabled strong,#raise-lab [data-kind=track] .presets button:disabled strong {font-size:13px}
+  #raise-lab .presets span {font-size:13px}
+  #raise-lab .bar-step {grid-row:1/-1;flex-direction:column;justify-content:center;text-align:center}
+  #raise-lab .next-actions,#raise-lab .next-actions:has(.secondary[hidden]) {width:100%}
+  #raise-lab .dock .bar-step:has(.danger) {gap:10px;align-self:stretch;justify-content:flex-end}
+  #raise-lab .bar-step:has(.danger) .feedback {gap:4px;flex:1;align-content:center}
+  #raise-lab .bar-step:has(.danger) .feedback span {font-size:13px;line-height:1.25}
+  #raise-lab .dock:has(.bar-step:not([hidden]) .danger) .next-actions {width:100%;height:auto;grid-template-columns:1fr;grid-template-rows:46px 50px;gap:7px}
+  #raise-lab .dock :is(.secondary,.primary) {font-size:16px}
+  #raise-lab .feedback span {font-size:14px;line-height:1.6}
+}
+@container (max-width:359px) {
+  #raise-lab .dock {padding-inline:7px;--space:4px}
+  #raise-lab .dock .commit {gap:6px;font-size:15px}
+  #raise-lab .dock .commit span {font-size:13px}
+  #raise-lab .presets span {font-size:12px}
+  #raise-lab .pick-area .limit {font-size:13px;padding:0 3px}
+  #raise-lab .presets button[aria-pressed=true]:after {top:5px;right:4px;width:6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">
+      <rect x="3" y="6" width="20" height="26" rx="4" transform="rotate(-13 13 19)" fill="#ebb867"/>
+      <g transform="rotate(9 23 17)"><rect x="12" y="3" width="21" height="28" rx="4" fill="#133f34" stroke="white" stroke-width="1.6"/><path fill="white" d="M22.5 9Q20 12 18 14C12 20 20 23 21.5 20L20 24H25L23.5 20C26 23 33 20 27 14Z"/></g>
+    </svg>
+    德州扑克练习室 <small>交互设计提案</small>
+  </div>
+  <a href="#research">参考资料 ↓</a>
+</header>
+<main data-view="crop">
+  <div class="lede">
+    <div><h1>加注操作栏</h1><p>先选比例，再调总额。确认键直接告诉你，这次还要投入多少筹码。</p></div>
+    <aside><b></b>本地试算 · 不连接房间</aside>
+  </div>
+  <div class="toolbar">
+    <nav class="choices" aria-label="版式对比">
+      <button data-choice="quick" aria-pressed="true">快选优先</button>
+      <button data-choice="track" aria-pressed="false">滑杆常驻</button>
+      <button data-choice="original" aria-pressed="false">原稿对照</button>
+    </nav>
+    <div class="tools">
+      <label>底池档位<select id="sets"><option value="project">保留 2 倍池</option><option value="standard">改用 3/4 池</option></select></label>
+      <label>预览范围<select id="viewport"><option value="crop">牌桌局部</option><option value="table">完整牌桌</option><option value="phone">手机竖屏</option></select></label>
+    </div>
+  </div>
+  <div class="presentation">
+    <figure>
+      <div class="screen">
+        <div class="table-crop" role="img" aria-label="九人桌河牌圈，底池 750，手牌黑桃 A、红桃 K。本轮已投 30，手中还有 950。"></div>
+        <div id="raise-lab">
+          <section data-kind="quick" aria-label="快选优先"></section>
+          <section data-kind="track" aria-label="滑杆常驻" hidden></section>
+          <section class="original" aria-label="上版设计稿" hidden>
+            <svg class="pc" viewBox="0 592 1280 128" role="img" aria-label="原稿，半池加注到 495，本次支付 465"><rect x="0" y="592" width="1280" height="128" rx="0" fill="#0a211f" stroke="none" stroke-width="1"/>
+<rect x="0" y="592" width="1280" height="1" rx="0" fill="#4b7267" stroke="none" stroke-width="1"/>
+<text x="40" y="627" text-anchor="start" fill="#fffdf6" font-size="21" font-weight="700">加注到</text>
+<text x="309" y="627" text-anchor="end" fill="#b3d0c5" font-size="16" font-weight="500">本轮已投 30</text>
+<rect x="40" y="650" width="53" height="53" rx="8.48" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="66.5" y="685.6" text-anchor="middle" fill="#fffdf6" font-size="26" font-weight="620">−</text>
+<rect x="99" y="650" width="152" height="53" rx="8.48" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="175" y="684.9" text-anchor="middle" fill="#fffdf6" font-size="24" font-weight="620">495</text>
+<rect x="257" y="650" width="53" height="53" rx="8.48" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="283.5" y="685.6" text-anchor="middle" fill="#fffdf6" font-size="26" font-weight="620">+</text>
+<rect x="346" y="599" width="92" height="44" rx="7" fill="#122f2b" stroke="#43655d" stroke-width="1"/>
+<text x="392" y="626.76" text-anchor="middle" fill="#b3d0c5" font-size="16" font-weight="600">最小 150</text>
+<rect x="788" y="599" width="92" height="44" rx="7" fill="#122f2b" stroke="#43655d" stroke-width="1"/>
+<text x="834" y="626.76" text-anchor="middle" fill="#ffceaa" font-size="16" font-weight="600">全下 980</text>
+<rect x="453" y="619" width="320" height="4" rx="2" fill="#4b7267" stroke="none" stroke-width="1"/>
+<rect x="453" y="619" width="133.0120481927711" height="4" rx="2" fill="#f2d392" stroke="none" stroke-width="1"/>
+<circle cx="586.0120481927711" cy="621" r="12" fill="#f2d392"/>
+<rect x="346" y="650" width="127.5" height="53" rx="8" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="358" y="667" text-anchor="middle" fill="#a4c9b8" font-size="11.5" font-weight="500">Q</text>
+<text x="415.75" y="672.79" text-anchor="middle" fill="#fffdf6" font-size="17" font-weight="550">1/3 底池</text>
+<text x="409.75" y="693.99" text-anchor="middle" fill="#b3d0c5" font-size="17" font-weight="500">360</text>
+<rect x="481.5" y="650" width="127.5" height="53" rx="8" fill="#395439" stroke="#f2d392" stroke-width="1.7"/>
+<text x="493.5" y="667" text-anchor="middle" fill="#f2d392" font-size="11.5" font-weight="500">W</text>
+<text x="551.25" y="672.79" text-anchor="middle" fill="#f2d392" font-size="17" font-weight="700">1/2 底池</text>
+<text x="545.25" y="693.99" text-anchor="middle" fill="#f2d392" font-size="17" font-weight="700">495</text>
+<rect x="617" y="650" width="127.5" height="53" rx="8" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="629" y="667" text-anchor="middle" fill="#a4c9b8" font-size="11.5" font-weight="500">E</text>
+<text x="686.75" y="672.79" text-anchor="middle" fill="#fffdf6" font-size="17" font-weight="550">底池</text>
+<text x="680.75" y="693.99" text-anchor="middle" fill="#b3d0c5" font-size="17" font-weight="500">900</text>
+<rect x="752.5" y="650" width="127.5" height="53" rx="8" fill="#192f2c" stroke="#344c46" stroke-width="1"/>
+<text x="764.5" y="667" text-anchor="middle" fill="#a4c9b8" font-size="11.5" font-weight="500">R</text>
+<text x="822.25" y="672.79" text-anchor="middle" fill="#a7bab3" font-size="17" font-weight="550">2× 底池</text>
+<text x="816.25" y="693.99" text-anchor="middle" fill="#a7bab3" font-size="16" font-weight="500">超上限</text>
+<text x="1077" y="626" text-anchor="middle" fill="#f2d392" font-size="20" font-weight="650">本次支付 465</text>
+<rect x="913" y="641" width="94" height="61" rx="9" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="960" y="678.15" text-anchor="middle" fill="#fffdf6" font-size="19" font-weight="620">取消</text>
+<rect x="1016" y="641" width="224" height="61" rx="9" fill="#f2d392" stroke="#f2d392" stroke-width="1"/>
+<text x="1128" y="679.2" text-anchor="middle" fill="#112d27" font-size="22" font-weight="720">确认加注</text></svg>
+<svg class="phone" viewBox="0 644 390 200" role="img" aria-label="原稿，半池加注到 495，本次支付 465"><rect x="0" y="644" width="390" height="200" rx="0" fill="#0a211f" stroke="none" stroke-width="1"/>
+<rect x="0" y="644" width="390" height="1" rx="0" fill="#4b7267" stroke="none" stroke-width="1"/>
+<text x="14" y="677" text-anchor="start" fill="#fffdf6" font-size="16" font-weight="650">加注到</text>
+<rect x="80" y="649" width="45" height="44" rx="7.04" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="102.5" y="679.05" text-anchor="middle" fill="#fffdf6" font-size="23" font-weight="620">−</text>
+<rect x="130" y="649" width="196" height="44" rx="7.04" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="228" y="678.35" text-anchor="middle" fill="#fffdf6" font-size="21" font-weight="620">495</text>
+<rect x="331" y="649" width="45" height="44" rx="7.04" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="353.5" y="679.05" text-anchor="middle" fill="#fffdf6" font-size="23" font-weight="620">+</text>
+<rect x="14" y="697" width="73" height="44" rx="7" fill="#122f2b" stroke="#43655d" stroke-width="1"/>
+<text x="50.5" y="724.04" text-anchor="middle" fill="#b3d0c5" font-size="14" font-weight="600">最小 150</text>
+<rect x="303" y="697" width="73" height="44" rx="7" fill="#122f2b" stroke="#43655d" stroke-width="1"/>
+<text x="339.5" y="724.04" text-anchor="middle" fill="#ffceaa" font-size="14" font-weight="600">全下 980</text>
+<rect x="102" y="717" width="186" height="4" rx="2" fill="#4b7267" stroke="none" stroke-width="1"/>
+<rect x="102" y="717" width="77.3132530120482" height="4" rx="2" fill="#f2d392" stroke="none" stroke-width="1"/>
+<circle cx="179.3132530120482" cy="719" r="10" fill="#f2d392"/>
+<rect x="14" y="745" width="86" height="45" rx="7.2" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="57" y="764.35" text-anchor="middle" fill="#fffdf6" font-size="15" font-weight="550">1/3 底池</text>
+<text x="57" y="782.35" text-anchor="middle" fill="#b3d0c5" font-size="15" font-weight="500">360</text>
+<rect x="106" y="745" width="86" height="45" rx="7.2" fill="#395439" stroke="#f2d392" stroke-width="1.7"/>
+<text x="149" y="764.35" text-anchor="middle" fill="#f2d392" font-size="15" font-weight="700">1/2 底池</text>
+<text x="149" y="782.35" text-anchor="middle" fill="#f2d392" font-size="15" font-weight="700">495</text>
+<rect x="198" y="745" width="86" height="45" rx="7.2" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="241" y="764.35" text-anchor="middle" fill="#fffdf6" font-size="15" font-weight="550">底池</text>
+<text x="241" y="782.35" text-anchor="middle" fill="#b3d0c5" font-size="15" font-weight="500">900</text>
+<rect x="290" y="745" width="86" height="45" rx="7.2" fill="#192f2c" stroke="#344c46" stroke-width="1"/>
+<text x="333" y="764.35" text-anchor="middle" fill="#a7bab3" font-size="15" font-weight="550">2× 底池</text>
+<text x="333" y="782.35" text-anchor="middle" fill="#a7bab3" font-size="14" font-weight="500">超上限</text>
+<rect x="14" y="794" width="105" height="45" rx="7.2" fill="#193f38" stroke="#4b7267" stroke-width="1"/>
+<text x="66.5" y="822.1" text-anchor="middle" fill="#fffdf6" font-size="16" font-weight="620">取消</text>
+<rect x="126" y="794" width="250" height="45" rx="7.2" fill="#f2d392" stroke="#f2d392" stroke-width="1"/>
+<text x="251" y="822.1" text-anchor="middle" fill="#112d27" font-size="16" font-weight="720">确认加注 · 支付 465</text></svg>
+          </section>
+          <template id="raise-surface">
+    <div class="poker-sample">
+      <div class="dock">
+        <div class="pick-area">
+          <div class="fast-row">
+            <div class="presets" role="group" aria-label="按底池比例预填加注总额">
+              <button data-pick="0"><kbd>Q</kbd><span>1/3 池</span><strong>360</strong></button>
+              <button data-pick="1"><kbd>W</kbd><span>1/2 池</span><strong>495</strong></button>
+              <button data-pick="2"><kbd>E</kbd><span>满池</span><strong>900</strong></button>
+              <button data-pick="3"><kbd>R</kbd><span>2× 池</span><strong>超上限</strong></button>
+            </div>
+            <button class="tune" aria-label="打开滑杆调节"><svg aria-hidden="true"><use href="#tune-icon"/></svg>调节</button>
+          </div>
+          <div class="rail">
+            <button class="back" aria-label="返回快选"><svg aria-hidden="true"><use href="#back-icon"/></svg>快选</button>
+            <button class="limit min"><span>最小</span> <b>150</b></button>
+            <input class="slider" type="range" min="150" max="980" step="1" value="495" aria-label="调整加注总额"/>
+            <button class="limit max"><span>全下</span> <b>980</b></button>
+          </div>
+        </div>
+        <div class="edit-wrap">
+          <div class="stepper">
+            <button class="minus" aria-label="减少 1 筹码">−</button>
+            <label class="value-box">
+              <span>加注到 <svg aria-hidden="true"><use href="#pen-icon"/></svg></span>
+              <input class="target" aria-label="加注到，本轮总额" inputmode="numeric" type="text" autocomplete="off" maxlength="5" value="495"/>
+            </label>
+            <button class="plus" aria-label="增加 1 筹码">+</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="cancel">取消</button>
+          <button class="commit"><strong>确认加注</strong><span aria-live="polite">本次投入 <b>465</b></span></button>
+        </div>
+        <div class="bar-step" hidden>
+          <div class="feedback" aria-live="polite"><strong></strong><span></span></div>
+          <div class="next-actions"><button class="fold" hidden>弃牌</button><button class="secondary"></button><button class="primary"></button></div>
+        </div>
+      </div>
+    </div>
+  </template>
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden">
+    <defs>
+      <symbol id="tune-icon" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.75" stroke-linecap="round" fill="none"><path d="M2 7h10m5 0h5M2 17h4m5 0h11"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></g></symbol>
+      <symbol id="back-icon" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></symbol>
+      <symbol id="pen-icon" viewBox="0 0 24 24"><path d="M15 5l4 4M4 20l4-1L21 6q1-1-1-3t-3 0L4 16l-1 5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></symbol>
+    </defs>
+  </svg>
+        </div>
+      </div>
+      <figcaption>
+        <span aria-live="polite" id="caption"></span>
+        <small id="hotkeys"><kbd>Q W E R</kbd> 预填金额　<kbd>Esc</kbd> 返回</small>
+      </figcaption>
+    </figure>
+    <div class="notes">
+      <section class="rule">
+        <h2>用同一手牌试三次</h2>
+        <div class="points">
+          <article><h3>选半池，核对本次投入</h3><p>底池 750，对手加到 90。你已投 30，还差 60。按跟注后的 810 算半池，再加 405，目标是 <strong>495</strong>。确认键只显示本次要投入的 <strong>465</strong>。</p></article>
+          <article><h3>加到 500，看哪里会变</h3><p>点中间的大数字，输入 500，回车只应用金额。半池选中标记消失，确认键更新为<strong>本次投入 470</strong>。用减号或加号一次调整 1，仍可随时改选比例。</p></article>
+          <article><h3>试一下全下再反悔</h3><p>在快选版点「调节」，选全下 980。主按钮变成「全下」，显示本次投入 950。点击后出现独立确认，<strong>原按钮位置变为返回调整</strong>，避免连点直接全下。</p></article>
+        </div>
+      </section>
+      <section class="rule">
+        <h2>推荐快选优先</h2>
+        <div class="points">
+          <article><h3>从左到右完成一次加注</h3><p>原稿选完比例要回到左边看总额，再到右边找支付额。新版把总额移到中间，右端固定确认。青绿色和勾表示选中，金色只用于确认普通加注。</p></article>
+          <article><h3>把滑杆留给需要它的人</h3><p>快选版把滑杆、最小和全下收进「调节」，展开时只替换比例区。若经常用滑杆，常驻版能少点一次。两版电脑底栏均高 128 像素，手机竖屏高 200 像素。</p></article>
+          <article><h3>位置固定，越界不替换</h3><p>2 倍池要加到 1,710，超过 980，按钮和快捷键都停用。可切换到含 3/4 池的备选组合，试算加到 698、投入 668。正式使用时只按玩家选择换档，不随筹码自动换位。</p></article>
+        </div>
+      </section>
+      <section class="rule" id="research">
+        <h2>参考资料与采用范围</h2>
+        <div class="sources">
+          <article><h3><a href="https://ggpoker.com/blog/setting-up-your-ggpoker-workspace-for-maximum-results/" target="_blank" rel="noopener noreferrer">GGPoker · 快选与滑杆 ↗</a></h3>
+          <p>文章建议优先使用预设比例来减少拖动误操作，翻牌后举例为 33%、50%、75%、100%。备选组沿用项目的精确 1/3，并加入 3/4。收起滑杆是本提案的设计取舍。</p></article>
+          <article><h3><a href="https://kkpoker.net/how-to-play/kkpoker-new-table-features-to-improve-your-play-0421/" target="_blank" rel="noopener noreferrer">KKPoker · 自定义行动按钮 ↗</a></h3>
+          <p>文章介绍了分开设置翻牌前加注与翻牌后下注的常用档位。按项目规则，翻牌前尚无人加注时保留 2、3 倍大盲，一旦有人加注或已进入翻牌后，就使用底池比例。</p></article>
+        </div>
+        <p>本页固定为河牌圈，以已选半池开场，方便对照原稿。取消后重新打开会回到最低合法总额 150。牌桌上半部为静态截图，结果仅在操作栏显示。若后续接入游戏，行动人变化、超时或断线都应清除草稿。</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('raise-lab');
+  const surfaces = [];
+  const scene = {pot:750, bet:90, paid:30, min:150, max:980};
+  const keys = ['q','w','e','r'];
+  const chips = n => n.toLocaleString('en-US');
+  const allowed = n => Number.isInteger(n) && n >= scene.min && n <= scene.max;
+  function build(section) {
+    const kind = section.dataset.kind;
+    section.append(root.querySelector('#raise-surface').content.cloneNode(true));
+    const find = sel => section.querySelector(sel);
+    const dock = find('.dock'), picks = find('.pick-area'), rail = find('.slider');
+    const input = find('.target'), send = find('.commit'), back = find('.back');
+    const steps = find('.bar-step'), secondary = find('.secondary'), primary = find('.primary');
+    const modes = [picks,find('.edit-wrap'),find('.actions')];
+    const presets = Array.from(section.querySelectorAll('[data-pick]'));
+    const config = {radius:12,group:'project'};
+    let value = 495, last = 495, selected = '1', page = 'edit', beforeEdit = 495, beforeChoice = '1';
+    let totals = [];
+    // 跟注后再按底池比例取整。越界档只标注原因，不把超额改成全下。
+    function setSizes() {
+      dock.style.setProperty('--r',config.radius+'px');
+      const familiar = config.group === 'project';
+      const ratios = familiar ? [1/3,1/2,1,2] : [1/3,1/2,3/4,1];
+      const labels = familiar ? ['1/3 池','1/2 池','满池','2× 池'] : ['1/3 池','1/2 池','3/4 池','满池'];
+      totals = ratios.map(r => scene.bet + Math.round((scene.pot + scene.bet - scene.paid)*r));
+      presets.forEach((b,i) => {
+        const t = totals[i], ok = allowed(t);
+        b.disabled = !ok;
+        b.querySelector('span').textContent = labels[i];
+        b.querySelector('strong').textContent = ok ? chips(t) : t>scene.max?'超上限':'低于最小';
+        b.setAttribute('aria-label',keys[i].toUpperCase()+' '+labels[i]+'，加注到 '+chips(t)+(ok?'':'，超过上限'));
+      });
+      if (/^[0-3]$/.test(selected) && totals[Number(selected)]!==value) selected='';
+      paint();
+    }
+    function paint() {
+      const valid = allowed(value), all = value===scene.max;
+      presets.forEach((b,i)=>b.setAttribute('aria-pressed',String(selected===String(i))));
+      for(const end of ['min','max']) find('.'+end).setAttribute('aria-pressed',String(selected===end));
+      rail.value = String(last);
+      rail.style.setProperty('--position',((last-scene.min)*100/(scene.max-scene.min))+'%');
+      find('.minus').disabled=!valid||value===scene.min;
+      find('.plus').disabled=!valid||all;
+      input.setAttribute('aria-invalid',String(!valid));
+      send.classList.toggle('danger',all);
+      send.disabled=!valid;
+      send.querySelector('strong').textContent=!valid?'金额范围':all?'全下':'确认加注';
+      const cost = send.querySelector('span');
+      if(valid) {
+        const n = document.createElement('b');
+        n.textContent=chips(value-scene.paid);
+        cost.replaceChildren('本次投入 ',n);
+      } else cost.textContent='150 – 980';
+    }
+    function setAmount(n, source='', inField=false) {
+      value=n; selected=source;
+      if(allowed(n)) last=n;
+      if(!inField) input.value=String(n);
+      paint();
+    }
+    function choose(i) {
+      if(!allowed(totals[i])) return;
+      if(page==='closed') show('edit');
+      picks.classList.remove('adjust');
+      setAmount(totals[i],String(i));
+
+    }
+    function show(next,action='raise') {
+      page=next;
+      const edit=page==='edit';
+      modes.forEach(el=>el.hidden=!edit);
+      steps.hidden=edit;
+      if(edit) return;
+      const summary = (headline,detail) => {
+        find('.feedback strong').textContent=headline;
+        find('.feedback span').textContent=detail;
+      };
+      secondary.hidden=false;
+      find('.fold').hidden=page!=='closed';
+      primary.classList.toggle('danger',page==='check');
+      if(page==='check') {
+        summary('确定全下到 980？','本轮已投 30，本次投入 950，剩余筹码 0');
+        secondary.textContent='返回调整'; primary.textContent='确认全下';
+        secondary.focus({preventScroll:true});
+      } else if(page==='closed') {
+        summary('轮到你行动','本轮最高 90，还需跟注 60');
+        secondary.textContent='跟注 60'; primary.textContent='加注';
+      } else {
+        const total = action==='call' ? scene.bet : value;
+        if(action==='fold') summary('模拟弃牌','本轮已投 30，剩余筹码 950');
+        else summary('模拟'+(action==='call'?'跟注到 ':total===scene.max?'全下到 ':'加注到 ')+chips(total),
+          '本次投入 '+chips(total-scene.paid)+'  ·  余筹 '+chips(scene.max-total)+'  ·  底池 '+chips(scene.pot+total-scene.paid));
+        secondary.hidden=true; primary.textContent='继续试算';
+      }
+    }
+    const close = () => {
+      picks.classList.remove('adjust'); setAmount(scene.min,'min'); show('closed');
+    };
+    // 快选、滑杆和数字输入只影响草稿。所有到上限的入口走同一个二次确认。
+    presets.forEach((button,i)=>button.addEventListener('click',()=>choose(i)));
+    for (const end of ['min','max']) find('.'+end).onclick=()=>{setAmount(scene[end],end)};
+    for (const delta of [-1,1]) find(delta===1?'.plus':'.minus').onclick=()=>{
+      if(allowed(value+delta)) {setAmount(value+delta)}
+    };
+    find('.tune').onclick=()=>{picks.classList.add('adjust');rail.focus({preventScroll:true})};
+    back.onclick=()=>{picks.classList.remove('adjust');find('.tune').focus({preventScroll:true})};
+    rail.oninput=()=>setAmount(rail.valueAsNumber);
+
+    input.onfocus=()=>{beforeEdit=last;beforeChoice=selected;input.select()};
+    input.oninput=()=>{setAmount(/^[0-9]+$/.test(input.value)?Number(input.value):NaN,'',true)};
+
+    input.onkeydown=e=>{
+      if(e.isComposing) return;
+      if(e.key==='Enter'||e.key==='Escape') {
+        e.preventDefault();e.stopPropagation();
+        if(e.key==='Escape') setAmount(beforeEdit,beforeChoice);
+        if(allowed(value)) {input.value=String(value);input.blur()}
+      }
+    };
+    find('.cancel').onclick=close;
+    send.onclick=()=>{if(allowed(value)) show(value===scene.max?'check':'result')};
+    find('.fold').onclick=()=>show('result','fold');
+    secondary.onclick=()=>{if(page==='closed') show('result','call');else show('edit')};
+    primary.onclick=()=>{if(page==='check') show('result');else show('edit')};
+    function key(e) {
+      if(e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.target===input) return;
+      if(e.key==='Escape') {
+        if(page==='check'||page==='result') show('edit');
+        else if(picks.classList.contains('adjust')) back.click();
+        else if(page==='edit') close();
+        return;
+      }
+      if (page!=='edit'&&page!=='closed') return;
+      const i=keys.indexOf(e.key.toLowerCase());
+      if(i>=0) {e.preventDefault();choose(i)}
+    }
+    setSizes();
+    return {section,key,config,setSizes};
+  }
+  root.querySelectorAll('[data-kind]').forEach(section=>surfaces.push(build(section)));
+  document.addEventListener('keydown',e=>{
+    if(e.target.matches('textarea,select,[contenteditable=true]') || e.target.matches('input:not(.target):not(.slider)')) return;
+    const active=surfaces.find(ui=>ui.section.getClientRects().length);
+    if(active) active.key(e);
+  });
+  root.addEventListener('layout-preset',e=>surfaces.forEach(s=>{s.config.group=e.detail;s.setSizes()}));
+})();
+</script>
+
+<script>
+// 版式切换保留各自的试算，原稿只对照截图，避免把静态按钮误当成可用操作。
+const page = document.querySelector('main');
+const lab = document.getElementById('raise-lab');
+const choices = Array.from(document.querySelectorAll('[data-choice]'));
+const sets = document.getElementById('sets');
+const copy = {
+  quick:['推荐','点比例预填，点数字手输，点「调节」展开滑杆。'],
+  track:['精细调节','滑杆与快选同时可用，最小和全下始终在两端。'],
+  original:['原稿 · 静态','金额在左，比例居中，支付与确认分开显示。']
+};
+function selectLayout(kind) {
+  for(const b of choices) b.setAttribute('aria-pressed',String(b.dataset.choice===kind));
+  for(const view of lab.querySelectorAll(':scope > section')) view.hidden=(view.dataset.kind||'original')!==kind;
+  sets.disabled = document.getElementById('hotkeys').hidden = kind==='original';
+  const title=document.createElement('b');
+  title.textContent=copy[kind][0];
+  document.getElementById('caption').replaceChildren(title,copy[kind][1]);
+}
+for(const b of choices) b.onclick=()=>selectLayout(b.dataset.choice);
+document.getElementById('viewport').onchange=e=>page.dataset.view=e.target.value;
+sets.onchange=()=>lab.dispatchEvent(new CustomEvent('layout-preset',{detail:sets.value}));
+selectLayout('quick');
+</script>
+</body>
+</html>

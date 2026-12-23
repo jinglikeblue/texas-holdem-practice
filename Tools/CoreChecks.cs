@@ -377,6 +377,74 @@ static class CoreChecks
         Console.WriteLine("PASS big blinds, pot after calling, exact chips, limits and short all-ins");
     }
 
+    // Exact values from the quick-pick and persistent table acceptance cases.
+    static void QuickTableChecks()
+    {
+        var v = new TableView { Street = Street.Flop, Actor = 0, Seats = new Seat[2], Pot = 20,
+            Increment = 10, CanRaise = true };
+        v.Seats[0].Chips = 1080;
+        Require(RoomProtocol.ParseDeskLink("#/table/123456",out var code) && code=="123456" &&
+            !RoomProtocol.ParseInvitation("#/table/123456",out _,out _) &&
+            !RoomProtocol.ParseDeskLink("#/table/123456/secret",out _) &&
+            !RoomProtocol.ParseDeskLink("#/table/12345",out _) &&
+            !RoomProtocol.ParseDeskLink("#/room/123456",out _), "only public quick room numbers");
+        var editable=new QuickTable{SmallBlind=5,BuyMin=510,BuyMax=840,MinManual=true,MaxManual=true};
+        Require(editable.BuyChoices().SequenceEqual(new[]{60,80}) && editable.Accepts(510) && !editable.Accepts(509),"only affordable BB buttons");
+        var filled = new[] { RaisePreset.HalfPot, RaisePreset.Pot, RaisePreset.DoublePot, RaisePreset.TriplePot };
+        Require(v.RaiseChoices().SequenceEqual(filled), "QWER shifted to visible order");
+        Preset(v, filled[0], 10, 10);
+        Preset(v, filled[2], 40, 40);
+        Preset(v, filled[3], 60, 60);
+        v.Seats[0].Chips = 50;
+        Require(v.RaiseChoices().SequenceEqual(filled.Take(3)), "no disabled substitute");
+        v.Seats[0].Chips = 60;
+        Require(v.RaiseChoices().Length == 4, "all-in allowed at exact maximum");
+        v.Pot = 29; v.Seats[0].Chips = 50;
+        Require(v.RaiseChoices()[0] == RaisePreset.ThirdPot && v.RaiseChoices()[3] == RaisePreset.DoublePot, "round first, preserve high slot");
+        v.Pot = 110; v.Price = 100; v.Increment = 90; v.Seats[0].Round = 10; v.Seats[0].Chips = 990;
+        Require(v.RaiseChoices().SequenceEqual(filled), "facing a raise");
+        Preset(v, filled[3], 700, 690);
+        v.CanRaise = false;
+        Require(v.RaiseChoices().Length == 0, "no choices without rights");
+        var h = new Hand(new[] { 800, 2000 }, 0, Cards.Shuffle(new Random(32)), new[] { "A", "A" }, null, 10, true);
+        v = h.ViewFor(0);
+        Require(v.MinTo == 40 && v.Pot == 30 && v.Price == 20 && v.BigBlind == 20, "variable blinds");
+        Preset(v, RaisePreset.ThreeBlinds, 60, 50);
+        Play(h, 0, Move.Raise, 800);
+        Require(h.FoldForExit(0) && h.Advance(), "all-in forfeited immediately");
+        v = h.ViewFor(0);
+        Require(v.Settled && v.Seats[0].Refund == 780 && v.Seats[0].Chips == 780 && v.Seats[1].Chips == 2020,
+            "departing overbet returns only uncalled amount");
+        // A replacement occupies only the physical slot. The visible stacks
+        // include the released wager once and leave ledger inputs unchanged.
+        var partial = new TableView { Actor = 1, Pot = 100, Seats = new[] {
+            new Seat { Paid = 40, Round = 20, Folded = true },
+            new Seat { Paid = 40, Round = 20 }, new Seat { Paid = 20 }
+        }};
+        var released = new[] { true, false, false };
+        var swept = PotLayer.From(partial, released:released).Single();
+        Require(swept.Amount == 80 && !swept.Includes(0) && swept.Includes(1) && swept.Includes(2),
+            "quick exit removes the old marker without crediting the replacement");
+        Require(partial.Layers.Single().Amount == 60 && partial.Seats[0].Round == 20 &&
+            PotLayer.From(partial, true, released).Sum(x => x.Amount) == partial.Pot,
+            "quick overlay cannot mutate the hand or double-count a sweep");
+        var rows = new[] {
+            new RoomBuyIn { Owner = 1, Visit = 1, Nick = "A", Amount = 1000, CashOut = 1250 },
+            new RoomBuyIn { Owner = 1, Visit = 3, Nick = "B", Amount = 600, CashOut = 420 },
+            new RoomBuyIn { Owner = 2, Visit = 2, Nick = "B", Amount = 1000, CashOut = 930 }
+        };
+        var scores = new RoomScores("123456", 12, rows);
+        var first = scores.Players.Single(p => p.Visit == 1);
+        Require(scores.Players.Count == 2 && first.Entries.Count == 2 && first.Nick == "B" &&
+            first.BuyIn == 1600 && first.CashOut == 1670 && first.Net == 70 && scores.Total.Net == 0,
+            "same identity with name changes, distinct identities with same name");
+        var export = scores.ToCsv().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split(',')).ToArray();
+        Require(export.All(line => line.Length == 20) && export[4][3] == export[5][3] &&
+            export[4][19] != export[5][19] && export[5][3] != export[6][3], "owner versus visit CSV");
+        Console.WriteLine("PASS 12/23 quick picks, changing blinds, departure refunds, identity ledger +70");
+    }
+
     static void Applause()
     {
         // Ending stack includes both payouts and uncalled bets returned to this seat.
@@ -1024,6 +1092,7 @@ static class CoreChecks
         VoluntaryExits();
         Applause();
         RaisePresets();
+        QuickTableChecks();
         AllInReveal();
         Rules();
         DesignHand(Move.Fold);

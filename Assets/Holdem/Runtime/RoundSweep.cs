@@ -32,7 +32,7 @@ namespace Holdem
             for (int i = 0; i < frame.Seats.Length; i++)
             {
                 var p = frame.Seats[i];
-                if (p.Round <= 0) continue;
+                if (p.Round <= 0 || spots.Absent[i]) continue;
                 int banked = p.Paid - p.Round;
                 int remaining = p.Round;
                 for (int k = 0; k < spots.Layers.Length; k++)

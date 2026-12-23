@@ -66,7 +66,15 @@ namespace Holdem
         public bool Temporary { get; private set; }
 
 
-        public PracticeStorage() : this(Application.persistentDataPath)
+        // Initialise before FromJsonOverwrite so an explicitly saved false wins
+        // over the phone default, including in profiles from earlier releases.
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern int HoldemPhone();
+        static bool OnPhone => HoldemPhone() == 1;
+#else
+        static bool OnPhone => false;
+#endif
+        public PracticeStorage() : this(Application.persistentDataPath, OnPhone)
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             if (!Application.isBatchMode) SharedName = new DeviceNickname(DeviceNickname.UserFolder);
@@ -79,8 +87,9 @@ namespace Holdem
 #endif
 
         // An alternate root lets the editor test import / retention without touching a player's data.
-        public PracticeStorage(string root)
+        public PracticeStorage(string root, bool phone = false)
         {
+            Options.ShowOnlineCards = phone;
             folder = Path.Combine(root, "PracticeHands");
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             SharedName = new DeviceNickname(Path.Combine(root, "Player"));

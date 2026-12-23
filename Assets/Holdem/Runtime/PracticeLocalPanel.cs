@@ -197,10 +197,16 @@ namespace Holdem
                 Tap(content, "local-stop", stopText, half + 10, y, half, 46, fs,
                     () => RunLocal("checkStop", s), stop ? "danger" : "").SetEnabled(stop);
                 y += 54;
+                if (s.Managed && info.CanManageTables)
+                {
+                    Tap(content, "local-tables", "房间管理", 0, y, w, 46, fs,
+                        () => OpenTableManager(s), "learn").SetEnabled(!Managing);
+                    y += 54;
+                }
                 if (s.Managed && info.Rooms > 0)
                 {
                     string presence = $"在线 {info.Online} 人  ·  离线 {info.Offline} 人";
-                    string hint = info.NeedsStopConfirmation ? "强制关闭前需确认" : "关闭将直接解散房间并取消保座";
+                    string hint = info.NeedsStopConfirmation ? "强制关闭前需确认" : "停服取消保座，常驻桌配置保留";
                     LineOfText(presence + (narrow ? "\n" : "    ") + hint, Gold, narrow ? 50 : row).name = "local-presence";
                 }
                 if (!string.IsNullOrEmpty(info?.StopBlock)) LineOfText(info.StopBlock, Gold, narrow ? 46 : row);
@@ -288,7 +294,7 @@ namespace Holdem
                 {
                     string counts = $"{item.Info.Rooms} 个房间  ·  {item.Info.Online} 人在线  ·  {item.Info.Offline} 人离线";
                     Left(panel, counts, Pad, y + 36, w, 32, Font - 1, Loss, true).name = "local-stop-counts";
-                    var warning = Left(panel, "此端口的所有房间将解散，断线保座取消。\n玩家将断开连接，房间积分明细会丢失。\n未结算的牌局不计分，已入账成绩保留。",
+                    var warning = Left(panel, "玩家将断开连接，取消断线保座。\n好友房解散，常驻桌配置和积分保留。\n未结算手不计分，已入账成绩保留。",
                         Pad, y + 70, w, bottom - y - 76, Font - 1, White);
                     warning.name = "local-stop-warning";
                     warning.style.whiteSpace = WhiteSpace.Normal;

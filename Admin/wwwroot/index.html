@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>服务器后台管理工具 · RoomServer</title>
+<!-- The manager is self-contained and keeps the game loader outside /admin/. -->
+<link rel="stylesheet" href="/admin/assets/app.css">
+<script defer src="/admin/assets/app.js"></script>
+</head>
+<body>
+<div id="app" hidden>
+  <aside id="sidebar" aria-label="主导航"></aside>
+  <div id="shade" data-action="nav"></div>
+  <div class="shell">
+    <header id="header"></header>
+    <main id="main"></main>
+  </div>
+</div>
+<div id="login" class="login"></div>
+<noscript>请启用 JavaScript 以打开管理后台。</noscript>
+<div id="pop" hidden></div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" class="flex" role="status" hidden></div>
+</body>
+</html>

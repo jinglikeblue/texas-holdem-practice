@@ -13,7 +13,8 @@ namespace Holdem
         readonly int[] startingSeats;
         readonly int[] lastPrice;
         readonly List<int> board = new List<int>(5);
-        readonly int button;
+        readonly int button, smallBlind, bigBlind;
+        readonly bool returnUncalled;
         int cursor, price, increment, pot;
         Street street;
         string message;
@@ -36,7 +37,8 @@ namespace Holdem
 
         public Hand(int[] stacks, int dealer, int[] order) : this(stacks, dealer, order, TableView.NamePool) { }
 
-        internal Hand(int[] stacks, int dealer, int[] order, string[] roster, int[] startingSeats = null)
+        internal Hand(int[] stacks, int dealer, int[] order, string[] roster, int[] startingSeats = null,
+            int stakes = SmallBlind, bool refundDepartures = false)
         {
             if (stacks == null || stacks.Length < 2 || stacks.Length > 9 || Array.Exists(stacks, c => c <= 0))
                 throw new ArgumentException("需要 2 至 9 个有筹码的座位。");
@@ -56,6 +58,10 @@ namespace Holdem
             this.startingSeats = startingSeats;
             lastPrice = new int[Count];
             button = dealer;
+            if (!QuickTable.ValidBlind(stakes)) throw new ArgumentOutOfRangeException(nameof(stakes));
+            smallBlind = stakes;
+            bigBlind = 2 * stakes;
+            returnUncalled = refundDepartures;
             ResetRound();
             int small = Count == 2 ? button : Next(button), big = Next(small);
             for (int i = 0; i < Count; ++i)
@@ -66,9 +72,9 @@ namespace Holdem
                 players[seat].Second = deck[Count + i];
             }
             cursor += Count;
-            Put(small, SmallBlind, Move.SmallBlind);
-            Put(big, BigBlind, Move.BigBlind);
-            price = BigBlind;
+            Put(small, smallBlind, Move.SmallBlind);
+            Put(big, bigBlind, Move.BigBlind);
+            price = bigBlind;
             message = roster[small] + " 小盲 " + players[small].Round + "  ·  " +
                       roster[big] + " 大盲 " + players[big].Round;
             FindActor(big);
@@ -88,7 +94,7 @@ namespace Holdem
         void ResetRound()
         {
             price = 0;
-            increment = BigBlind;
+            increment = bigBlind;
             for (int i = 0; i < Count; i++)
             {
                 lastPrice[i] = -1;
@@ -162,6 +168,7 @@ namespace Holdem
             }
             return new TableView {
                 Button = button, Actor = Actor, Street = street, Seats = visible, Board = board.ToArray(),
+                Blind = bigBlind, RefundDepartures = returnUncalled,
                 Pot = pot, Price = price, Increment = increment, CanRaise = player >= 0 && RaiseAllowed(), Spectating = player < 0,
                 Settled = Settled, Showdown = showdown, AllInRevealed = allInRevealed,
                 Pots = prizes, Event = message, Roster = roster,
@@ -309,7 +316,7 @@ namespace Holdem
                 paid[i] = seat.Paid;
                 folded[i] = seat.Folded;
             }
-            var settlement = Settlement.Calculate(button, paid, folded, scores);
+            var settlement = Settlement.Calculate(button, paid, folded, scores, returnUncalled);
             prizes = settlement.Pots;
             for (int i = 0; i < Count; i++)
             {

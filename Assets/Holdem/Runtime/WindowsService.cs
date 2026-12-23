@@ -249,17 +249,36 @@ namespace Holdem
             throw new IOException("管道未响应");
         }
 
-        public LocalStatus Send(string op, string exe, string claim, string id = null, string confirm = null, Action<Hold> retain = null)
+        public LocalStatus Send(string op, string exe, string claim, string id = null, string confirm = null,
+            Action<Hold> retain = null, LocalRequest table = null)
         {
             bool discover = Stopped && op == "status" && Pid == 0;
             if (Listener(Port, out _) != (Stopped ? 0 : Pid) ||
                 !discover && (Pid <= 0 || Started <= 0 || ProcessIdentity(Pid, exe) != Started)) return null;
-            if (Info != null && !Info.CanMaintain && op != "stop" && op != "start" && op != "status") return null;
+            if (Info != null && !Info.CanMaintain && op != "stop" && op != "start" && op != "status" &&
+                !(Info.CanManageTables && LocalRequest.IsTableAction(op))) return null;
             var request = new LocalRequest {
                 Op = op, Claim = claim, Id = id ?? Guid.NewGuid().ToString("N"), Port = Port, Confirmation = confirm,
                 Instance = Info?.Instance, Revision = Info?.Revision ?? 0, Board = Info?.Board, Sources = Info?.Sources,
                 Members = Info?.Members ?? 0, Epoch = Info?.Epoch ?? 0, Content = Info?.Content ?? 0
             };
+            if (table != null)
+            {
+                if (!LocalRequest.IsTableAction(op) || Info?.CanManageTables != true) return null;
+                // Operation identity and routing remain tied to the inspected service.
+                request.Code = table.Code;
+                request.TableName = table.TableName;
+                request.Capacity = table.Capacity;
+                request.SmallBlind = table.SmallBlind;
+                request.BuyMin = table.BuyMin;
+                request.BuyMax = table.BuyMax;
+                request.MinManual = table.MinManual;
+                request.MaxManual = table.MaxManual;
+                request.TableRevision = table.TableRevision;
+                request.TableStamp = table.TableStamp;
+                request.Offset = table.Offset;
+                request.Confirmation = table.Confirmation;
+            }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             int timeout = op == "status" ? 850 : op == "clearShared" || op == "merge" || op == "preview" ? 20000 : 4500;
             string path = @"\\.\pipe\" + (Stopped ? LocalRequest.Parked(Port) : LocalRequest.Pipe(Port, Pid));

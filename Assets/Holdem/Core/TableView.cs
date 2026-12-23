@@ -3,7 +3,7 @@ using System;
 namespace Holdem
 {
     public enum Street { Preflop, Flop, Turn, River }
-    public enum RaisePreset { None, Minimum, TwoBlinds, ThreeBlinds, ThirdPot, HalfPot, Pot, DoublePot, AllIn }
+    public enum RaisePreset { None, Minimum, TwoBlinds, ThreeBlinds, ThirdPot, HalfPot, Pot, DoublePot, AllIn, TriplePot }
     public enum PresetState { Unavailable, TooSmall, TooLarge, Ready }
     public enum Move { None, SmallBlind, BigBlind, Fold, Check, Call, Bet, Raise }
 
@@ -49,7 +49,10 @@ namespace Holdem
     public sealed class TableView
     {
         public Street Street;
-        public int Button, Actor, Pot, Price, Increment;
+        public int Button, Actor, Pot, Price, Increment, Blind;
+        public bool RefundDepartures;
+        // Earlier saved hands and protocol 6 snapshots used the fixed 5/10 stakes.
+        public int BigBlind => Blind > 0 ? Blind : Hand.BigBlind;
         public bool CanRaise, Settled, Showdown, AllInRevealed, Spectating;
         public Seat[] Seats;
         public int[] Board;
@@ -134,7 +137,7 @@ namespace Holdem
 
         public int CallCost => Actor < 0 ? 0 : Math.Min(Seats[Actor].Chips, Price - Seats[Actor].Round);
         public int MaxTo => Actor < 0 ? 0 : Seats[Actor].Round + Seats[Actor].Chips;
-        public int MinTo => Math.Min(MaxTo, Price + Increment);
+        public int MinTo => (int)Math.Min(MaxTo, (long)Price + Increment);
         public int PayTo(int target) => target - Seats[Actor].Round;
         public bool AllInCall => Actor >= 0 && CallCost == Seats[Actor].Chips;
         public string RaiseVerb => Price == 0 ? "下注" : "加注";
@@ -142,7 +145,32 @@ namespace Holdem
 
         // A limped pot stays in big blinds even if many players called. Every
         // postflop decision (including the first bet) uses the price after calling.
-        public bool BlindPresets => Street == Street.Preflop && Price <= Hand.BigBlind;
+        public bool BlindPresets => Street == Street.Preflop && Price <= BigBlind;
+
+        static readonly RaisePreset[] blindChoices = { RaisePreset.TwoBlinds, RaisePreset.ThreeBlinds };
+        static readonly RaisePreset[] potChoices = {
+            RaisePreset.ThirdPot, RaisePreset.HalfPot, RaisePreset.Pot, RaisePreset.DoublePot
+        };
+
+        // Build one ordered list for the button row and Q/W/E/R. An original
+        // over-limit slot stays disabled. Only a missing low slot can add 3x.
+        public RaisePreset[] RaiseChoices()
+        {
+            if (Settled || Spectating || Actor < 0 || !CanRaise || MinTo >= MaxTo)
+                return Array.Empty<RaisePreset>();
+            if (BlindPresets) return blindChoices;
+            int skip = 0;
+            while (skip < potChoices.Length &&
+                RaisePresetTotal(potChoices[skip], out _) == PresetState.TooSmall) skip++;
+            if (skip == 0) return potChoices;
+            bool add = RaisePresetTotal(RaisePreset.TriplePot, out int extra) == PresetState.Ready &&
+                (RaisePresetTotal(RaisePreset.DoublePot, out int previous) != PresetState.Ready || extra != previous);
+            int count = potChoices.Length - skip;
+            var row = new RaisePreset[count + (add ? 1 : 0)];
+            Array.Copy(potChoices, skip, row, 0, count);
+            if (add) row[count] = RaisePreset.TriplePot;
+            return row;
+        }
 
         public PresetState RaisePresetTotal(RaisePreset preset, out int total)
         {
@@ -155,7 +183,7 @@ namespace Holdem
             {
                 if (preset != RaisePreset.TwoBlinds && preset != RaisePreset.ThreeBlinds)
                     return PresetState.Unavailable;
-                amount = (preset == RaisePreset.TwoBlinds ? 2 : 3) * Hand.BigBlind;
+                amount = (preset == RaisePreset.TwoBlinds ? 2L : 3L) * BigBlind;
             }
             else
             {
@@ -168,6 +196,7 @@ namespace Holdem
                     case RaisePreset.HalfPot: amount = Price + (called + 1) / 2; break;
                     case RaisePreset.Pot: amount = Price + called; break;
                     case RaisePreset.DoublePot: amount = Price + 2 * called; break;
+                    case RaisePreset.TriplePot: amount = Price + 3 * called; break;
                     default: return PresetState.Unavailable;
                 }
             }

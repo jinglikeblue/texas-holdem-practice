@@ -64,7 +64,7 @@ internal sealed class LocalPipe(RoomHub hub, int port, Func<bool> web, WindowsTr
         if (expected == null || !File.Exists(expected)) return;
         try
         {
-            // Independent and preview instances grant only status/stop/start.
+            // Independent instances do not grant shared-board maintenance.
             // Maintenance still requires a verified embedding player.
             if (owner > 0 && port != 18763)
             {
@@ -136,7 +136,11 @@ internal sealed class LocalPipe(RoomHub hub, int port, Func<bool> web, WindowsTr
             }
             else
             {
-                if (!administrative && request.Op is not ("status" or "stop")) return;
+                // The paired preview player may administer its loopback-only
+                // tables, but never acquire machine leaderboard permissions.
+                bool pairedPreview = port == 18763 && !lan && tray != null;
+                if (!administrative && request.Op is not ("status" or "stop") &&
+                    !(pairedPreview && LocalRequest.IsTableAction(request.Op))) return;
                 status = hub.Manage(request, client, web());
                 if (!administrative)
                 {
@@ -145,6 +149,7 @@ internal sealed class LocalPipe(RoomHub hub, int port, Func<bool> web, WindowsTr
                     status.ClearBlock = status.ImportBlock = "该实例仅授权启停";
                 }
             }
+            status.CanManageTables = wake == null && (administrative || port == 18763 && !lan && tray != null);
             status.CanMaintain = administrative;
             status.Lan = lan;
             status.WithTray = tray != null;

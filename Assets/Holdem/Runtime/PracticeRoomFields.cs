@@ -47,8 +47,9 @@ namespace Holdem
         void SyncBrowserFields()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            UnityEngine.WebGLInput.captureAllKeyboardInput = !ShowingRoomForm && !ConfirmingName;
-            HoldemKeepFields(ConfirmingName ? 5 : !ShowingRoomForm ? 0 : creating ? 1 : modal == Window.RoomPin ? (manualCode ? 4 : 3) : 2);
+            bool buying = modal == Window.QuickFilter || modal == Window.QuickBuy && !buyTable.FixedBuy;
+            UnityEngine.WebGLInput.captureAllKeyboardInput = !ShowingRoomForm && !ConfirmingName && !buying;
+            HoldemKeepFields(buying ? 6 : ConfirmingName ? 5 : !ShowingRoomForm ? 0 : creating ? 1 : modal == Window.RoomPin ? (manualCode ? 4 : 3) : 2);
 #endif
         }
 
@@ -65,7 +66,7 @@ namespace Holdem
             var field = Box(form, lw, y, fieldW, height, Panel, 9);
             field.name = "field-" + key;
             field.RegisterCallback<GeometryChangedEvent>(_ => {
-                if ((standalone ? !ConfirmingName : !ShowingRoomForm) || field.panel == null ||
+                if ((key == "buy" ? modal != Window.QuickBuy && modal != Window.QuickFilter : standalone ? !ConfirmingName : !ShowingRoomForm) || field.panel == null ||
                     (modal == Window.RoomPin && form.name != "pin-fields")) return;
                 var r = field.worldBound;
                 float dx = density / Screen.width, dy = density / Screen.height;
@@ -79,7 +80,7 @@ namespace Holdem
                 {
                     if (!string.IsNullOrEmpty(Input.compositionString)) return;
                     field.Blur();
-                    if (standalone) { e.StopPropagation(); ConfirmName(); }
+                    if (standalone) { e.StopPropagation(); if (key == "nick") ConfirmName(); }
                 }
             });
             field.name = "field-" + key;
@@ -105,6 +106,12 @@ namespace Holdem
         // Never draw on every keystroke. Rebuilding the panel would steal focus during IME composition.
         void ChangeRoomField(string key, string value)
         {
+            if (key == "buy")
+            {
+                if (modal == Window.QuickFilter) filterAmount = value;
+                else ChangeBuy(value,false);
+                return;
+            }
             if (ConfirmingName)
             {
                 if (key == "confirm") { ConfirmName(); return; }
@@ -120,6 +127,8 @@ namespace Holdem
             switch (key)
             {
                 case "address":
+                    openingDesk = null;
+                    if (PastedDeskLink(value)) return;
                     serverAddress = value;
                     if (RoomProtocol.ParseAddress(value, out _, out var invite, out var inviteKey) && invite.Length > 0)
                     {

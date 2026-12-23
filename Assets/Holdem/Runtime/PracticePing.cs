@@ -97,7 +97,11 @@ namespace Holdem
             }
             if (portrait)
             {
-                PingReadout(left, 46);
+                // In a narrow quick table the invite button takes the last
+                // header slot. Use the second row below Back for the full RTT.
+                bool twoRows = CanInviteDesk && right - left < 112;
+                if (twoRows) fs = Mathf.Min(15, (right - left - 6) / Mathf.Max(1,title.Length));
+                PingReadout(twoRows ? 4 : left, twoRows ? 54 : 46);
                 y = 7;
                 height = 26;
             }

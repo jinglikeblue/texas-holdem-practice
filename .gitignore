@@ -46,6 +46,9 @@ ExportedObj/
 *.csproj
 # This project is written by hand and shares the game's rules.
 !/Server/Holdem.RoomServer.csproj
+!/Admin/Holdem.Admin.csproj
+/Admin/bin/
+/Admin/obj/
 !/Server/Tests/LanAddresses.csproj
 *.unityproj
 *.sln

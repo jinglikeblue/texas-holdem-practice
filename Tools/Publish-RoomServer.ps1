@@ -111,6 +111,7 @@ try {
         }
     }
     if (!$ServerOnly) {
+        & "$PSScriptRoot/Publish-WindowsTransport.ps1" -PlayerData "$WindowsRoot/${PlayerName}_Data"
         & "$PSScriptRoot/Publish-PCEntry.ps1" -PlayerPath "$WindowsRoot/$PlayerName.exe"
     }
     Write-Output "Ready: $targets (v$version, WebGL=$webReady)"

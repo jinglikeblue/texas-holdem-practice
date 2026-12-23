@@ -5,9 +5,9 @@ namespace Holdem.Server;
 
 // No socket writes under the state lock. Commands and timer transitions serialize
 // through one gate, so a check and its resulting state can never race another request.
-internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime lifetime, RoomProfitStore profits) : BackgroundService
+internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime lifetime, RoomProfitStore profits, QuickStore tables, Operations ops) : BackgroundService
 {
-    const int MaxRooms = 128;
+    int MaxRooms => ops.Policy.Max;
     const int IdleMs = 15000;
     long idleUntil = Environment.TickCount64 + IdleMs;
     bool shuttingDown;
@@ -15,6 +15,11 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
     readonly Dictionary<string, Room> rooms = new();
     readonly Dictionary<Peer, string> webHosts = new();
     readonly Dictionary<string, (long Until, int Count)> attempts = new();
+
+    public string PublicNotice()
+    {
+        lock(gate) return Announcement ?? "";
+    }
 
     public void Dispatch(Peer peer, RoomCommand cmd)
     {
@@ -38,6 +43,30 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             {
                 Remove(peer, true, now);
                 peer.Send(new RoomMessage { Type = "left" });
+                return;
+            }
+            if (cmd.Op == "announcement")
+            {
+                peer.Send(new RoomMessage { Type="announcement", Announcement=Announcement });
+                return;
+            }
+            // The maintenance gate never blocks the original session's resume,
+            // decisions, scores or explicit exit. New entry paths share the gate.
+            bool blocked = cmd.Op switch
+            {
+                "create" => !ops.Policy.Create || draining!=null,
+                "join" or "apply" or "approve" => !ops.Policy.Join || draining!=null,
+                "quickSit" or "quickWatch" => !ops.Policy.Quick || draining!=null,
+                _ => false
+            };
+            if (blocked)
+            {
+                peer.Send(new RoomMessage {
+                    Type = peer.Room!=null && cmd.Op=="quickSit" ? "seat-error" :
+                        cmd.Op=="apply"?"apply-error":"error",
+                    Message=draining!=null?"正在等待空房维护，暂停新进入":"管理员已暂停此项操作，请稍后重试",
+                    RequestId = cmd.Op=="approve" ? cmd.Id : null
+                });
                 return;
             }
             if (peer.PendingRoom != null)
@@ -68,7 +97,12 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             }
             if (cmd.Op == "list")
             {
-                peer.Send(new RoomMessage { Type = "rooms", Rooms = rooms.Values.Select(r => r.Listing()).ToArray() });
+                peer.Send(new RoomMessage { Type = "rooms", Announcement=Announcement, Rooms = rooms.Values.Where(r => !r.Persistent).Select(r => r.Listing()).ToArray() });
+                return;
+            }
+            if (cmd.Op == "quickList")
+            {
+                QuickDirectory(peer, cmd);
                 return;
             }
             if (cmd.Op != "resume")
@@ -80,7 +114,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             }
             if (cmd.Op == "create")
             {
-                if (!profits.Ready) { peer.Error("盈利榜存储异常，请先核查数据目录"); return; }
+                if (ProfitProblem) { peer.Error("盈利榜存储异常，请先核查数据目录"); return; }
                 if (rooms.Count >= MaxRooms) { peer.Error("房间已满，请稍后重试"); return; }
                 if (cmd.Capacity < RoomProtocol.MinSeats || cmd.Capacity > RoomProtocol.MaxSeats)
                     { peer.Error("房间人数应为 2～9 人"); return; }
@@ -89,12 +123,20 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
                     { peer.Error("共享榜正在维护或有未核对的旧成绩，请稍后重试"); return; }
                 string code;
                 do code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
-                while (rooms.ContainsKey(code));
+                while (rooms.ContainsKey(code) || tables.Find(code) != null);
                 // Replacing a connection changes the confirmation even if the head count stays the same.
                 var room = new Room(code, cmd.Capacity, cmd.Pin, profits, () => generation++);
+                room.RestrictEntry(EntryBlock(false));
                 string error = room.Add(peer, cmd.Nick, now);
                 if (error != null) { Publish(); peer.Error(error); }
-                else { rooms.Add(code, room); generation++; }
+                else { rooms.Add(code, room); generation++; LogEvent("房间","好友房 #"+code+" 已创建"); }
+                return;
+            }
+            if (cmd.Op is "quickWatch" or "quickSit")
+            {
+                if (!rooms.TryGetValue(cmd.Code ?? "", out var quick) || !quick.Persistent)
+                    peer.Error("牌桌已关闭，请重新选择");
+                else if (quick.QuickJoin(peer, cmd, tables.Verify(cmd.Guest), now) is string issue) peer.Error(issue);
                 return;
             }
             if (cmd.Op != "join" && cmd.Op != "resume") { peer.Error("请先加入房间"); return; }
@@ -104,6 +146,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
             // PIN applicants keep the existing private waiting room.
             string problem;
             if (cmd.Op == "resume") problem = target.Resume(peer, cmd.Token, now);
+            else if (target.Persistent) problem = "请从入座即玩选择牌桌";
             else if (!string.IsNullOrEmpty(cmd.InviteKey))
                 problem = target.AcceptsInvitation(cmd.InviteKey) ? target.Add(peer, cmd.Nick, now, invited:true) :
                     "邀请链接已失效，请获取新链接";
@@ -115,7 +158,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
 
     // Counts are reserved durably before exposing a room or a hold to a client.
     bool Publish(bool reserve = false, bool addRoom = false) => profits.Shared?.Publish(
-        rooms.Count + (addRoom ? 1 : 0), webHosts.Count, webHosts.Count == 1 ? webHosts.Values.First() : "",
+        rooms.Values.Count(r => !r.Persistent) + (addRoom ? 1 : 0), webHosts.Count, webHosts.Count == 1 ? webHosts.Values.First() : "",
         manual.Count, manual.Count == 1 ? manual.Values.First().Claim : "", reserve) ?? profits.Ready;
 
     // Each running desktop client can hold the same service open without occupying a seat.
@@ -149,7 +192,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
         var room = peer.Room;
         if (room == null) return;
         room.Detach(peer, leave, now);
-        if (room.Empty && rooms.Remove(room.Code)) { Publish(); generation++; }
+        if (room.Empty && rooms.Remove(room.Code)) { Publish(); generation++; LogEvent("房间","好友房 #"+room.Code+" 已解散"); }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -168,7 +211,7 @@ internal sealed partial class RoomHub(bool embedded, IHostApplicationLifetime li
                     foreach (var room in rooms.Values.ToArray())
                     {
                         room.Tick(now);
-                        if (room.Empty && rooms.Remove(room.Code)) { Publish(); generation++; }
+                        if (room.Empty && rooms.Remove(room.Code)) { Publish(); generation++; LogEvent("房间","好友房 #"+room.Code+" 已释放"); }
                     }
                 }
                 foreach (var pair in attempts.Where(k => k.Value.Until <= now).ToArray()) attempts.Remove(pair.Key);

@@ -17,9 +17,11 @@ namespace Holdem
         void PreparePools(TableView view)
         {
             bool arrived = OnlineTable && remoteSwept;
+            var alreadyIn = hasReleasedBets && !view.Settled && !arrived ?
+                PotLayer.From(view, released:spots.Absent) : view.Layers;
             poolTargets = spots.Layers = (Collecting != null || arrived) && !view.Settled ?
-                PotLayer.From(view, true) : view.Layers;
-            poolVisible = arrived ? poolTargets : view.Layers;
+                PotLayer.From(view, true) : alreadyIn;
+            poolVisible = arrived ? poolTargets : alreadyIn;
             spots.PoolBounds = default;
         }
 

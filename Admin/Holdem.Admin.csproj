@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Keep the manager separate from RoomServer and all publicly downloadable game files. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <Version>0.9.23</Version>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- No normal publish can re-enable setup. A deliberate higher version
+         must be stamped at build time and provisioned offline by an operator. -->
+    <AssemblyMetadata Include="ExplicitIdentityReset" Value="$(Version)"
+      Condition="'$(ResetIdentityForRelease)' == '$(Version)'"/>
+    <Compile Include="../Server/ControlModel.cs" Link="ControlModel.cs"/>
+    <Compile Include="../Assets/Holdem/Core/*.cs" Link="Rules/%(Filename)%(Extension)"/>
+  </ItemGroup>
+</Project>

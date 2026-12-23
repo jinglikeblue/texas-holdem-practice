@@ -286,7 +286,7 @@ internal sealed partial class WindowsTray : IDisposable
         if (status?.NeedsStopConfirmation != true) return null;
         string action = exit ? "强制停止服务器并退出 RoomServer" : "强制停止服务器";
         return $"此端口有 {status.Rooms} 个房间，{status.Online} 人在线，{status.Offline} 人离线。\n\n" +
-            "关闭将解散这些房间，断开在线玩家并取消断线保座。未结算的牌局不计入排行榜，房间积分明细将丢失。已入账成绩保留。\n\n" +
+            "关闭将断开在线玩家并取消断线保座。好友房解散，常驻桌配置及积分保留。未结算手不计入排行榜，已入账成绩保留。\n\n" +
             $"确定{action}吗？";
     }
 

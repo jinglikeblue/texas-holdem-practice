@@ -67,7 +67,7 @@ namespace Holdem
             if (Returning && self != null && !self.Away && room.Code == pendingAwayRoom &&
                 room.YouVisit == pendingAway.TargetVisit) returnedAt = Now;
             if (self == null || room.Code != pendingAwayRoom || room.YouVisit != pendingAway.TargetVisit ||
-                room.Watching || self.Left || !room.Playing || self.Away == pendingAway.Away ||
+                room.Watching || self.Left || (!room.Playing && !QuickRoom) || self.Away == pendingAway.Away ||
                 (pendingAway.Away && (!room.HasHand || pendingAway.Hand != room.Hand)))
             {
                 ClearAwayRequest();
@@ -169,14 +169,14 @@ namespace Holdem
                 CommitManagement, CancelManagement, true);
         }
 
-        static string MemberStatus(RoomMember p)
+        string MemberStatus(RoomMember p)
         {
             if (p.KickPending) return "本手后移出";
             if (!p.Connected) return "掉线";
             if (p.Spectating) return "观战中";
             if (p.Out) return "已出局";
             if (p.Away) return "暂离中";
-            if (p.Waiting) return "下手入座";
+            if (p.Waiting) return QuickRoom ? "待发牌" : "下手入座";
             return p.Seated ? "对局中" : "在线";
         }
 
@@ -224,7 +224,8 @@ namespace Holdem
                 if (self) visit.name = "member-self";
             }
             if (owner) Text(list, "房主", roleX, top, roleW, height, fs - 1, Gold);
-            Color tone = !p.Connected || p.KickPending ? Loss : p.Away ? Gold : Mint;
+            Color tone = !p.Connected || p.KickPending ? Loss : p.Away ? Gold :
+                QuickRoom && p.Waiting ? Hex(0xA9E3FF) : Mint;
             Text(list, MemberStatus(p), statusX, top, statusW, height, fs - 1, tone).name = "member-state-" + p.Visit;
             if (!AmHost || self || p.KickPending) return;
             float buttonH = Mathf.Min(height - 6, small ? 44 : 46);
@@ -243,6 +244,16 @@ namespace Holdem
             Left(panel, room.Members.Length + " / " + room.Capacity + " 在座   ·   " + room.Observers.Length + " 人观战",
                 Pad, TitleH, w, countH, Font - 1, Mint);
             float top = TitleH + countH;
+            if (QuickRoom)
+            {
+                string current = room.Table.Name + " · 盲注 " + room.Table.Blinds;
+                bool pendingChange = !string.IsNullOrEmpty(room.Table.Pending);
+                string notice = pendingChange ? current + "    本手后 " + room.Table.Pending : current;
+                float lineHeight = pendingChange ? 45 : 28;
+                var line = Left(panel,notice,Pad,top,w,lineHeight,Font-2,Gold);
+                line.style.whiteSpace = WhiteSpace.Normal;
+                top += lineHeight;
+            }
             var scroll = Scroll(top, y - top - h - 14, w, out var list);
             scroll.name = "member-list";
             float row = compact ? 49 : portrait ? 56 : 61;
@@ -262,11 +273,12 @@ namespace Holdem
             list.style.height = offset;
             float col = (w - 9) / 2;
             SwitchRow(panel, "member-motion", "动态提示", !MotionOff, Pad, y - h - 6, w, h, Font - 1, ToggleMotion);
-            if (HasInvitation)
+            bool canShare = HasInvitation || CanInviteDesk;
+            if (canShare)
                 Tap(panel, "member-invite", "邀请好友", Pad, y, col, h, Font, () => Open(Window.Invite), "accent");
             if (room.CanScore)
-                Tap(panel, "member-more", "房间积分", HasInvitation ? Pad + col + 9 : Pad, y,
-                    HasInvitation ? col : w, h, Font, OpenScores);
+                Tap(panel, "member-more", "房间积分", canShare ? Pad + col + 9 : Pad, y,
+                    canShare ? col : w, h, Font, OpenScores);
         }
     }
 }

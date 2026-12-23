@@ -30,9 +30,12 @@ namespace Holdem
         public void Send(string json) => HoldemSend(json);
         public void Close(bool leave) => HoldemDisconnect(leave ? 1 : 0, RoomProtocol.Version);
 #else
-        readonly ClientWebSocket socket = new ClientWebSocket();
-        // Capture receipt before UTF-8 conversion and main-thread dispatch. A
-        // slow render frame must not make a healthy socket appear slower.
+        readonly ClientWebSocket socket;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        readonly WindowsSecureTransport secure;
+#endif
+        // Timestamp complete messages on the worker. A slow main-thread
+        // render frame must not make a healthy socket appear slower.
         readonly struct Incoming
         {
             public readonly string Json;
@@ -61,8 +64,31 @@ namespace Holdem
         public void ReceivePong(string id) { lock (latency) latency.Reply(id, readAt); }
         public void SendProbe(string json, string id) { _ = Write(json, id); }
 
+        void ProbeSent(string id) { lock (latency) latency.Sent(id, Milliseconds); }
+
+        void Receive(string json)
+        {
+            if (inbox.Count >= 128) throw new IOException("Incoming message limit");
+            inbox.Enqueue(new Incoming(json, Milliseconds));
+        }
+
         public RoomSocket(string url, string hello)
         {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+            {
+                secure = new WindowsSecureTransport();
+                if (!secure.Queue(hello)) { Stop(); return; }
+                _ = Task.Factory.StartNew(() =>
+                {
+                    try { secure.Run(url, cancel.Token, ProbeSent, Receive); }
+                    catch (Exception) { /* The existing reconnect flow handles a closed transport. */ }
+                    finally { Stop(); }
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                return;
+            }
+#endif
+            socket = new ClientWebSocket();
             _ = Connect(url, hello);
         }
 
@@ -81,10 +107,7 @@ namespace Holdem
                         if (piece.MessageType != WebSocketMessageType.Text || buffer.Length + piece.Count > 2097152) break;
                         buffer.Write(chunk, 0, piece.Count);
                         if (!piece.EndOfMessage) continue;
-                        if (inbox.Count >= 128) break;
-                        double received = Milliseconds;
-                        inbox.Enqueue(new Incoming(Encoding.UTF8.GetString(buffer.GetBuffer(), 0,
-                            (int)buffer.Length), received));
+                        Receive(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
                         buffer.SetLength(0);
                     }
                 }
@@ -99,13 +122,20 @@ namespace Holdem
         {
             try
             {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+                if (secure != null)
+                {
+                    if (!closed && !secure.Queue(text, probe)) Stop();
+                    return;
+                }
+#endif
                 await writes.WaitAsync(cancel.Token).ConfigureAwait(false);
                 try
                 {
                     var bytes = new ArraySegment<byte>(Encoding.UTF8.GetBytes(text));
                     // Exclude time waiting for other writes and never hold the
                     // meter lock while performing I/O.
-                    if (probe != null) lock (latency) latency.Sent(probe, Milliseconds);
+                    if (probe != null) ProbeSent(probe);
                     await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancel.Token).ConfigureAwait(false);
                 }
                 finally { writes.Release(); }
@@ -115,7 +145,11 @@ namespace Holdem
 
         public void Close(bool leave)
         {
-            if (leave && !closed && socket.State == WebSocketState.Open)
+            bool open = socket?.State == WebSocketState.Open;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            open |= secure?.Connected == true;
+#endif
+            if (leave && !closed && open)
             {
                 // The server acknowledges the explicit leave before it closes the socket.
                 cancel.CancelAfter(1500);
@@ -129,7 +163,7 @@ namespace Holdem
             if (closed) return;
             closed = true;
             cancel.Cancel();
-            socket.Dispose();
+            socket?.Dispose();
         }
 #endif
     }

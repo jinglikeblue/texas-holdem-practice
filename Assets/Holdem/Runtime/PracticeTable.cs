@@ -40,6 +40,7 @@ namespace Holdem
                 Paying.FullyPaid ? Paying.Winners : null;
             spots.Count = view.Seats.Length;
             PrepareSeatLayout(fieldW, fieldH);
+            PrepareOccupancy(view);
             PreparePools(view);
             layout = new TableLayout(fieldW, fieldH, portrait, compact, poolTargets.Length, density);
             FeltView(table, fieldW, fieldH);
@@ -50,13 +51,14 @@ namespace Holdem
             // Reserve the board and all chip stacks before placing wagers.
             Community(table, view);
             spots.HandLabel = default;
+            DrawQuickOccupancy(table);
             for (int i = view.Spectating ? 0 : 1; i < spots.Count; i++)
-                Rival(table, view, i, fieldW, fieldH);
-            if (!view.Spectating) Pocket(table, view);
+                if (!spots.Absent[i]) Rival(table, view, i, fieldW, fieldH);
+            if (!view.Spectating && !spots.Absent[0]) Pocket(table, view);
             DrawActionBadge(table, view);
             // Place the bets after the name plates and badge have reserved their space.
             for (int i = 0; i < spots.Count; i++)
-                Wager(table, view, i, spots.Wagers[i], portrait || compact);
+                if (!spots.Absent[i]) Wager(table, view, i, spots.Wagers[i], portrait || compact);
 
             // UI Toolkit draws siblings in order. Keep every moving chip above both
             // fixed cards and the cards that the opening/deal animation adds later.
@@ -103,7 +105,7 @@ namespace Holdem
             float side = portrait ? 6 : compact ? 9 : 28;
             float size = small ? 44 : 52;
             float y = (Header - size) / 2;
-            float backY = OnlineTable && portrait && ShortHeader ? 2 : y;
+            float backY = OnlineTable && portrait && (ShortHeader || CanInviteDesk) ? 0 : y;
             Symbol(canvas, "back", "back", side, backY, size, () => {
                 if (OnlineTable) ExitOnline();
                 else if (Reviewing) EndReplay();
@@ -135,6 +137,14 @@ namespace Holdem
                         rx -= 5;
                     }
                 }
+                if (CanInviteDesk && !HeaderNotice)
+                {
+                    float inviteW = portrait ? 48 : compact ? 62 : 86;
+                    rx -= inviteW;
+                    Tap(canvas, "desk-invite", "邀请", rx, y, inviteW, size, portrait ? 14 : compact ? 15 : 18,
+                        () => CopyRoomValue(inviteUrl), "learn").tooltip = "复制本桌观战邀请链接";
+                    rx -= 5;
+                }
                 if (!Watching && (OnlineTable || solo))
                 {
                     rx -= AwayWidth;
@@ -152,13 +162,14 @@ namespace Holdem
             float space = rx - sx - 6;
             if (!Reviewing)
             {
-                string phase = Watching ? "观战" : view.AllInRevealed && !view.Settled ? "全下亮牌" : view.Stage;
+                string phase = Watching && !(QuickRoom && room.Reserved) ? "观战" :
+                    view.AllInRevealed && !view.Settled ? "全下亮牌" : view.Stage;
                 if (OnlineTable) RoomHeading(phase, "table-stage", sx, rx, small ? 17 : 23);
                 else Left(canvas, phase, sx, 0, space, Header, small ? 17 : 23, White, true).name = "table-stage";
                 return;
             }
             string stage = "复盘 " + replay.Number + "  ·  " + view.Stage;
-            string info = (portrait ? "盲注 5/10 · " : "盲注 5 / 10  ·  ") + view.Seats.Length + " 人桌";
+            string info = "盲注 " + (view.BigBlind / 2) + (portrait ? "/" : " / ") + view.BigBlind + " · " + view.Seats.Length + " 人桌";
             if (portrait)
             {
                 Left(canvas, stage, sx, 4, space, 31, 16, White, true);
@@ -180,6 +191,66 @@ namespace Holdem
             button.tooltip = "设置";
         }
 
+        Texture2D tableWeave;
+
+        // A fine, repeatable cloth tile lives for the whole game. A separate
+        // vertex tint follows the desk shape, so rotation never stretches fibres.
+        static Texture2D CreateWeave()
+        {
+            const int side = 256;
+            var texture = new Texture2D(side, side, TextureFormat.RGBA32, false) {
+                name = "Table felt", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Repeat
+            };
+            var rng = new System.Random(1223);
+            var noise = new byte[side * side];
+            var pixels = new Color32[noise.Length];
+            rng.NextBytes(noise);
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                int adjacent = (i + side + 1) % noise.Length;
+                int previous = (i + noise.Length - side - 1) % noise.Length;
+                byte shade = (byte)(180 + (noise[i] * 3 + noise[adjacent] + noise[previous]) / 18);
+                pixels[i] = new Color32(shade, shade, shade, 255);
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        // Draw clipped, independent tile UVs. A modest grid controls lighting
+        // without a new texture per resolution or a per-frame update.
+        void DrawWeave(MeshGenerationContext ctx)
+        {
+            var area = ctx.visualElement.contentRect;
+            if (area.width <= 0 || area.height <= 0) return;
+            const float cell = 48;
+            int cols = Mathf.CeilToInt(area.width / cell), rows = Mathf.CeilToInt(area.height / cell);
+            var mesh = ctx.Allocate(4 * cols * rows, 6 * cols * rows, tableWeave);
+            var uv = mesh.uvRegion;
+            Color edge = Hex(0x0E453B), centre = Hex(0x1A644D);
+            for (int row = 0; row < rows; row++)
+            for (int col = 0; col < cols; col++)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    float dx = k == 1 || k == 2 ? Mathf.Min(1, area.width / cell - col) : 0;
+                    float dy = k >= 2 ? Mathf.Min(1, area.height / cell - row) : 0;
+                    float x = (col + dx) * cell, y = (row + dy) * cell;
+                    float rx = x * 2 / area.width - .95f, ry = y * 2 / area.height - 1;
+                    float light = Mathf.Clamp01(1 - .72f * (rx * rx + ry * ry));
+                    mesh.SetNextVertex(new Vertex {
+                        position = new Vector3(area.x + x, area.y + y, Vertex.nearZ),
+                        uv = new Vector2(uv.x + ((col % 4) + dx) * .25f * uv.width,
+                            uv.yMax - ((row % 4) + dy) * .25f * uv.height),
+                        tint = Color.Lerp(edge, centre, light)
+                    });
+                }
+                int start = (row * cols + col) * 4;
+                mesh.SetNextIndex((ushort)start); mesh.SetNextIndex((ushort)(start + 1)); mesh.SetNextIndex((ushort)(start + 2));
+                mesh.SetNextIndex((ushort)start); mesh.SetNextIndex((ushort)(start + 2)); mesh.SetNextIndex((ushort)(start + 3));
+            }
+        }
+
         void FeltView(VisualElement parent, float w, float h)
         {
             float x = w * (portrait ? .102f : .077f);
@@ -187,8 +258,15 @@ namespace Holdem
             float width = w - 2 * x, height = h - 2 * y;
             float radius = Mathf.Min(width, height) * .49f;
             float inset = compact || portrait ? 6 : 12;
-            var felt = Box(parent, x, y, width, height, Felt, radius);
-            Border(felt, Hex(0x478F78), 1.3f);
+            if (tableWeave == null) tableWeave = CreateWeave();
+            var felt = Box(parent, x, y, width, height, Hex(0x0F493B), radius);
+            felt.name = "table-felt";
+            felt.style.overflow = Overflow.Hidden;
+            var weave = Box(felt, 0, 0, width, height, Clear);
+            weave.generateVisualContent += DrawWeave;
+            // Paint the rails after the clipped weave so the outer stroke
+            // keeps exactly its original width even at fractional UI scale.
+            Border(Box(parent, x, y, width, height, Clear, radius), Hex(0x478F78), 1.3f);
             var inner = Box(parent, x + inset, y + inset, width - 2 * inset, height - 2 * inset, Clear, radius - inset);
             Border(inner, Hex(0x36846C));
         }
@@ -242,7 +320,8 @@ namespace Holdem
         // Physical order is stable for online hands, even when another seat becomes vacant.
         void Rival(VisualElement parent, TableView view, int index, float w, float h)
         {
-            Vector2 center = layout.Position(view, index);
+            Vector2 center = OnlineTable && QuickRoom && view.Spectating
+                ? QuickCenter(view.StartingSeat(index)) : layout.Position(view, index);
             float d = layout.Diameter;
             SeatDisc(parent, view, index, center, d);
             float sign = center.x < w * .5f ? 1 : -1;

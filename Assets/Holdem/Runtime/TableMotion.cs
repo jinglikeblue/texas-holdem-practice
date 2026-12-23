@@ -16,6 +16,17 @@ namespace Holdem
         public readonly Vector2[] Pools = new Vector2[Practice.Maximum];
         public readonly Rect[] Exposed = new Rect[Practice.Maximum];
         public readonly Rect[] Results = new Rect[Practice.Maximum];
+        // Hand indices stay stable even when a physical seat gets a new occupant.
+        public readonly bool[] Absent = new bool[Practice.Maximum];
+        public readonly System.Collections.Generic.List<Rect> ExtraSeats =
+            new System.Collections.Generic.List<Rect>(Practice.Maximum);
+
+        public bool OverlapsExtraSeat(Rect rect)
+        {
+            foreach (var reserved in ExtraSeats)
+                if (rect.Overlaps(reserved)) return true;
+            return false;
+        }
         public Rect PoolBounds;
         public PotLayer[] Layers;
         public Vector2 Deck, Pot;
@@ -147,6 +158,7 @@ namespace Holdem
         {
             spots = layout;
             coverPocket = hidePocket;
+            if (SourceGone) return;
             if (RevealsHands)
             {
                 Render(Progress);
@@ -156,13 +168,14 @@ namespace Holdem
             {
                 // Post the two blinds during the first lap without delaying the deal.
                 tokens = new VisualElement[2];
-                for (int i = 0; i < 2; i++) tokens[i] = FlyingChip(chipLayer, spots.ChipSize, BetColor(Hand.BigBlind));
+                for (int i = 0; i < 2; i++) tokens[i] = FlyingChip(chipLayer, spots.ChipSize, BetColor(view.BigBlind));
                 int n = view.Seats.Length;
                 paper = new Paper[n * 2];
                 // Emit one card per seat starting left of the button, then the second lap.
                 for (int k = 0; k < paper.Length; k++)
                 {
                     int i = (view.Button + 1 + k) % n;
+                    if (spots.Absent[i]) continue;
                     int lap = k / n;
                     int value = i == 0 && !coverPocket ? (lap == 0 ? view.Seats[0].First : view.Seats[0].Second) : Cards.Hidden;
                     paper[k] = new Paper(table, spots.Holes[2 * i + lap], value);
@@ -231,9 +244,11 @@ namespace Holdem
         static float Ease(float t) => t * t * (3f - 2f * t);
         static float Out(float t) => 1 - (1 - t) * (1 - t) * (1 - t);
 
+        bool SourceGone => (Folding >= 0 && spots.Absent[Folding]) || (Bettor >= 0 && spots.Absent[Bettor]);
+
         void Render(float t)
         {
-            if (spots == null) return;
+            if (spots == null || SourceGone) return;
             if (RevealsHands) TurnHands(t);
             else if (Opening) Pitch(t);
             else if (IsDeal) Uncover(t);
@@ -247,7 +262,7 @@ namespace Holdem
             for (int slot = view.Spectating ? 0 : 2; slot < paper.Length; slot++)
             {
                 var card = paper[slot];
-                if (card == null) continue;
+                if (card == null || spots.Absent[slot / 2]) continue;
                 var back = spots.Holes[slot];
                 var face = card.Spot;
                 card.Pose(Vector2.Lerp(back.Center, face.Center, u), Mathf.Lerp(back.Angle, face.Angle, u),
@@ -260,6 +275,7 @@ namespace Holdem
             for (int i = 0; i < 2; i++)
             {
                 int seat = i == 0 ? view.Small : view.Big;
+                if (spots.Absent[seat]) { tokens[i].style.opacity = 0; continue; }
                 float u = Mathf.Clamp01((t - i * .057f) / .19f);
                 var p = Vector2.Lerp(spots.Centers[seat], spots.Bets[seat], .36f + .64f * Ease(u));
                 tokens[i].style.translate = new Translate(p.x, p.y);
@@ -269,6 +285,7 @@ namespace Holdem
             for (int k = 0; k < paper.Length; k++)
             {
                 var c = paper[k];
+                if (c == null) continue;
                 var spot = c.Spot;
                 float u = Mathf.Clamp01((t - .61f * k / (paper.Length - 1)) / .23f);
                 float flight = 1 - Out(u);

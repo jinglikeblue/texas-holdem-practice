@@ -44,7 +44,7 @@ namespace Holdem
             var me = result.Seats[0];
             if (me.Folded || me.Award <= 0 || me.Net <= 0) return WinSound.None;
             bool allIn = me.Paid > 0 && me.Chips - me.Award - me.Refund == 0;
-            return !replay && (allIn || me.Net >= LargeWinBlinds * Hand.BigBlind)
+            return !replay && (allIn || me.Net >= LargeWinBlinds * result.BigBlind)
                 ? WinSound.Applause : WinSound.Win;
         }
 
@@ -71,7 +71,7 @@ namespace Holdem
                 return new HandCue(actor, Announcement.Shove, ChipSound.Push, voiceSlot:before.StartingSeat(actor));
 
             var chips = spent <= 0 ? ChipSound.None :
-                spent <= Hand.BigBlind * 2 ? ChipSound.Small : spent < Hand.BigBlind * 15 ? ChipSound.Stack : ChipSound.Push;
+                spent <= after.BigBlind * 2 ? ChipSound.Small : spent < after.BigBlind * 15 ? ChipSound.Stack : ChipSound.Push;
             Announcement line;
             switch (seat.LastMove)
             {

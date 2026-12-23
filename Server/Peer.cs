@@ -109,7 +109,16 @@ internal sealed class Peer(WebSocket ws, string address, Func<Task<string>> invi
                 long now = Environment.TickCount64;
                 if (now - window >= 1000) { window = now; count = 0; }
                 if (++count > 32) break;
-                var cmd = JsonSerializer.Deserialize<RoomCommand>(buffer.AsSpan(0, used), Json);
+                RoomCommand cmd;
+                try { cmd = JsonSerializer.Deserialize<RoomCommand>(buffer.AsSpan(0, used), Json); }
+                catch (JsonException e) when (e.Path == "$.BuyIn")
+                {
+                    // Refuse a fractional or overflowing amount without turning
+                    // an observer's input mistake into a disconnected seat.
+                    used = 0;
+                    Send(new RoomMessage { Type = Room == null ? "error" : "seat-error", Message = "请输入整数筹码" });
+                    continue;
+                }
                 used = 0;
                 if (cmd?.Op == "web" && cmd.Protocol == RoomProtocol.Version) ShareWeb(hub, cmd);
                 else if (SharingWeb && cmd?.Op != "ping") break;

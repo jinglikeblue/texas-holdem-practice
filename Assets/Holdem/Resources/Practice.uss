@@ -104,6 +104,8 @@
 }
 .holdem .room-input .unity-base-field__input:focus { border-color: #8cdbc2; }
 .holdem .line { background-color: #305148; }
+/* Keep stake selection and the in-hand bet rail visually consistent. */
+.holdem #quick-amount .unity-base-slider__tracker,
 .holdem #amount .unity-base-slider__tracker {
     background-color: #45685f;
     height: 6px;
@@ -112,6 +114,7 @@
     top: 50%;
     margin-top: -3px;
 }
+.holdem #quick-amount .unity-base-slider__dragger,
 .holdem #amount .unity-base-slider__dragger {
     background-color: #f2d292;
     width: 24px;
@@ -121,8 +124,9 @@
     top: 50%;
     margin-top: -12px;
 }
+.holdem #quick-amount .unity-base-slider__dragger-border,
 .holdem #amount .unity-base-slider__dragger-border { border-width: 0; background-color: rgba(0,0,0,0); }
-.holdem #amount { margin: 0; padding: 0; }
+.holdem #quick-amount, .holdem #amount { margin: 0; padding: 0; }
 .holdem .practice-scroll .unity-base-slider__dragger {
     background-color: #69978a;
     background-image: none;

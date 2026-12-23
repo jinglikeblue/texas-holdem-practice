@@ -53,3 +53,21 @@ context.location=new URL("file:///tmp/index.html");
 assert.equal(library.HoldemDownloadPC("0.9.14"),0);
 assert.equal(anchors,0);
 console.log("PASS desktop/mobile visibility, root/subfolder, version, invite stripping, double click, cleanup and retry");
+
+// Exercise the exact device classifier imported by the WebGL player. A narrow
+// desktop and an iPad in desktop mode both retain covered cards by default.
+for (const [agent,platform,mobile,touches,phone] of [
+  ["Mozilla iPhone Mobile Safari","iPhone",false,5,1],
+  ["Linux Android 15 Mobile","Linux armv8l",true,5,1],
+  ["Linux Android 14","Linux armv8l",false,5,0],
+  ["iPad Mobile","iPad",false,5,0],
+  ["Macintosh Safari","MacIntel",false,5,0],
+  ["Windows NT 10","Win32",false,10,0]
+]) {
+  context.navigator={userAgent:agent,platform,userAgentData:{mobile},maxTouchPoints:touches};
+  for(const width of [320,844,1920]){
+    context.innerWidth=width;
+    assert.equal(library.HoldemPhone(),phone,agent+" width "+width);
+  }
+}
+console.log("PASS phone-only defaults, iOS, Android, tablets, touch desktops and rotation");

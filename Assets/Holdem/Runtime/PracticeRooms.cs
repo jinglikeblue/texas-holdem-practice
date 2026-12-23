@@ -64,6 +64,13 @@ namespace Holdem
             }
             Box(canvas, 0, contentTop - 1, W, 1, Line);
 
+            if (InRoomBrowser && !string.IsNullOrEmpty(publicMessage))
+            {
+                float bh=compact?31:39;
+                LobbyNotice(canvas,contentTop+3,bh);
+                contentTop+=bh+5;
+            }
+            if (InRoomBrowser && quickMode) { QuickBrowser(contentTop); return; }
             float width = Mathf.Min(W - 2 * Margin, portrait ? 526 : compact ? 860 : 1080);
             float height = Mathf.Min(H - contentTop - (compact ? 12 : 30), portrait ? 650 : compact ? 387 : 554);
             var content = Box(canvas, (W - width) / 2, contentTop + (H - contentTop - height) * .46f, width, height, Clear);
@@ -82,6 +89,7 @@ namespace Holdem
                 Tap(content, "room-cancel", "取消连接", width / 2 - 92, height * .67f, 184, 51, 17, LeaveRoom);
             }
             else if (room == null) RoomForm(content, width, height);
+            else if (QuickRoom) QuickIdle(content,width,height);
             else RoomLobby(content, width, height);
         }
 
@@ -94,11 +102,7 @@ namespace Holdem
             float tab = compact ? 45 : portrait ? 53 : 60;
             float step = compact ? 52 : portrait ? 71 : 74;
             float top = tab + (compact ? 7 : 22);
-            float half = (width - 8) / 2;
-            Tap(form, "room-create-tab", "创建房间", 0, 0, half, tab, fs,
-                () => RoomTab(true), creating ? "selected" : "bare");
-            Tap(form, "room-join-tab", "加入房间", half + 8, 0, half, tab, fs,
-                () => RoomTab(false), creating ? "bare" : "selected");
+            RoomTabs(form,width,tab);
             if (modal != Window.RoomPin)
                 RoomField(form, "address", "服务器", serverAddress, RoomProtocol.MaxAddressLength, top, width, step, fs);
             float submitH = compact ? 48 : portrait ? 58 : 66;
@@ -350,6 +354,14 @@ namespace Holdem
             }
             string address = Uri.TryCreate(inviteUrl, UriKind.Absolute, out var url) ? url.GetLeftPart(UriPartial.Authority) : serverAddress;
             float line = y + size + 7;
+            if (QuickRoom)
+            {
+                Text(parent,room.Table.Name+"  ·  #"+room.Code,x,line,w,row,Font,Gold,TextAnchor.MiddleCenter,true);
+                Text(parent,"带入 "+room.Table.Bounds,x,line+row,w,row,Font-1,White);
+                Text(parent,"扫码或打开链接可直接观战，入座前确认带入",x,line+2*row,w,row,compact?12:14,Muted);
+                Tap(parent,"copy-invite","复制邀请链接",x,line+3*row+2,w,btn,16,()=>CopyRoomValue(inviteUrl),"accent");
+                return;
+            }
             ShareLine(parent, "room-code", "房间号 " + room.Code, room.Code, x, line, w, row, Gold);
             ShareLine(parent, "room-pin", "口令 " + memberPin, memberPin, x, line + row, w, row, White);
             ShareLine(parent, "room-address", address, address, x, line + 2 * row, w, row, Muted);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Holdem.FlatUI;
@@ -33,6 +34,11 @@ namespace Holdem
             Array.Clear(spots.Results, 0, spots.Results.Length);
             Array.Clear(faceRegions, 0, faceRegions.Length);
             Array.Clear(wagerRegions, 0, wagerRegions.Length);
+            Array.Clear(spots.Holes, 0, spots.Holes.Length);
+            Array.Clear(spots.Centers, 0, spots.Centers.Length);
+            Array.Clear(spots.Radii, 0, spots.Radii.Length);
+            Array.Clear(spots.Bets, 0, spots.Bets.Length);
+            Array.Clear(spots.Wagers, 0, spots.Wagers.Length);
         }
 
         bool CanShowDecision(int index)
@@ -114,9 +120,56 @@ namespace Holdem
             return origin;
         }
 
-        Texture2D PortraitFor(TableView view, int i)
+        // Only the nine seat portraits and eight small picker PNGs opt into
+        // CPU reads. Do not tint the original image or make the atlas readable.
+        readonly Dictionary<Texture2D, Texture2D> grayArt = new Dictionary<Texture2D, Texture2D>();
+
+        Texture2D GrayArtwork(Texture2D source)
         {
-            int slot = view.StartingSeat(i);
+            if (source == null) return null;
+            if (grayArt.TryGetValue(source, out var cached)) return cached;
+            var pixels = source.GetPixels32();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                var p = pixels[i];
+                byte v = (byte)((54 * p.r + 183 * p.g + 19 * p.b + 128) >> 8);
+                pixels[i] = new Color32(v, v, v, p.a);
+            }
+            var gray = new Texture2D(source.width, source.height, TextureFormat.RGBA32, true) {
+                name = source.name + "-gray", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
+            };
+            gray.SetPixels32(pixels);
+            gray.Apply(true, true);
+            grayArt.Add(source, gray);
+            return gray;
+        }
+
+        void ReleaseGrayArtwork()
+        {
+            foreach (var copy in grayArt.Values) Destroy(copy);
+            grayArt.Clear();
+        }
+
+        static void SmallClock(VisualElement parent, float x, float y, float size, Color color)
+        {
+            var clock = Box(parent, x, y, size, size, Clear, size / 2);
+            float stroke = Mathf.Max(1, size * .11f);
+            Border(clock, color, stroke);
+            clock.generateVisualContent += ctx => {
+                var r = ctx.visualElement.contentRect;
+                var p = ctx.painter2D;
+                p.strokeColor = color;
+                p.lineWidth = stroke;
+                p.BeginPath();
+                p.MoveTo(r.center - new Vector2(0, r.height * .38f));
+                p.LineTo(r.center);
+                p.LineTo(r.center + new Vector2(r.width * .29f, r.height * .19f));
+                p.Stroke();
+            };
+        }
+
+        Texture2D SeatPortrait(int slot)
+        {
             if (portraits[slot] == null)
                 portraits[slot] = Resources.Load<Texture2D>("TableArt/Seat" + (slot + 1));
             return portraits[slot];
@@ -171,7 +224,7 @@ namespace Holdem
             float artSize = inner * .636f;
             var face = Box(upper, (inner - artSize) / 2, -inner * .028f, artSize, artSize, Clear);
             face.name = "avatar-" + i;
-            face.style.backgroundImage = new StyleBackground(PortraitFor(view, i));
+            face.style.backgroundImage = new StyleBackground(SeatPortrait(view.StartingSeat(i)));
             if (seat.Folded || member?.Away == true || (OnlineTable && member?.Connected != true))
                 upper.style.opacity = .58f;
 

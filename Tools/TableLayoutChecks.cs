@@ -148,9 +148,38 @@ static class TableLayoutChecks
             Check(layout.Position(view, seat) == layout.Points[6], "public seat 7");
         }
     }
+    // A wide mixed nickname used to be placed under the neighbouring
+    // empty seat, with its tail far from the intended recipient.
+    static void CheckReactionBubbles()
+    {
+        scope = "reaction bubbles";
+        var table = new TableLayout(1362, 516, false, false, 1);
+        var face = Box(table.Points[4], table.Diameter, table.Diameter);
+        var vacant = Box(table.Points[3], table.Diameter * .8f, table.Diameter * .8f);
+        var right = Box(table.Points[5], table.Diameter * .8f, table.Diameter * .8f);
+        var backs = new Rect(face.xMax - 14, face.center.y + 7, 32, 24);
+        Func<Rect, bool> clear = r => !r.Overlaps(vacant) && !r.Overlaps(right) &&
+            !r.Overlaps(backs) && r.yMax < face.yMax + 1;
+        Check(TableLayout.AttachedReaction(face, 219, 45, 1362, 516, clear).width == 0,
+            "retry smaller before moving far away");
+        var bubble = TableLayout.AttachedReaction(face, 161, 45, 1362, 516, clear);
+        Check(bubble.width == 161 && clear(bubble) && Mathf.Abs(bubble.y - (face.center.y - 22.5f)) < .01f &&
+            Mathf.Abs(bubble.xMax + 9 - face.xMin) < .01f, "mixed nickname beside recipient");
+
+        // Both sides can be blocked. Slide along the top or bottom edge
+        // while keeping the tail over the face and avoiding the wager.
+        var top = new Rect(106, 25, 71, 71);
+        var wager = new Rect(169, 100, 20, 28);
+        var below = TableLayout.AttachedReaction(top, 83, 40, 390, 578,
+            r => r.yMin >= top.yMax && !r.Overlaps(wager));
+        Check(below.width > 0 && below.xMax < top.center.x + 41.5f &&
+            below.xMax >= top.center.x + 9 && below.yMin == top.yMax + 9, "tail remains aligned after a slide");
+        Check(TableLayout.AttachedReaction(top, 44, 40, 390, 578, r => false).width == 0, "respect full obstruction");
+    }
     static void Main()
     {
         CheckPaths();
+        CheckReactionBubbles();
         foreach (float w in new[] { 320, 340, 360, 375, 390, 414, 430, 480, 540, 568, 600, 640, 667, 720, 768, 800, 812, 844, 896, 912, 940, 1024, 1080, 1280, 1366, 1600, 1920, 2560 })
             foreach (float h in new[] { 320, 360, 375, 390, 414, 480, 540, 550, 568, 620, 640, 667, 720, 768, 800, 844, 896, 932, 1024, 1080, 1280, 1366, 1920 })
                 if (w / h > .39 && w / h < 2.65)

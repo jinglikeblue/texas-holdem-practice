@@ -154,6 +154,7 @@ namespace Holdem
 
         void PumpManagement()
         {
+            PumpTableManager();
             if (command != null && command.IsCompleted) FinishCommand();
             bool active = Application.isFocused && View == null && menuPage == MenuPage.Home &&
                 (modal == Window.None || modal == Window.LocalServices);

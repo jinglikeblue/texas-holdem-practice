@@ -65,7 +65,7 @@ namespace Holdem
                 (room.Watching ? "退出后将结束观战并离开房间。" :
                 retrying ? "当前正在重连。退出后将按掉线规则处理。" :
                 OnlineTable && !View.Settled && !View.Seats[0].Folded ?
-                    "将离开房间并退出游戏。已投入的筹码不会退回。" : "将离开当前房间并退出游戏。") :
+                    (QuickRoom ? "退出将立即弃牌，已匹配投入留在底池。" : "将离开房间并退出游戏。已投入的筹码不会退回。") : "将离开当前房间并退出游戏。") :
                 awaitingApproval ? "退出将取消正在等待的入座申请。" :
                 session != null && !session.View.Settled ? "当前练习尚未结束，本手进度不会保存。已结算的牌谱会保留。" :
                 "确定退出德州扑克练习室吗？";

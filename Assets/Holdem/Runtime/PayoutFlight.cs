@@ -136,6 +136,7 @@ namespace Holdem
         public void BeginLayout()
         {
             cards.Clear();
+            System.Array.Clear(balances, 0, balances.Length);
             System.Array.Clear(piles, 0, piles.Length);
         }
 
@@ -181,13 +182,15 @@ namespace Holdem
                 }
                 var box = new Rect(pos - half, half * 2);
                 if (box.xMin < 0 || box.yMin < 0 || box.xMax > w || box.yMax > h ||
-                    box.Overlaps(spots.HandLabel) || box.Overlaps(spots.PotLabel) || box.Overlaps(spots.PoolBounds) ||
+                    spots.OverlapsExtraSeat(box) || box.Overlaps(spots.HandLabel) ||
+                    box.Overlaps(spots.PotLabel) || box.Overlaps(spots.PoolBounds) ||
                     box.Overlaps(spots.Holes[0].Bounds) || box.Overlaps(spots.Holes[1].Bounds)) continue;
                 bool blocked = false;
                 foreach (var card in spots.Board) if (box.Overlaps(card.Bounds)) blocked = true;
                 foreach (var prior in receipts) if (box.Overlaps(prior)) blocked = true;
                 for (int i = 0; i < targets.Length; i++)
                 {
+                    if (spots.Absent[i]) continue;
                     if (box.Overlaps(spots.Exposed[i])) blocked = true;
                     var p = targets[i];
                     var closest = new Vector2(Mathf.Clamp(p.x, box.xMin, box.xMax), Mathf.Clamp(p.y, box.yMin, box.yMax));
@@ -207,7 +210,8 @@ namespace Holdem
             {
                 route.Tag = null;
                 route.Origin = route.Refund ? spots.Pot : spots.Pools[route.Pool];
-                if (FullyPaid)
+                // Keep the ledger payout, but never pay visually into a reused seat.
+                if (FullyPaid || spots.Absent[route.Seat])
                 {
                     route.Tokens = System.Array.Empty<VisualElement>();
                     continue;

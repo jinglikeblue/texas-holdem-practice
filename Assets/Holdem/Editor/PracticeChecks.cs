@@ -14,6 +14,16 @@ namespace Holdem.Editor
         {
             string path = Path.GetFullPath(Path.Combine("Library", "PracticeChecks-" + Guid.NewGuid().ToString("N")));
             string folder = Path.Combine(path, "PracticeHands");
+            // Exercise the actual Unity serializer. A missing nested field on a
+            // legacy server must leave host controls and PIN admission intact.
+            var friend = JsonUtility.FromJson<RoomMessage>("{\"Type\":\"state\",\"Code\":\"123456\",\"Capacity\":9,\"Host\":1}");
+            Require(!friend.IsQuick, "Missing quick-table field must remain a friend room");
+            friend.Table = new QuickTable();
+            Require(!friend.IsQuick, "Zeroed table must remain a friend room");
+            var desk = JsonUtility.FromJson<RoomMessage>("{\"Type\":\"state\",\"Code\":\"123456\",\"Table\":{\"Code\":\"123456\",\"Name\":\"A\",\"SmallBlind\":5,\"Capacity\":6}}");
+            Require(desk.IsQuick && desk.Table.Minimum == 400 && desk.Table.Maximum == 1000, "Valid persistent desk");
+            desk.Code = "654321";
+            Require(!desk.IsQuick, "Table from another room cannot select the game mode");
             var archive = new PracticeStorage(path);
             archive.Options.Count = 9;
             archive.Options.Pace = 2;

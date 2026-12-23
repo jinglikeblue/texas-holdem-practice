@@ -9,7 +9,7 @@ namespace Holdem
     {
         public int Version = 1;
         public int Number;
-        public bool Online;
+        public bool Online, Quick;
         public string RoomHand;
         public string Time;
         public string[] Names;
@@ -43,7 +43,8 @@ namespace Holdem
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (string name in Names)
             {
-                if (!RoomProtocol.ValidName(name) || !seen.Add(name)) return false;
+                // Quick table identities are independent of display names.
+                if (!RoomProtocol.ValidName(name) || (!(Online && Quick) && !seen.Add(name))) return false;
             }
             foreach (var frame in Frames)
             {

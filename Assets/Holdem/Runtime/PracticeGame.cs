@@ -12,7 +12,8 @@ namespace Holdem
     {
         enum Window { None, Pause, Leave, Actions, Ranks, History, Erase, ReviewDetails, Audio, AllIn, Keypad, Credits,
             Invite, RoomLeave, RoomPin, HandRanks, Tutorial, WebShare, Scores, ReleaseNotes,
-            Members, Applications, KickMember, ForceAway, Settings, Nickname, Leaders, Trips, LocalServices, LocalConfirm }
+            Members, Applications, KickMember, ForceAway, Settings, Nickname, Leaders, Trips, LocalServices, LocalConfirm,
+            QuickFilter, QuickBuy, QuickManage, QuickEdit, QuickClose, QuickReport, Announcement }
 
         UIDocument document;
         PanelSettings runtimePanel;
@@ -74,7 +75,9 @@ namespace Holdem
         {
             ResetLatencyOnVisibility(focused);
             if (focused) nextNameCheck = 0;
-            if (!focused) { InterruptPeek(); ClearReactions(); }
+            // A rotation or a brief app switch must not restart or cancel a
+            // confirmed reaction. Its real-time clock keeps running offscreen.
+            if (!focused) { InterruptPeek(); CloseReactionPicker(); }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             else
             {
@@ -129,13 +132,16 @@ namespace Holdem
             CloseWebShare();
 #endif
             menuPage = MenuPage.Home;
+            StopNoticeRead();
             directoryWire?.Close(false);
             CloseLeaders();
             DisconnectRoom(false);
             SyncBrowserFields();
             audioCues?.Release();
             ClearReactions();
+            ReleaseGrayArtwork();
             if (menuFelt != null) Destroy(menuFelt);
+            if (tableWeave != null) Destroy(tableWeave);
             if (runtimePanel != null) Destroy(runtimePanel);
         }
 
@@ -179,6 +185,7 @@ namespace Holdem
             PumpWebShare();
             PumpManagement();
 #endif
+            PumpAnnouncement();
             if (modal == Window.Leaders) PumpLeaders();
             if (OnlinePage)
             {
@@ -207,10 +214,16 @@ namespace Holdem
             {
                 if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SelectPreset(RaisePreset.TwoBlinds);
                 else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SelectPreset(RaisePreset.ThreeBlinds);
-                else if (Input.GetKeyDown(KeyCode.Q)) SelectPreset(RaisePreset.ThirdPot);
-                else if (Input.GetKeyDown(KeyCode.W)) SelectPreset(RaisePreset.HalfPot);
-                else if (Input.GetKeyDown(KeyCode.E)) SelectPreset(RaisePreset.Pot);
-                else if (Input.GetKeyDown(KeyCode.R)) SelectPreset(RaisePreset.DoublePot);
+                else if (!View.BlindPresets)
+                {
+                    int slot = Input.GetKeyDown(KeyCode.Q) ? 0 : Input.GetKeyDown(KeyCode.W) ? 1 :
+                        Input.GetKeyDown(KeyCode.E) ? 2 : Input.GetKeyDown(KeyCode.R) ? 3 : -1;
+                    if (slot >= 0)
+                    {
+                        var row = View.RaiseChoices();
+                        if (slot < row.Length) SelectPreset(row[slot]);
+                    }
+                }
             }
             if (noticeLife > 0 && (!JoinRequestVisible || toast != null) && (noticeLife -= Time.unscaledDeltaTime) <= 0)
             {
@@ -271,7 +284,7 @@ namespace Holdem
                 if (holding && Paying.SecondsLeft == 0)
                 {
                     ClearPreviews();
-                    ClearReactions();
+                    CloseReactionPicker();
                     dirty = true;
                 }
                 if (done && !Reviewing && !OnlineTable) NextHand();
@@ -337,7 +350,7 @@ namespace Holdem
         void Draw()
         {
             dirty = false;
-            directoryRoot = null;
+            directoryRoot = hall = null;
             if (View == null) { pocketRecord = null; peekFolded = false; }
             ResetEffectBindings();
             ReleaseSeatBindings();
@@ -389,7 +402,15 @@ namespace Holdem
                     portrait ? 12 : compact ? 14 : 16, Ink);
                 toast.style.whiteSpace = WhiteSpace.Normal;
             }
-            else toast = Text(canvas, notice, (W - w) / 2, (Header - 42) / 2, w, 42, 16, Ink);
+            else
+            {
+                // Narrow phones need two lines for an administrative closure
+                // or a changed buy-in range. Keep all text inside the banner.
+                bool wrap = notice.Length * 16 > w - 14;
+                float height = wrap ? 52 : 42;
+                toast = Text(canvas, notice, (W - w) / 2, Mathf.Max(0,(Header-height)/2), w, height, wrap ? 14 : 16, Ink);
+                if (wrap) toast.style.whiteSpace = WhiteSpace.Normal;
+            }
             toast.style.backgroundColor = Gold;
             Round(toast, 12);
         }
@@ -410,7 +431,11 @@ namespace Holdem
 
         void Close()
         {
-            if (modal == Window.Scores && showExportIssue) { DismissExportIssue(); return; }
+            if ((modal == Window.Scores || modal == Window.QuickReport) && showExportIssue) { DismissExportIssue(); return; }
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (modal == Window.QuickReport || modal == Window.QuickManage ||
+                modal == Window.QuickClose || modal == Window.QuickEdit) { BackFromTables(); return; }
+#endif
             if (modal == Window.Leaders && managerRankPort > 0) { Open(Window.LocalServices); return; }
             Open(Window.None);
         }
@@ -418,6 +443,7 @@ namespace Holdem
         void BackAction()
         {
             if (ExitOverlay) { CancelWindowQuit(); return; }
+            if (waitingForQuickExit) return;
             if (modal == Window.Scores && showExportIssue) { DismissExportIssue(); return; }
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             if (modal == Window.LocalConfirm) { Open(Window.LocalServices); return; }

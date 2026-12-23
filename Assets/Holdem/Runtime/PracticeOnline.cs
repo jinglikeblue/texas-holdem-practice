@@ -31,12 +31,42 @@ namespace Holdem
         bool Watching => !Reviewing && View?.Spectating == true;
         bool AmHost => room != null && !room.Watching && room.You > 0 && room.You == room.Host;
         RoomMember MyMember => room == null ? null : FindVisit(room.YouVisit);
-        bool HasInvitation => room != null && !room.Watching && !string.IsNullOrEmpty(inviteUrl);
+        bool HasInvitation => room != null && !QuickRoom && !room.Watching && !string.IsNullOrEmpty(inviteUrl);
+        bool CanInviteDesk => QuickRoom && !retrying && !string.IsNullOrEmpty(inviteUrl);
+        const string DeskInvite = "desk";
+        string openingDesk;
+
+        // A new guest obtains a service-issued identity on the normal directory
+        // connection. An invitation always lands on the public channel first.
+        void StartDeskLink(string code)
+        {
+            directoryWire?.Close(false);
+            directoryWire = null;
+            CloseLeaders();
+            inviteAttempt = DeskInvite;
+            roomCode = code;
+            creating = false;
+            failure = null;
+            if (!Options.HasNickname) { AskName(); return; }
+            ContinueInvitation();
+        }
+
+        bool PastedDeskLink(string raw)
+        {
+            if (string.IsNullOrEmpty(raw) || raw.Length > RoomProtocol.MaxAddressLength ||
+                !Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var url) ||
+                !RoomProtocol.ParseDeskLink(url.Fragment, out string code) ||
+                !string.IsNullOrEmpty(url.UserInfo) || (url.Scheme != "https" && url.Scheme != "http")) return false;
+            serverAddress = RoomProtocol.WebServerAddress(url);
+            StartDeskLink(code);
+            return true;
+        }
 
         // A vacancy is a choice. Never re-apply on a state refresh or reconnect.
         void RequestSeat()
         {
             if (!CanSendMove || room?.CanApply != true || !room.Watching || applyingSeat) return;
+            if (QuickRoom) { OpenBuy(room.Table); return; }
             applyingSeat = true;
             SendRoom(new RoomCommand { Op = "apply", Id = Guid.NewGuid().ToString("N"),
                 RosterVersion = room.RosterVersion, Hand = room.Hand });
@@ -60,7 +90,7 @@ namespace Holdem
         static double Now => Time.realtimeSinceStartupAsDouble;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-        [DllImport("__Internal")] static extern void HoldemRememberRoom(string text);
+        [DllImport("__Internal")] static extern void HoldemForgetRoom();
         [DllImport("__Internal")] static extern string HoldemRestoreRoom();
         [DllImport("__Internal")] static extern string HoldemWatchInvitation();
 #endif
@@ -110,6 +140,14 @@ namespace Holdem
                 Notify("请先退出当前牌局，再打开邀请链接");
                 return;
             }
+            if (RoomProtocol.ParseDeskLink(fragment, out string desk) &&
+                Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var origin))
+            {
+                HoldemForgetRoom();
+                serverAddress = RoomProtocol.WebServerAddress(origin);
+                StartDeskLink(desk);
+                return;
+            }
             if (!RoomProtocol.ParseInvitation(fragment, out var code, out var key))
             {
                 if (!Options.HasNickname && !ConfirmingName) AskName();
@@ -118,7 +156,7 @@ namespace Holdem
             }
             if (!Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page)) return;
             serverAddress = RoomProtocol.WebServerAddress(page);
-            HoldemRememberRoom("");
+            HoldemForgetRoom();
             JoinInvitation(code, key);
         }
 #endif
@@ -128,6 +166,8 @@ namespace Holdem
             CloseLeaders();
             directoryWire?.Close(false);
             directoryWire = null;
+            quickMode = false;
+            openingDesk = null;
             roomCode = code;
             inviteAttempt = key ?? "";
             joinPin = "";
@@ -147,6 +187,13 @@ namespace Holdem
             string key = inviteAttempt;
             menuPage = MenuPage.Online;
             modal = Window.None;
+            if (key == DeskInvite)
+            {
+                inviteAttempt = null;
+                RoomTab(false, true);
+                openingDesk = pickedTable = roomCode;
+                return;
+            }
             if (string.IsNullOrEmpty(key))
             {
                 inviteAttempt = null;
@@ -183,6 +230,7 @@ namespace Holdem
         {
             SyncDeviceName();
             RandomRoomDefaults();
+            quickMode = false;
             ResetDirectory();
             menuPage = MenuPage.Online;
             creating = roomCode.Length == 0;
@@ -201,6 +249,7 @@ namespace Holdem
             if (connecting || wire != null) return;
             SyncDeviceName();
             serverAddress = serverAddress.Trim();
+            if (PastedDeskLink(serverAddress)) return;
             if (!RoomProtocol.ParseAddress(serverAddress, out endpoint, out var invited, out var pastedKey))
                 { FailEntry("请输入服务器地址，例如 192.168.1.20:" + RoomProtocol.DefaultPort); return; }
             if (invited.Length != 0)
@@ -281,7 +330,7 @@ namespace Holdem
             bool retryPin = !creating && !fromInvite && (modal == Window.RoomPin || message.Contains("口令"));
             DisconnectRoom(false);
 #if UNITY_WEBGL && !UNITY_EDITOR
-            HoldemRememberRoom("");
+            HoldemForgetRoom();
 #endif
             if (fromInvite && conflict)
             {
@@ -294,11 +343,20 @@ namespace Holdem
                 "邀请链接已失效，请获取新链接" : message;
             menuPage = MenuPage.Online;
             if (retryPin) modal = Window.RoomPin;
+            if (quickMode && !string.IsNullOrEmpty(failure)) Notify(failure);
             dirty = true;
         }
 
         void BeginRetry()
         {
+            if (waitingForQuickExit)
+            {
+                // A lost acknowledgement must not cause a second leave against
+                // the next hand. Resume to learn the actual server state.
+                quickExitDeadline = 0;
+                modal = Window.None;
+                Notify("退出尚未确认，正在重新同步");
+            }
             if (modal == Window.Leaders) CloseLeaders();
             applyingSeat = false;
             ClearPreviews();
@@ -369,15 +427,21 @@ namespace Holdem
                     {
                         awaitingApproval = false;
                         memberPin = packet.Pin;
+                        // The WebGL bridge already saved the latest welcome for reloads.
                         resumeToken = packet.Token;
                         roomCode = packet.Code;
                         inviteUrl = packet.Invite;
                         PrepareQr(packet.Qr);
-#if UNITY_WEBGL && !UNITY_EDITOR
-                        HoldemRememberRoom(endpoint + "|" + roomCode + "|" + resumeToken);
-#endif
                     }
                     else if (packet.Type == "denied") { FailEntry(packet.Message); return; }
+                    else if (packet.Type == "seat-error")
+                    {
+                        applyingSeat = false;
+                        if (QuickRoom && packet.Table?.Code == room.Code && !packet.Table.Full && room.CanApply &&
+                            (buyTable == null || buyTable.Revision != packet.Table.Revision))
+                            OpenBuy(packet.Table,true);
+                        else Notify(packet.Message);
+                    }
                     else if (packet.Type == "apply-error")
                     {
                         applyingSeat = false;
@@ -390,15 +454,20 @@ namespace Holdem
                         if (modal == Window.Leaders && fetchingLeaders && packet.RequestId == leaderQuery)
                             ReceiveLeaders(packet);
                     }
+                    else if (packet.Type == "left" && waitingForQuickExit)
+                    {
+                        FinishLeaving(false);
+                        return;
+                    }
                     else if (packet.Type == "removed")
                     {
                         string why = packet.Message;
-                        LeaveRoom();
+                        FinishLeaving(false);
                         Notify(why);
                         return;
                     }
                     else if (packet.Type == "reaction") ReceiveReaction(packet);
-                    else if (packet.Type == "reaction-error") Notify(packet.Message);
+                    else if (packet.Type == "reaction-error" || packet.Type == "reaction-status") ReceiveReactionStatus(packet);
                     else if (packet.Type == "notice") Notify(packet.Message);
                     else if (packet.Type == "error")
                     {
@@ -435,6 +504,21 @@ namespace Holdem
                 }
             }
 
+            if (waitingForQuickExit)
+            {
+                // A buffered connection can still have the final response
+                // behind the current frame's 32-message read limit.
+                if (Now >= quickExitDeadline) BeginRetry();
+                return;
+            }
+            if (QuickRoom && applyingSeat && Now >= quickSeatDeadline)
+            {
+                if (quickSeatSync) { BeginRetry(); return; }
+                quickSeatSync = true;
+                quickSeatDeadline = Now + 6;
+                Notify("入座尚未确认，正在重新同步");
+                SendRoom(new RoomCommand { Op = "sync" });
+            }
             if (modal == Window.Scores && fetchingScores && Now > scoresDeadline) ScoreRequestFailed();
             // Drain an already-received resume response before checking the deadline.
             // WebGL's bridge probes the socket even when the browser throttles animation frames.
@@ -461,19 +545,39 @@ namespace Holdem
 
         void ReceiveState(RoomMessage message)
         {
-            if (message.Members == null || message.Members.Length < 1 ||
+            if (message.Members == null || (!message.IsQuick && message.Members.Length < 1) ||
                 message.Members.Length > RoomProtocol.MaxSeats || message.Code != roomCode)
                 throw new FormatException();
+            // Membership may change without a hand action. Accept newer rosters
+            // at the same revision, but never restore an older visit out of order.
+            if (waitingForQuickExit) return;
+            if (QuickRoom && !retrying && (message.Hand < room.Hand ||
+                message.RosterVersion < room.RosterVersion ||
+                (message.Hand == room.Hand && (message.Revision < room.Revision ||
+                    (!room.HasHand && message.HasHand))))) return;
             bool firstAdmission = room == null && !retrying;
             bool roleChanged = room != null && room.Watching != message.Watching;
             bool sync = retrying || message.Earlier != null || roleChanged && room.Hand == message.Hand ||
                 (firstAdmission && message.Watching && message.HasHand);
-            if (sync || room == null || room.Hand != message.Hand || !message.HasHand || message.BetweenHands)
-                ClearReactions();
+            SyncReactionState(message);
             bool update = room == null || message.Revision != room.Revision || roleChanged || sync;
             bool sameDecision = room != null && room.TurnId == message.TurnId && message.Hand == room.Hand;
             message.Observers = message.Observers ?? Array.Empty<RoomMember>();
             TrackTableSummary(room, message);
+            if (message.IsQuick)
+            {
+                quickMode = true;
+                creating = false;
+                if (quickSeatSync) quickSeatSync = applyingSeat = false;
+                if (modal == Window.QuickBuy)
+                {
+                    if (message.Reserved || !message.Watching) Close();
+                    else if (!string.IsNullOrEmpty(message.EntryBlock)) { Close(); Notify(message.EntryBlock); }
+                    else CheckBuyTable(message.Table);
+                }
+                if (modal == Window.RoomLeave && (room?.Hand != message.Hand || room?.YouVisit != message.YouVisit))
+                    modal = Window.None;
+            }
             room = message;
             if (message.Applying || !message.CanApply) applyingSeat = false;
             if (message.Watching && modal == Window.Invite) modal = Window.None;
@@ -513,7 +617,7 @@ namespace Holdem
             bool sameTurn = !newHand && !sync && sameDecision && view.Actor >= 0 && previous.Actor == view.Actor;
             if (newHand || sync)
             {
-                remoteHand = new HandRecord { Online = true, Number = message.Hand, Names = message.Names,
+                remoteHand = new HandRecord { Online = true, Quick = message.IsQuick, Number = message.Hand, Names = message.Names,
                     StartingSeats = message.Slots, RoomHand = message.HandKey, Time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") };
                 if (message.Earlier != null) remoteHand.Frames.AddRange(message.Earlier);
             }
@@ -523,7 +627,7 @@ namespace Holdem
             // their original decision clock, raise selection and confirmation.
             if (sameTurn)
             {
-                if (!view.CanRaise)
+                if (!view.CanRaise || target < view.MinTo || target > view.MaxTo)
                 {
                     showRaise = false;
                     if (modal == Window.Keypad || (modal == Window.AllIn && pending.Move != Move.Call))
@@ -533,7 +637,7 @@ namespace Holdem
             }
             if (newHand) previous = null;
             movePending = remoteSwept = showRaise = false;
-            if (modal != Window.RoomLeave && modal != Window.HandRanks && modal != Window.Scores && modal != Window.Leaders &&
+            if (modal != Window.QuickBuy && modal != Window.RoomLeave && modal != Window.HandRanks && modal != Window.Scores && modal != Window.Leaders &&
                 modal != Window.Members && modal != Window.Applications && modal != Window.KickMember && modal != Window.ForceAway &&
                 modal != Window.Settings && !(modal == Window.Actions && !newHand)) modal = Window.None;
             liveMotion = null;
@@ -601,14 +705,14 @@ namespace Holdem
         {
             if (modal == Window.Leaders) CloseLeaders();
             ClearPreviews();
-            ClearReactions();
+            CloseReactionPicker();
             remoteHand = null;
             StopCelebration();
             payout = null;
             liveMotion = null;
             liveSweep = null;
             movePending = showRaise = remoteSwept = false;
-            if (modal != Window.RoomLeave && modal != Window.Scores && modal != Window.Members) modal = Window.None;
+            if (modal != Window.RoomLeave && modal != Window.QuickBuy && modal != Window.Scores && modal != Window.Members) modal = Window.None;
             audioCues?.Stop();
             clock.Reset(Now);
         }
@@ -624,31 +728,63 @@ namespace Holdem
             if (inviteTexture != null) Destroy(inviteTexture);
             inviteTexture = null;
             room = null;
+            quickExitDeadline = quickSeatDeadline = 0;
+            quickSeatSync = false;
             resumeToken = inviteUrl = null;
             connecting = retrying = awaitingApproval = applyingSeat = false;
+            ClearReactions();
             lastReactionId = 0;
+            reactionReadyAt = 0;
             handlingRequests.Clear();
             memberPin = joinPin = "";
             modal = Window.None;
             ResetRemoteHand();
         }
 
+        double quickExitDeadline, quickSeatDeadline;
+        bool quickSeatSync;
+        bool waitingForQuickExit => quickExitDeadline > 0;
+
         void LeaveRoom()
         {
+            if (waitingForQuickExit) return;
+            if (QuickRoom && !retrying && !connecting && !ExitOverlay)
+            {
+                if (wire == null || wire.Closed) { BeginRetry(); return; }
+                quickExitDeadline = Now + 5;
+                SendRoom(new RoomCommand { Op = "leave" });
+                Open(Window.RoomLeave);
+                return;
+            }
+            FinishLeaving(true);
+        }
+
+        void FinishLeaving(bool send)
+        {
+            bool toHall = QuickRoom;
+            openingDesk = null;
             inviteAttempt = null;
-            DisconnectRoom(true);
+            DisconnectRoom(send);
             ResetDirectory();
-            menuPage = MenuPage.Home;
+            menuPage = toHall ? MenuPage.Online : MenuPage.Home;
+            if (toHall)
+            {
+                quickMode = true;
+                creating = false;
+                nextList = 0;
+            }
             roomCode = createPin = "";
             dirty = true;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            HoldemRememberRoom("");
+            HoldemForgetRoom();
 #endif
         }
 
         void ExitOnline()
         {
-            if (room != null) Open(Window.RoomLeave);
+            if (QuickRoom && !retrying && (!OnlineTable || Watching || View.Settled || View.Seats[0].Folded))
+                LeaveRoom();
+            else if (room != null) Open(Window.RoomLeave);
             else if (awaitingApproval)
             {
                 DisconnectRoom(true);

@@ -9,6 +9,14 @@ namespace Holdem
         public const int Version = 6, MinSeats = 2, MaxSeats = Practice.Maximum, DefaultPort = 18788;
         // Additive capabilities keep protocol 6 usable on either side of an upgrade.
         public const int OriginalReactions = 4, ReactionCount = (int)TableReaction.Coffee;
+        public const int ReactionHoldMs = 2800, ReactionFadeMs = 210;
+
+        // Older senders omit the flight time. Keep all clients on the same
+        // motion clock and bound the sender's estimate to the designed range.
+        public static int ReactionFlightMs(int travelMs) =>
+            travelMs == 0 ? 420 : Math.Max(300, Math.Min(530, travelMs));
+        public static int ReactionDurationMs(int travelMs, bool still) =>
+            ReactionHoldMs + (still ? 0 : ReactionFlightMs(travelMs) + ReactionFadeMs);
         public const int NameLimit = 12, RankingLimit = 100;
         public const int InviteBytes = 16, MaxAddressLength = 320;
         // Coexist only with known versions on this machine. A failed or unknown
@@ -24,11 +32,10 @@ namespace Holdem
             (physical - viewer + MaxSeats) % MaxSeats;
 
         // Maximise the nearest distance, then the next nearest, retaining the smaller seat on a tie.
-        public static int AvailableSeat(int occupied)
+        public static int AvailableSeat(int occupied, int capacity = MaxSeats)
         {
-            // The room limit constrains the number of players, not the ring.
-            // A two-player room uses positions 1 and 5 just like a partial nine.
-            const int capacity = MaxSeats;
+            // Friend rooms use the nine-position ring. Persistent tables have
+            // a configurable seat map matching their directory thumbnail.
             int best = 0;
             long bestScore = -1;
             var distances = new int[capacity];
@@ -151,6 +158,19 @@ namespace Holdem
             return true;
         }
 
+        // A permanent desk link identifies a public table only. Reaching it
+        // never spends a buy-in or turns a visitor into a seated player.
+        public const string DeskFragment = "#/table/";
+        public static bool ParseDeskLink(string fragment, out string code)
+        {
+            code = "";
+            if (fragment == null || !fragment.StartsWith(DeskFragment, StringComparison.Ordinal)) return false;
+            string id = fragment.Substring(DeskFragment.Length);
+            if (!Digits(id, 6, 6)) return false;
+            code = id;
+            return true;
+        }
+
         public static bool ParseAddress(string input, out string endpoint, out string code) =>
             ParseAddress(input, out endpoint, out code, out _);
 
@@ -222,15 +242,20 @@ namespace Holdem
         // TargetVisit never refers to a reusable seat number. TurnId belongs to one decision.
         public int TargetVisit, TurnId, RosterVersion;
         public TableReaction Reaction;
+        public int ReactionTravelMs;
+        public bool ReactionStill;
         public bool Away;
         // Only the desktop web-share socket can pause automatic relaunch on a tray stop.
         public bool CanPauseWeb;
+        // An authenticated guest credential is separate from a seat resume token.
+        public string Guest;
+        public int BuyIn, SmallBlind, TableRevision;
     }
 
     [Serializable]
     public sealed class RoomMember
     {
-        public int Id, Visit, Stack;
+        public int Id, Visit, Stack, Owner;
         public string Nick;
         public bool Connected, Waiting, Seated, Out, Left, Away, KickPending, Spectating;
     }
@@ -254,6 +279,10 @@ namespace Holdem
         public JoinRequest[] Applications;
         public int SupportedReactions;
         public long ReactionId;
+        // A live event carries its full duration. A state, error or status
+        // response contains only this recipient's remaining cooldown.
+        public bool HasReactionCooldown;
+        public int ReactionTravelMs, ReactionCooldownMs;
         public int You, Host, Capacity, Hand, Revision, AgeMs, TurnMs;
         public int YouVisit, TurnId, RosterVersion, ActingVisit, TurnDelayMs;
         public TableReaction Reaction;
@@ -271,6 +300,15 @@ namespace Holdem
         public int[] Visits;
         public RoomMember[] Members;
         public RoomListing[] Rooms;
+        public QuickTable[] Tables;
+        public QuickTable Table, NextTable;
+        // JsonUtility can materialise an empty object for an omitted nested
+        // field. A friend-room snapshot has no matching, configured table.
+        public bool IsQuick => Table != null && Table.Code == Code && RoomProtocol.Digits(Code,6,6) &&
+            Table.Capacity >= RoomProtocol.MinSeats && Table.Capacity <= RoomProtocol.MaxSeats &&
+            Table.ValidRange && QuickTable.ValidTitle(Table.Name);
+        public string Guest, Announcement, EntryBlock;
+        public int MyBuyIn;
         public ProfitEntry[] Leaders;
         // Optional read-only scope and counters. No private database path, member list or management rights.
         public string BoardScope;

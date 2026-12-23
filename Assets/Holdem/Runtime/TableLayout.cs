@@ -199,6 +199,39 @@ namespace Holdem
             }
         }
 
+        // Slide along a side of the recipient, keeping the arrow directly
+        // opposite the centre of the face. Never push a wide bubble outwards
+        // to make it fit: the caller can try a shorter nickname first.
+        internal static Rect AttachedReaction(Rect face, float w, float h, float fieldW, float fieldH,
+            System.Func<Rect, bool> clear)
+        {
+            const float gap = 9, margin = 4;
+            if (w + 2 * margin > fieldW || h + 2 * margin > fieldH) return default;
+            var c = face.center;
+            for (int side = 0; side < 4; side++)
+            {
+                bool beside = side < 2;
+                bool positive = beside ? c.x < fieldW / 2 : c.y < fieldH / 2;
+                if (side % 2 != 0) positive = !positive;
+                float slide = Mathf.Max(0, (beside ? h : w) / 2 - 10);
+                int steps = Mathf.CeilToInt(slide / 4);
+                for (int k = 0; k <= steps * 2; k++)
+                {
+                    float offset = Mathf.Min(slide, ((k + 1) / 2) * 4) * (k % 2 == 0 ? 1 : -1);
+                    float x = beside ? (positive ? face.xMax + gap : face.xMin - w - gap) :
+                        Mathf.Clamp(c.x - w / 2 + offset, margin, fieldW - w - margin);
+                    float y = beside ? Mathf.Clamp(c.y - h / 2 + offset, margin, fieldH - h - margin) :
+                        (positive ? face.yMax + gap : face.yMin - h - gap);
+                    var candidate = new Rect(x, y, w, h);
+                    if (candidate.xMin < margin || candidate.yMin < margin ||
+                        candidate.xMax > fieldW - margin || candidate.yMax > fieldH - margin) break;
+                    if (Mathf.Abs(beside ? candidate.center.y - c.y : candidate.center.x - c.x) > slide + .01f) continue;
+                    if (clear(candidate)) return candidate;
+                }
+            }
+            return default;
+        }
+
         // Normal displacement changes only arc height, never progress along the path.
         internal static Vector2 ReactionPoint(Vector2 a, Vector2 b, float t, float w, float h, float size)
         {
@@ -213,6 +246,26 @@ namespace Holdem
             if (control.y < size / 2 || control.y > h - size / 2 || control.x < size / 2 || control.x > w - size / 2)
                 normal = -normal;
             return Vector2.Lerp(a, b, u) + normal * (4 * rise * u * (1 - u));
+        }
+
+        // Idle quick tables have a shorter field and no corner tools. Keep
+        // the same clockwise slots and viewer rotation as an active table.
+        internal static Vector2 IdlePosition(int slot, float w, float h, bool portrait)
+        {
+            float left = portrait ? .12f : .09f, edge = portrait ? .117f : .16f;
+            float x, y;
+            switch (slot)
+            {
+                case 0: x = .5f; y = 1 - edge; break;
+                case 1: x = portrait ? left : .17f; y = portrait ? .70f : .815f; break;
+                case 2: x = left; y = .5f; break;
+                case 3: x = portrait ? left : .20f; y = portrait ? .30f : edge; break;
+                case 4: x = portrait ? .36f : .395f; y = edge; break;
+                default:
+                    var mirror = IdlePosition(Practice.Maximum - slot, w, h, portrait);
+                    return new Vector2(w - mirror.x, mirror.y);
+            }
+            return new Vector2(w * x, h * y);
         }
 
         public Vector2 Position(TableView view, int index)

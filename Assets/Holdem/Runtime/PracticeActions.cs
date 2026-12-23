@@ -27,7 +27,8 @@ namespace Holdem
             else if (Dealing)
             {
                 main = Opening ? "发底牌" : view.Stage;
-                hint = view.AllInRevealed ? "全下摊牌" : "盲注 5 / 10   ·   " + view.Seats.Length + " 人桌";
+                hint = view.AllInRevealed ? "全下摊牌" :
+                    "盲注 " + (view.BigBlind / 2) + " / " + view.BigBlind + "   ·   " + view.Seats.Length + " 人桌";
             }
             else if (view.AllInRevealed)
             {
@@ -135,13 +136,8 @@ namespace Holdem
         // Amount edits are local until the final confirmation. Frame/turn is unchanged during editing.
         // Labels are paired with an enum, so button, hotkey and displayed total
         // always refer to the same operation. Endpoints are independent controls.
-        static readonly RaisePreset[] BlindKeys = { RaisePreset.TwoBlinds, RaisePreset.ThreeBlinds };
-        static readonly RaisePreset[] PotKeys = {
-            RaisePreset.ThirdPot, RaisePreset.HalfPot, RaisePreset.Pot, RaisePreset.DoublePot
-        };
-        static readonly string[] PresetNames = { "", "最小", "2× 大盲", "3× 大盲", "1/3 底池", "1/2 底池", "底池", "2× 底池", "全下" };
-        static readonly string[] PresetIds = { "", "preset-0", "raise-2x", "raise-3x", "raise-third", "preset-1", "raise-pot", "raise-double-pot", "preset-2" };
-        static readonly string[] PresetKeys = { "", "", "2", "3", "Q", "W", "E", "R", "" };
+        static readonly string[] PresetNames = { "", "最小", "2× 大盲", "3× 大盲", "1/3 底池", "1/2 底池", "底池", "2× 底池", "全下", "3× 底池" };
+        static readonly string[] PresetIds = { "", "preset-0", "raise-2x", "raise-3x", "raise-third", "preset-1", "raise-pot", "raise-double-pot", "preset-2", "raise-triple-pot" };
 
         void RaiseBar(VisualElement bar, TableView view, float w, float h)
         {
@@ -183,7 +179,7 @@ namespace Holdem
                 quickX + railInset, railY, quickW - railInset * 2, 44);
             var track = slider.Q(className:"unity-base-slider__tracker");
             var progress = track == null ? null : Box(track, 0, 0, 0, 6, Gold, 3);
-            var presets = view.BlindPresets ? BlindKeys : PotKeys;
+            var presets = view.RaiseChoices();
             var buttons = new Button[PresetNames.Length];
 
             void Change(int desired, RaisePreset source)
@@ -192,12 +188,17 @@ namespace Holdem
                 selectedPreset = source;
                 target = view.ClampTo(desired);
                 number.text = target.ToString();
+                number.style.fontSize = Mathf.Min(fs+4,(numberW-labelW-2*step-18)/(.64f*number.text.Length));
                 slider.SetValueWithoutNotify(target);
                 if (progress != null) progress.style.width = Length.Percent(100f * (target - view.MinTo) /
                     Mathf.Max(1, view.MaxTo - view.MinTo));
                 string verbText = target == view.MaxTo ? "全下" : "确认" + view.RaiseVerb;
                 string payment = "支付 " + view.PayTo(target);
-                if (cost != null) cost.text = compact ? payment : "本次" + payment;
+                if (cost != null)
+                {
+                    cost.text = compact ? payment : "本次" + payment;
+                    if (compact) cost.style.fontSize = Mathf.Min(15,(inner-68)/(cost.text.Length*.65f+1));
+                }
                 confirm.text = portrait ? verbText + " · " + payment : verbText;
                 if (portrait) confirm.style.fontSize = confirm.text.Length > 13 ? 14 : 16;
                 for (int i = 1; i < buttons.Length; ++i)
@@ -213,14 +214,16 @@ namespace Holdem
                 int i = (int)key, amount = min ? view.MinTo : view.MaxTo;
                 float x = min ? quickX : quickX + quickW - capW;
                 string label = PresetNames[i] + (compact ? "\n" : " ") + amount;
-                var cap = Tap(bar, PresetIds[i], label, x, railY, capW, 44, compact ? 13 : portrait ? 14 : 15,
+                float size = Mathf.Min(compact ? 13 : portrait ? 14 : 15, (capW-5) /
+                    (amount.ToString().Length*.62f+(compact ? 0 : 2.4f)));
+                var cap = Tap(bar, PresetIds[i], label, x, railY, capW, 44, size,
                     () => Change(amount, key), min ? "raise-min" : "raise-max");
                 buttons[i] = cap;
             }
 
             // On a short landscape display the same lane can fit two rows of
             // percentages. The two preflop buttons share the row above Confirm.
-            int cols = compact ? 2 : presets.Length;
+            int cols = compact ? 2 : Mathf.Max(1, presets.Length);
             float gap = portrait ? 5 : 7;
             float quickY = wide ? editY : portrait ? 100 : 145;
             float quickH = wide ? step : portrait ? 46 : Mathf.Min(53, (finalY - quickY - 14) / 2);
@@ -235,16 +238,20 @@ namespace Holdem
                 string value = valid ? amount + (amount == view.MaxTo ? " 全下" : "") :
                     state == PresetState.TooSmall ? "低于最小" : "超上限";
                 float x = quickX + k % cols * (presetW + gap), y = quickY + k / cols * (quickH + gap);
-                var button = Tap(bar, PresetIds[i], PresetNames[i], x, y, presetW, quickH,
+                // An unpaired last slot on short landscape owns the whole row.
+                float width = compact && k == presets.Length - 1 && k % 2 == 0 ? quickW : presetW;
+                var button = Tap(bar, PresetIds[i], PresetNames[i], x, y, width, quickH,
                     wide ? 17 : 14, () => { if (valid) Change(amount, key); }, "raise-choice");
                 buttons[i] = button;
                 button.style.paddingBottom = wide ? 22 : 18;
                 if (wide)
                 {
                     button.style.paddingLeft = 10;
-                    Left(button, PresetKeys[i], 6, 1, 16, 18, 11, Muted).style.color = StyleKeyword.Null;
+                    string shortcut = (view.BlindPresets ? "23" : "QWER")[k].ToString();
+                    Left(button, shortcut, 6, 1, 16, 18, 11, Muted).style.color = StyleKeyword.Null;
                 }
-                var caption = Text(button, value, 0, quickH * .48f, presetW - 2, quickH * .45f, wide ? 16 : 13, Gold);
+                float amountFont = Mathf.Min(wide ? 16 : 13, (width - 5) / Mathf.Max(1f, value.Length * .62f + (amount == view.MaxTo ? 1 : 0)));
+                var caption = Text(button, value, 0, quickH * .48f, width - 2, quickH * .45f, amountFont, Gold);
                 if (!valid || amount != view.MaxTo) caption.style.color = StyleKeyword.Null;
                 button.tooltip = PresetNames[i] + " · " + value + (valid ? " · 支付 " + view.PayTo(amount) : "");
                 button.SetEnabled(valid);
@@ -257,12 +264,15 @@ namespace Holdem
         {
             bool small = compact || portrait;
             bool end = TableOver || (OnlineTable && room.BetweenHands);
-            bool queued = OnlineTable && (room.Applying || room.Reserved || applyingSeat);
+            // A submitted buy-in is still public until the server actually assigns a seat.
+            bool queued = OnlineTable && (room.Applying || room.Reserved || (!QuickRoom && applyingSeat));
             string title = TableOver ? "本桌结束" : queued ? "等待下一把" : "仅观战";
             string info = view.Settled ? view.Event : view.Actor >= 0 ?
                 view.PlayerName(view.Actor) + " 正在行动" : view.Stage;
             if (room?.AllAway == true) info = "全员暂离，等待回来";
-            if (queued) info = room.Reserved ? "房主已同意，下一把自动入座" : "已申请入座，等待房主同意";
+            if (queued) info = QuickRoom ? (compact ? "已留座\n首次发牌时计入筹码" : "已留座，首次发牌时计入筹码") :
+                room.Reserved ? "房主已同意，下一把自动入座" : "已申请入座，等待房主同意";
+            if (QuickRoom && applyingSeat && !queued) info = "正在确认入座";
             if (retrying) info = "正在恢复观战";
             float textW = small ? w - 16 : w * .48f;
             float tx = small ? 8 : 38;
@@ -277,16 +287,17 @@ namespace Holdem
                 dealLabel.name = "next-deal";
                 return;
             }
-            bool apply = OnlineTable && room.CanApply && !queued && !retrying;
+            bool apply = OnlineTable && (room.CanApply || QuickRoom) && !queued && !retrying;
             float bw = compact ? w - 24 : portrait ? (w - 38) / 2 : 175;
             float by = compact || portrait ? h - 73 : (h - 55) / 2;
             float x = compact ? 12 : portrait ? 14 : w - 2 * bw - 52;
             if (OnlineTable)
             {
                 float right = compact ? x : portrait ? w - bw - 14 : w - bw - 42;
-                Tap(bar, "watch-exit", "退出观战", portrait && !apply ? (w - bw) / 2 : right, by,
+                Tap(bar, "watch-exit", QuickRoom ? "退出房间" : "退出观战", portrait && !apply ? (w - bw) / 2 : right, by,
                     bw, 54, 17, ExitOnline);
-                if (apply) Tap(bar, "watch-apply", "入座", x, compact ? by - 62 : by, bw, 54, 18, RequestSeat, "primary");
+                if (apply) Tap(bar, "watch-apply", room.CanApply ? "入座" : !string.IsNullOrEmpty(room.EntryBlock) ? "暂停入座" : "已满座", x, compact ? by - 62 : by, bw, 54, 18, RequestSeat, "primary")
+                    .SetEnabled(room.CanApply && !applyingSeat);
                 return;
             }
             Tap(bar, "watch-exit", "退出观战", x, compact ? by - 62 : by, bw, 54, 17,

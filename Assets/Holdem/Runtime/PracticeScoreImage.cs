@@ -187,7 +187,7 @@ namespace Holdem
             Right(root, "房间 " + report.Code, 540, 29, 498, 47, 26, Muted);
             string title = person == null ? "房间积分汇总" : person.DisplayName + " · 带入明细";
             Left(root, title, 42, 79, 699, 71, title.Length > 16 ? 34 : 42, White, true);
-            string count = (person == null ? report.Players.Count + " 人次 · " : "") + totals.Entries.Count + " 笔";
+            string count = (person == null ? report.Players.Count + (report.Grouped ? " 人 · " : " 人次 · ") : "") + totals.Entries.Count + " 笔";
             Right(root, count, 749, 80, 288, 70, 27, Gold, true);
             Left(root, "截至第 " + report.Hand + " 手", 42, 151, 451, 43, 24, Muted);
             Right(root, time.ToString("yyyy-MM-dd HH:mm"), 540, 151, 498, 43, 24, Muted);
@@ -202,7 +202,7 @@ namespace Holdem
                 Text(band, number, 250 * i, 42, 250, 53, Mathf.Min(35, 346f / number.Length), i == 0 ? Gold : White,
                     TextAnchor.MiddleCenter, true);
             }
-            Left(root, person == null ? "玩家 / 入座序号" : "带入记录", 44, 316, 302, 55, 24, Muted);
+            Left(root, person == null ? report.Grouped ? "玩家 / 身份编号" : "玩家 / 入座序号" : "带入记录", 44, 316, 302, 55, 24, Muted);
             SheetMoney(root, 316, new[] {"带入", "带出", "余额", "已投", "净盈亏"}, 0, true);
         }
 
@@ -228,6 +228,9 @@ namespace Holdem
                 status = e.StatusText;
                 subtitle = RoomScores.LocalTime(e.StartedAt, "MM-dd HH:mm") + " · " + e.Seat + " 号座 · " +
                     (e.Late ? "中途入座" : "开桌") + " · " + e.FirstHand + "–" + e.LastHand + " 手";
+                if (e.Owner != 0)
+                    subtitle = "入 " + RoomScores.LocalTime(e.StartedAt,"MM-dd HH:mm:ss") + "    " +
+                        (e.ClosedAt == 0 ? "尚未离桌" : "出 " + RoomScores.LocalTime(e.ClosedAt,"MM-dd HH:mm:ss")) + "    " + e.Seat + " 号座";
                 amount = e.Amount; cash = e.CashOut; balance = e.Balance; pendingBet = e.Pending; net = e.Net;
             }
             Left(root, title, 44, y + 8, 311, 52, Mathf.Min(32, 300f / title.Length), White, true);

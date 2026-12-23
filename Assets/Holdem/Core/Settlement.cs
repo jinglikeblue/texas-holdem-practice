@@ -16,7 +16,9 @@ namespace Holdem
 
         // During betting, only show money already swept. Never infer a refund
         // from a bet that can still be called or raised.
-        public static PotLayer[] From(TableView view, bool collecting = false)
+        // Quick-table exits remove the bet marker now. Only that former visit's
+        // round amount joins the visible stack before the usual street sweep.
+        public static PotLayer[] From(TableView view, bool collecting = false, bool[] released = null)
         {
             int n = view.Seats.Length;
             var paid = new int[n];
@@ -24,18 +26,18 @@ namespace Holdem
             for (int i = 0; i < n; i++)
             {
                 var p = view.Seats[i];
-                paid[i] = p.Paid - (view.Settled || collecting ? 0 : p.Round);
+                paid[i] = p.Paid - (view.Settled || collecting || released?[i] == true ? 0 : p.Round);
                 folded[i] = p.Folded;
             }
             // Once the last decision is over, an unmatched excess is on its
             // way back to the bettor. Do not count it in a contestable pool.
             bool final = view.Settled || view.AllInRevealed || (collecting && view.Actor < 0);
-            return Divide(paid, folded, final ? new int[n] : null);
+            return Divide(paid, folded, final ? new int[n] : null, view.RefundDepartures);
         }
 
         // Folded contributions do not introduce extra tiers. An unmatched
         // excess is returned only at settlement, not while actions are pending.
-        internal static PotLayer[] Divide(int[] paid, bool[] folded, int[] refunds)
+        internal static PotLayer[] Divide(int[] paid, bool[] folded, int[] refunds, bool refundDepartures = false)
         {
             int count = paid.Length;
             var layers = new List<PotLayer>();
@@ -52,7 +54,9 @@ namespace Holdem
                 else second = Math.Max(second, paid[i]);
             }
             if (highest == 0) return Array.Empty<PotLayer>();
-            int refund = refunds != null && !folded[topSeat] ? highest - second : 0;
+            // A departing quick-table player forfeits matched chips only. A
+            // unique uncalled overbet returns to that same buy-in at settlement.
+            int refund = refunds != null && (refundDepartures || !folded[topSeat]) ? highest - second : 0;
             if (refunds != null) refunds[topSeat] = refund;
             int limit = Math.Min(second, liveCeiling);
             int dead = -refund;
@@ -84,12 +88,12 @@ namespace Holdem
 
         // 先退回唯一无人匹配的最高投入，再按仍有争池资格的玩家投入分层。
         // 弃牌者只贡献筹码，不额外切开同一个池，否则会重复分配奇数筹码。
-        public static Settlement Calculate(int button, int[] paid, bool[] folded, int[] scores)
+        public static Settlement Calculate(int button, int[] paid, bool[] folded, int[] scores, bool refundDepartures = false)
         {
             int count = paid.Length;
             var result = new Settlement { Won = new int[count], Refunded = new int[count] };
             var tiers = new List<Prize>();
-            foreach (var layer in PotLayer.Divide(paid, folded, result.Refunded))
+            foreach (var layer in PotLayer.Divide(paid, folded, result.Refunded, refundDepartures))
             {
                 int best = -1, size = layer.Amount;
                 var winners = new List<int>();

@@ -11,6 +11,8 @@ server {
         proxy_set_header Host $host;
     }
 
+    # For a separately installed administration service, include the
+    # Admin/deploy/admin.nginx.example locations here (HTTPS only).
     location = /ws {
         proxy_pass http://127.0.0.1:18788;
         proxy_http_version 1.1;

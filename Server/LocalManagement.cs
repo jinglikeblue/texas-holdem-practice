@@ -51,7 +51,19 @@ internal sealed partial class RoomHub
         {
             WaitForRestart = keepTray;
             shuttingDown = true;
-            foreach (var room in rooms.Values) room.CloseForShutdown(departing);
+            foreach (var room in rooms.Values)
+            {
+                if (room.Persistent)
+                {
+                    try { room.CloseQuick(false, departing); continue; }
+                    catch (Exception ex) when (QuickStore.StorageError(ex))
+                    {
+                        // Recovery uses the last durable hand boundary on next launch.
+                        Console.Error.WriteLine("常驻桌将从上次保存点恢复 " + ex.Message);
+                    }
+                }
+                room.CloseForShutdown(departing);
+            }
             rooms.Clear();
             foreach (var peer in webHosts.Keys) peer.Send(new RoomMessage { Type = "webStopped" });
             // Give connected clients a bounded opportunity to consume the final
@@ -120,7 +132,7 @@ internal sealed partial class RoomHub
             manual.Count > (status.Holding ? 1 : 0) ? "其他客户端正在手动保持" :
             status.Pending > 0 ? $"有 {status.Pending} 笔结算待写入，请重试" :
             profits.Error ?? status.BoardBlock;
-        status.StopBlock = block;
+        status.StopBlock = rooms.Values.Any(r => r.QuickSavePending) ? "常驻牌桌积分待保存，请稍后重试" : block;
         return status;
     }
 
@@ -138,6 +150,8 @@ internal sealed partial class RoomHub
             status = Describe(request, owner, hasWeb, tray);
             if (request.Op == "status") return status;
             if (status.Busy) return Fail(status.Message);
+            if (!tray && LocalRequest.IsTableAction(request.Op))
+                return ManageQuick(request, status);
             if (request.Op == "result" || request.Op is "clearShared" or "merge")
             {
                 if (profits.Shared == null || request.Board != status.Board) return Fail("无法确认共享榜身份");

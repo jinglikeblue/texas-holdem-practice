@@ -125,14 +125,16 @@ mergeInto(LibraryManager.library, {
     var link = { messages: [], closed: false };
     Module.pokerLink = link;
     try {
-      var ws = link.ws = new WebSocket(UTF8ToString(address));
+      var endpoint = UTF8ToString(address);
+      var ws = link.ws = new WebSocket(endpoint);
       var hello = UTF8ToString(greeting);
       var request = JSON.parse(hello);
       var ping = JSON.stringify({ Protocol: request.Protocol, Op: 'ping' });
       var timer, lastTick = 0, unanswered = 0, lastState = null;
       // Measurement is local to this WebSocket. The directory, leaderboard and
       // web sharing probes must never populate the game header.
-      var game = request.Op === 'create' || request.Op === 'join' || request.Op === 'resume';
+      var game = request.Op === 'create' || request.Op === 'join' || request.Op === 'resume' ||
+          request.Op === 'quickSit' || request.Op === 'quickWatch';
       var admitted = false, sequence = 0, pending = '', sentAt = 0, arrivedAt = 0, sample = -1;
       var lastWake = -1000;
       var tagged = false, outstanding = 0, unique = false;
@@ -224,7 +226,7 @@ mergeInto(LibraryManager.library, {
       ws.onopen = function () {
         if (link.closed) return;
         ws.send(hello);
-        if (request.Op === 'list') return;
+        if (request.Op === 'list' || request.Op === 'quickList') return;
         lastTick = performance.now();
         timer = setInterval(function () { beat(false); }, 6000);
         document.addEventListener('visibilitychange', wake);
@@ -239,6 +241,12 @@ mergeInto(LibraryManager.library, {
         var packet;
         try { packet = JSON.parse(e.data); } catch (err) { link.stop(); return; }
         unanswered = 0;
+        // A seat change or resume rotates the token. Record it before Unity
+        // processes the queue, even while a background tab isn't rendering.
+        if (game && packet.Type === 'welcome' && packet.Protocol === request.Protocol &&
+            /^[0-9]{6}$/.test(packet.Code) && /^[0-9a-f]{64}$/i.test(packet.Token)) {
+          Module.holdemTab.resume = endpoint + '|' + packet.Code + '|' + packet.Token;
+        }
         if (packet.Type === 'pong') {
           if (game && packet.Protocol === request.Protocol) reply(packet.RequestId, received);
           return;
@@ -317,7 +325,7 @@ mergeInto(LibraryManager.library, {
   HoldemWatchInvitation: function () {
     function take() {
       var hash = window.location.hash;
-      if (hash.indexOf('#/room/') !== 0) return '';
+      if (hash.indexOf('#/room/') !== 0 && hash.indexOf('#/table/') !== 0) return '';
       try {
         window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       } catch (e) { /* The client still checks the room and key if history is restricted. */ }
@@ -338,30 +346,33 @@ mergeInto(LibraryManager.library, {
     stringToUTF8(value, buf, size);
     return buf;
   },
-  // A per-tab resume secret can survive a refresh but never appears in the invitation.
-  HoldemRememberRoom: function (text) {
-    try {
-      var value = UTF8ToString(text);
-      if (value) sessionStorage.setItem('holdem.resume.v2', value);
-      else sessionStorage.removeItem('holdem.resume.v2');
-    } catch (e) {}
+  // A guest belongs to this tab and service, even after voluntarily leaving
+  // a seat. Only the seat's resume token expires on leave.
+  HoldemStoreQuickGuest: function (address, guest) {
+    Module.holdemTab.guests[UTF8ToString(address)] = UTF8ToString(guest);
+  },
+  HoldemQuickGuest: function (address) {
+    var value = Module.holdemTab.guests[UTF8ToString(address)];
+    if (!value) return 0;
+    var size = lengthBytesUTF8(value) + 1, buf = _malloc(size);
+    stringToUTF8(value, buf, size);
+    return buf;
+  },
+  HoldemForgetRoom: function () {
+    Module.holdemTab.resume = '';
   },
   HoldemRestoreRoom: function () {
-    try {
-      var value = sessionStorage.getItem('holdem.resume.v2');
-      if (value) {
-        var size = lengthBytesUTF8(value) + 1, buf = _malloc(size);
-        stringToUTF8(value, buf, size);
-        return buf;
-      }
-    } catch (e) {}
-    return 0;
+    var value = Module.holdemTab.resume;
+    if (!value) return 0;
+    var size = lengthBytesUTF8(value) + 1, buf = _malloc(size);
+    stringToUTF8(value, buf, size);
+    return buf;
   },
   // Persistent native fields are anchored to the actual Unity control rectangles.
   // Reusing each element on resize keeps mobile focus and Chinese IME composition.
   HoldemKeepFields: function (mode) {
     Module.holdemAllowed = [
-      [], ['address','pin'], ['address'], ['pin'], ['code','pin'], ['nick']
+      [], ['address','pin'], ['address'], ['pin'], ['code','pin'], ['nick'], ['buy']
     ][mode];
     var fields = Module.holdemFields || {};
     Object.keys(fields).forEach(function (key) {
@@ -370,6 +381,11 @@ mergeInto(LibraryManager.library, {
         delete fields[key];
       }
     });
+  },
+  // A slider or BB chip can update the amount without rebuilding the DOM.
+  HoldemBuyValue: function (valuePtr) {
+    var input = Module.holdemFields && Module.holdemFields.buy;
+    if (input) input.value = UTF8ToString(valuePtr);
   },
   HoldemRoomField: function (keyPtr, labelPtr, valuePtr, max, x, y, w, h, font) {
     var key = UTF8ToString(keyPtr), label = UTF8ToString(labelPtr), value = UTF8ToString(valuePtr);
@@ -388,7 +404,8 @@ mergeInto(LibraryManager.library, {
       // entire edit, including overflow, so Unity can explain the exact cost.
       if (max > 0) field.maxLength = max;
       field.autocomplete = 'off'; field.autocapitalize = 'none'; field.spellcheck = false;
-      field.inputMode = digits ? 'numeric' : key === 'address' ? 'url' : 'text';
+      // Preserve invalid decimal text so 40.0 cannot silently become 400.
+      field.inputMode = digits || key === 'buy' ? 'numeric' : key === 'address' ? 'url' : 'text';
       field.addEventListener('focus', function () { field.select(); });
       field.addEventListener('compositionstart', function () { field.composing = true; });
       field.addEventListener('compositionend', function () { field.composing = false; changed(); });

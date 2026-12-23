@@ -22,14 +22,14 @@ internal sealed partial class Room
 
     // End the whole room at once. Calling Detach/Retire for each member could
     // fold a live hand and record an artificial winner during an admin stop.
-    public void CloseForShutdown(HashSet<Peer> departing)
+    public void CloseForShutdown(HashSet<Peer> departing, string tableReason = null)
     {
-        const string reason = "服务器已关闭，房间已解散。未结算的牌局不计入排行榜。";
+        string reason = tableReason ?? "服务器已关闭，房间已解散。未结算的牌局不计入排行榜。";
         foreach (var member in Everyone)
         {
             var peer = member.Link;
             if (peer == null) continue;
-            departing.Add(peer);
+            departing?.Add(peer);
             peer.Send(new RoomMessage { Type = "removed", Code = Code, Message = reason });
             peer.Room = null;
             peer.Player = null;
@@ -40,7 +40,7 @@ internal sealed partial class Room
             // An applicant who was already watching received the room notification above.
             var peer = request.Peer;
             if (peer.PendingRoom != this) continue;
-            departing.Add(peer);
+            departing?.Add(peer);
             peer.PendingRoom = null;
             peer.Send(new RoomMessage { Type = "denied", Code = Code, Message = reason });
         }
@@ -64,7 +64,7 @@ internal sealed partial class Room
     // Dropped hosts retain their stack but never take authority back on reconnect.
     void ElectHost()
     {
-        if (host != null && !host.Left && !host.Public && host.Link != null) return;
+        if (Persistent || (host != null && !host.Left && !host.Public && host.Link != null)) return;
         var replacement = people.Where(m => m.Link != null && !m.Public)
             .OrderBy(m => m.KickPending).ThenBy(m => m.Away).ThenBy(m => m.Visit).FirstOrDefault();
         if (host == replacement) return;
@@ -108,11 +108,17 @@ internal sealed partial class Room
         // skipped while disconnected. Never undo a fold or advance a live payout.
         if (self && !cmd.Away)
         {
-            if (hand == null || !sender.Away || sender.Left) return "暂离状态已更新";
+            if ((!Persistent && hand == null) || !sender.Away || sender.Left) return "暂离状态已更新";
             if (cmd.Hand < sender.AwayStartedHand || cmd.Hand > number)
                 return "暂离状态已变化，请重新确认";
             RememberRequest(sender, cmd.Id);
             sender.Away = false;
+            if (Persistent && hand == null)
+            {
+                allAway = false;
+                if (!StartQuick(now)) Broadcast(now);
+                return null;
+            }
             int before = number;
             if (betweenHands) Continue(now);
             if (hand != null && before == number) Broadcast(now);
@@ -192,9 +198,9 @@ internal sealed partial class Room
     }
 
     RoomMember Describe(Player m) => new() {
-        Id = m.Watching ? 0 : m.Id, Visit = m.Visit, Nick = m.Name, Stack = m.Stack,
+        Id = m.Watching ? 0 : m.Id, Visit = m.Visit, Owner = m.Owner, Nick = m.Name, Stack = m.Stack,
         Connected = m.Link != null, Seated = !m.Watching && hand != null && order.Contains(m),
-        Waiting = !m.Watching && hand != null && !order.Contains(m),
+        Waiting = !m.Watching && (m.Reserved || (hand != null && !order.Contains(m))),
         Out = m.Out, Left = m.Left, Spectating = m.Watching, Away = m.Away, KickPending = m.KickPending
     };
 }

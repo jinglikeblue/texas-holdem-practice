@@ -122,7 +122,8 @@ console.log("PASS WebGL PNG, direct clipboard, denied and retry, HTTP fallback, 
 const hello = JSON.stringify({Protocol:6,Op:"create",Nick:"Test",Capacity:9,Pin:"0007"});
 function bridge(WebSocket,simulated,Notification) {
   const callbacks = new Set(), window = new EventTarget(), document = new EventTarget();
-  const Module = {}, api = {}, timers = new Map(), replies = [];
+  // Match the per-page credentials provided by the WebGL loader on welcome.
+  const Module = {holdemTab:{guests:{},resume:""}}, api = {}, timers = new Map(), replies = [];
   let now = 30, focused = true, timerId = 0;
   Object.assign(document,{title:"德州扑克练习室 v1.2.3 · 测试",hidden:false,hasFocus:()=>focused});
   Object.assign(window,{Notification,isSecureContext:true});
@@ -331,6 +332,23 @@ fake.link().ws.open();
 assert.equal(fake.callbacks.size,0);
 fake.api.HoldemDisconnect(0,6);
 console.log("PASS WebGL long sleep, pending lobby snapshots, socket catchup, wake probes, real timeout and cleanup");
+for (const Op of ["quickList","quickSit","quickWatch"]) {
+  const tab=bridge(FakeSocket,true);
+  tab.api.HoldemConnect("local",JSON.stringify({Op,Protocol:6}));
+  const ws=tab.link().ws;
+  ws.open();
+  if (Op==="quickList") assert.equal(tab.callbacks.size,0);
+  else {
+    ws.receive({Type:"state",HasHand:false,Watching:true});
+    const ping=ws.written.at(-1);
+    assert.equal(ping.Op,"ping");
+    assert.ok(ping.Id);
+    tab.advance(42);ws.receive({Type:"pong",RequestId:ping.Id});
+    assert.equal(tab.api.HoldemRoomRtt(),42);
+  }
+  tab.api.HoldemDisconnect(0,6);
+}
+console.log("PASS persistent table directory, initial watch and initial seat RTT");
 
 if(process.argv[2]) {
   const port=Number(process.argv[2]);

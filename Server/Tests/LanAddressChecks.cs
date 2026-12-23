@@ -6,7 +6,8 @@ using Candidate = Holdem.Server.LanAddresses.Candidate;
 
 // The worker uses only a per-run fixture supplied by the test parent.
 if (args.Length == 4 && args[0] == "--board-worker") { BoardChecks.Worker(args); return; }
-if (args.Length == 2 && args[0] == "--local") { await LocalChecks.Run(args[1]); return; }
+if (args.Length == 2 && args[0] is "--local" or "--quick")
+    { await LocalChecks.Run(args[1], args[0] == "--quick"); return; }
 
 static Candidate Ip(string address, Adapter type = Adapter.Ethernet, bool gateway = true)
     => new(IPAddress.Parse(address), type, gateway);

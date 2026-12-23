@@ -15,6 +15,16 @@ mergeInto(LibraryManager.library, {
             if (!ok) SendMessage('Practice', 'NameShareFailed', '');
         });
     },
+    // Only the first unsaved preference uses this classification. In particular
+    // iPadOS desktop mode and Android tablet browsers must keep privacy enabled.
+    HoldemPhone: function () {
+        var ua = navigator.userAgent || "", hints = navigator.userAgentData;
+        if (/ipad|tablet|kindle|silk/i.test(ua) ||
+            (/mac/i.test(navigator.platform || "") && navigator.maxTouchPoints > 1)) return 0;
+        if (/iphone|ipod|windows phone/i.test(ua)) return 1;
+        if (/android/i.test(ua)) return (/mobile/i.test(ua) || (hints && hints.mobile)) ? 1 : 0;
+        return hints && hints.mobile ? 1 : 0;
+    },
     // Browser identity, not canvas dimensions or touch support alone, selects the desktop entry.
     HoldemCanDownloadPC: function () {
         var ua = navigator.userAgent || "";

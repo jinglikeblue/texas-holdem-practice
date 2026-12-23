@@ -11,6 +11,7 @@ let seq = 0;
 class Client {
   pongs=[];
   reactions=[];
+  cooldownReplies=[];
   previews=[];
   async open(command) {
     this.socket = new WebSocket(endpoint);
@@ -24,7 +25,13 @@ class Client {
         assert.ok(!data.Token&&!data.Frame&&!data.Names&&!data.Members&&!data.Earlier&&!data.Message);
         this.reactions.push(data);
       }
-      else if(["reaction-error","apply-error","denied"].includes(data.Type))this.error=data.Message;
+      else if(["reaction-error","reaction-status"].includes(data.Type)){
+        assert.ok(data.HasReactionCooldown && data.ReactionCooldownMs>=0);
+        assert.ok(!data.Token&&!data.Frame&&!data.Members&&!data.BuyIns&&!data.ReactionId);
+        this.cooldownReplies.push(data);
+        if(data.Type==="reaction-error")this.error=data.Message;
+      }
+      else if(["apply-error","denied"].includes(data.Type))this.error=data.Message;
       else if(data.Type==="preview"){
         assert.ok(!data.Frame&&!data.Names&&!data.Token&&data.Preview.Slot>=1&&data.Preview.Slot<=5);
         this.previews.push(data.Preview);
@@ -697,6 +704,16 @@ async function reactionChecks(){
   const host=await connect({Op:"create",Nick:"Sam",Capacity:5});
   const code=host.state.Code, leo=await join(code,"Leo"), eva=await join(code,"Eva");
   const send=(c,to,kind,hand=1)=>({Op:"reaction",Hand:hand,TargetVisit:to.state.YouVisit,Reaction:kind});
+  const remaining=async c=>{
+    const Id="status"+(++seq);
+    c.send({Op:"reactionStatus",Id});
+    await wait(()=>c.cooldownReplies.at(-1)?.RequestId===Id,"private cooldown reply");
+    const result=c.cooldownReplies.at(-1);
+    assert.equal(result.Type,"reaction-status");
+    assert.equal(result.Code,code);
+    assert.equal(result.YouVisit,c.state.YouVisit);
+    return result.ReactionCooldownMs;
+  };
   await host.reject(send(host,eva,1,0),/无法/);
   await startGroup([host,leo,eva]);
   const late=await join(code,"Owen");
@@ -705,22 +722,46 @@ async function reactionChecks(){
   await host.reject(send(host,late,1),/无法/);
   await host.reject(send(host,host,2),/无法/);
   assert.equal(host.state.SupportedReactions,8);
+  assert.equal(host.state.HasReactionCooldown,true);
   await host.reject(send(host,eva,9),/无法/);
   await host.reject(send(host,eva,0),/无法/);
   await host.reject(send(host,eva,2,0),/无法/);
+  assert.equal(await remaining(host),0,"failed sends do not create a cooldown");
+  const actors=[host,leo,eva], flights=[undefined,300,530,420,1,800,410,401];
   for(let reaction=1;reaction<=8;reaction++){
-    const packet={...send(host,eva,reaction),Id:"emote"+reaction,SenderVisit:999,Nick:"Bogus"};
-    host.send(packet);host.send(packet);
+    const sender=actors[(reaction-1)%3], target=sender===eva?leo:eva;
+    const requested=flights[reaction-1], travel=Math.min(530,Math.max(300,requested??420));
+    const still=reaction===4;
+    // First packet is the old protocol-6 form. The others exercise both
+    // accepted endpoints, out-of-range flight estimates and static playback.
+    const packet={...send(sender,target,reaction),Id:"emote"+reaction,SenderVisit:999,Nick:"Bogus",
+      ReactionTravelMs:requested, ReactionStill:still||undefined};
+    if(sender.reactions.length)await delay(await remaining(sender)+55);
+    sender.send(packet);sender.send(packet);
     await wait(()=>[host,leo,eva].every(c=>c.reactions.length>=reaction),"whole table saw the reaction");
     for(const c of [host,leo,eva]){
       const event=c.reactions.at(-1);
-      assert.equal(event.SenderVisit,host.state.YouVisit);
-      assert.equal(event.TargetVisit,eva.state.YouVisit);
+      assert.equal(event.SenderVisit,sender.state.YouVisit);
+      assert.equal(event.TargetVisit,target.state.YouVisit);
       assert.equal(event.Reaction,reaction);
       assert.equal(event.ReactionId,reaction);
       assert.equal(event.Hand,1);
+      assert.equal(event.RequestId,c===sender?packet.Id:undefined,"private acknowledgement");
+      assert.equal(event.ReactionTravelMs,travel);
+      assert.equal(event.ReactionCooldownMs,still?2800:travel+3010);
+      assert.equal(c.reactions.length,reaction);
     }
+    const before=await remaining(sender);
+    assert.ok(before>0&&before<=sender.reactions.at(-1).ReactionCooldownMs);
+    const rejected={...send(sender,actors.find(p=>p!==sender&&p!==target),1),Id:"early-"+reaction};
+    await sender.reject(rejected,/播放中/);
+    const fail=sender.cooldownReplies.at(-1);
+    assert.equal(fail.RequestId,rejected.Id);
+    assert.ok(fail.ReactionCooldownMs>0&&fail.ReactionCooldownMs<=before,"rejection never extends the deadline");
+    sender.send(packet);
+    assert.ok(await remaining(sender)<=fail.ReactionCooldownMs,"duplicate does not extend cooldown");
     assert.equal(late.reactions.length,0);
+    if(reaction===1)assert.equal(await remaining(leo),0,"receiving an event does not lock sending");
   }
   host.send({Op:"sync"});
   await wait(()=>host.state!==orig,"catchup");
@@ -738,15 +779,36 @@ async function reactionChecks(){
   assert.equal(replacement.state.You,eva.state.You);assert.notEqual(replacement.state.YouVisit,oldVisit);
   await host.reject(send(host,eva,4),/无法/);
   assert.equal(replacement.reactions.length,0);
+  assert.ok(await remaining(host)>0,"target exit and replacement preserve the sender cooldown");
   await delay(1000);
   [host,leo].find(c=>c.state.Frame.Actor===0).act(3);
   await wait(()=>host.state.Frame.Settled,"lock");
   const closedRevision=host.state.Revision;
-  host.send(send(host,leo,8));
+  // Send late during the real five-second payout hold. A new hand must
+  // carry the remaining time without replaying or rebroadcasting the emote.
+  await delay(host.state.RunForMs+3980);
+  host.send({...send(host,leo,8),ReactionTravelMs:420});
   await wait(()=>leo.reactions.length===9,"settlement reaction");
   assert.equal(host.state.Revision,closedRevision);
-  [host,leo,late,replacement].forEach(p=>p.close(true));
-  console.log("PASS 8 reactions, identity, deduplication, offline, observers, late entry, slot reuse, lock, unaffected hand");
+  await wait(()=>host.state.Hand===2&&leo.state.Hand===2,"cross hand cooldown");
+  const left=host.state.ReactionCooldownMs;
+  assert.ok(left>0&&left<3430);assert.equal(leo.state.ReactionCooldownMs,0);
+  await host.reject(send(host,leo,3,1),/无法/);
+  await host.reject(send(host,late,3,2),/播放中/);
+  const saved=host.token;
+  host.close();
+  const resumed=await connect({Op:"resume",Code:code,Token:saved});
+  assert.equal(resumed.reactions.length,0);
+  const remainder=await remaining(resumed);
+  assert.ok(remainder>0&&remainder<=resumed.state.ReactionCooldownMs&&remainder<=left);
+  await resumed.reject(send(resumed,leo,8,2),/播放中/);
+  await delay(remainder+80);
+  assert.equal(await remaining(resumed),0);assert.equal(leo.reactions.length,9);
+  resumed.send(send(resumed,leo,8,2));
+  await wait(()=>leo.reactions.length===10&&resumed.reactions.length===1,"next explicit send");
+  [resumed,leo,late,replacement].forEach(p=>p.close(true));
+  console.log("PASS 8 reactions, identity, deduplication, offline, observers, late entry, slot reuse, untouched turn");
+  console.log("PASS sender-only cooldown, dynamic/static duration, no queue, real rollover, resume and expiry");
 }
 
 // A separate room can run the one-minute decision check while shorter cases execute.

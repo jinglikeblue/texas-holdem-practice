@@ -57,10 +57,18 @@ namespace Holdem
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
                 case Window.LocalServices: LocalPanel(); break;
                 case Window.LocalConfirm: LocalConfirmation(); break;
+                case Window.QuickManage: TableManagerPanel(); break;
+                case Window.QuickEdit: TableEditPanel(); break;
+                case Window.QuickClose: TableClosePanel(); break;
+                case Window.QuickReport: ScorePanel(); break;
 #endif
                 case Window.Scores: ScorePanel(); break;
+                case Window.Announcement: AnnouncementPanel(); break;
+                case Window.QuickBuy: BuyPanel(); break;
+                case Window.QuickFilter: QuickFilter(); break;
                 case Window.RoomPin: JoinPinPanel(); break;
                 case Window.RoomLeave:
+                    if (QuickRoom && !retrying) { QuickLeavePanel(); break; }
                     bool folding = OnlineTable && !Watching && !View.Settled && !View.Seats[0].Folded;
                     string watchNote = room?.Reserved == true ? "退出后将释放为你保留的座位。" :
                         room?.Applying == true || applyingSeat ? "退出后将撤回本次入座申请。" : "确定结束观战并离开房间？";
@@ -200,7 +208,10 @@ namespace Holdem
         }
 
         int amountUsedFrame = -1;
-        int EditedTotal => string.IsNullOrEmpty(digits) ? target : int.Parse(digits);
+        // Larger configurable blinds can exceed seven digits. Keep an
+        // overflowing edit visible and invalid until corrected.
+        int EditedTotal => string.IsNullOrEmpty(digits) ? target :
+            int.TryParse(digits, out int amount) ? amount : -1;
         bool ValidAmount => View != null && View.CanRaise && View.ClampTo(EditedTotal) == EditedTotal;
 
         // The first digit replaces the prefilled amount. Backspace and clear
@@ -219,7 +230,7 @@ namespace Holdem
             }
             if (key == '\u007f') digits = "";
             else if (key == '\b') digits = digits.Length == 0 ? "" : digits.Substring(0, digits.Length - 1);
-            else if (key >= '0' && key <= '9' && digits.Length < 7)
+            else if (key >= '0' && key <= '9' && digits.Length < 10)
                 digits = digits == "0" ? key.ToString() : digits + key;
             else return;
             dirty = true;
@@ -271,9 +282,13 @@ namespace Holdem
             float start = TitleH + entryH;
             float bh = (ph - start - (compact ? 9 : 19)) / 5 - 5;
             float bw = (width - 12) / 3;
-            Left(panel, view.MinTo + " ～ " + view.MaxTo, Pad, TitleH, width * .60f, entryH, Font, Muted);
-            Right(panel, EditedTotal.ToString(), Pad + width * .53f, TitleH, width * .47f, entryH,
-                Font + 7, digits.Length == 0 ? Muted : ValidAmount ? Gold : Loss, true).name = "amount-digits";
+            string range = view.MinTo + " ～ " + view.MaxTo;
+            string inputText = digits.Length == 0 ? target.ToString() : digits;
+            Left(panel, range, Pad, TitleH, width * .55f, entryH,
+                Mathf.Min(Font, width * .54f / (range.Length * .64f)), Muted);
+            Right(panel, inputText, Pad + width * .56f, TitleH, width * .44f, entryH,
+                Mathf.Min(Font + 7,width * .43f / (inputText.Length * .64f)),
+                digits.Length == 0 ? Muted : ValidAmount ? Gold : Loss, true).name = "amount-digits";
             string[] keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "清空", "0", "退格" };
             for (int i = 0; i < keys.Length; i++)
             {
@@ -297,12 +312,13 @@ namespace Holdem
             Scroll(TitleH + 8, ph - TitleH - 69, width + 18, out var list);
             float y = 0;
             string[] guide = {
-                "盲注 5 / 10，每人两张底牌。D 是庄家，庄家左侧依次是小盲和大盲。",
+                "单机和好友房盲注 5 / 10，入座即玩按牌桌设置。每人两张底牌。D 是庄家，庄家左侧依次是小盲和大盲。",
                 "每手结算后按余额继续，筹码用完即出局。剩两人时庄家下小盲。出局后可继续观战，观战不占座、不补充筹码。",
-                "联机时，在线入座两人即可由房主发牌。掉线保座 30 秒。局中打开邀请会直接观战，有空位时自动申请入座。",
+                "入座即玩可先观战，带入 40–100 个大盲入座。两人在线自动发牌，首次发牌才记账。持牌确认退出会弃牌，全下也会放弃争池。",
+                "好友房由房主发牌。掉线保座 30 秒。局中打开邀请会直接观战，有空位时自动申请入座。",
                 "满座后空出位置或出局后，可点「入座」。获批后继续观战，下一次在线发牌时入座并记带入。",
                 "进入暂离时正在行动会立即弃牌。期间轮到你仍会自动弃牌，盲注照扣。单次行动超过 1 分钟，房主可强制暂离。",
-                "单机和联机共用本机防窥设置，默认开启。悬停或长按自己的头像、牌背即可看牌，移开或松手后收起。可在牌桌右上角的设置中切换。",
+                "手机默认关闭防窥，其他设备默认开启。单机和联机共用本机设置。开启后悬停或长按自己的头像、牌背看牌，移开或松手收起。可在牌桌右上角的设置中切换。",
                 "弃牌后底牌用灰蓝色显示。防窥开启时悬停或长按自己的座位查看，关闭防窥时点击座位查看，再点收起。",
                 "派彩后保留桌面 5 秒，期间锁定下注。已暂离时，仍可点「我回来了」。轮到你时只记录用时，没有时限。",
                 "点在线对手的头像或亮牌可发表情，派彩和结算时也可以。观战者只能接收。",
@@ -312,7 +328,7 @@ namespace Holdem
                 "无人下注可过牌，有差额可跟注或弃牌。加注到指本轮累计金额。全下后只争夺有资格的底池。",
                 "全下后如果无人能继续下注，先归池，再亮出仍在争池者的底牌，最后依次发完公共牌。弃牌者不亮牌。",
                 "公共牌上方的总额含本轮下注。下方主池、边池分别显示已归池筹码，金边表示你可争，点选可查看争池玩家。",
-                "翻牌前未加注时，按 2、3 选大盲倍数。有人加注或翻牌后，按 Q、W、E、R 选跟注后底池的 1/3、1/2、1、2 倍。确认才出手。",
+                "翻牌前未加注时，按 2、3 选大盲倍数。按底池计算时，Q、W、E、R 对应当前快选顺序。低于最小的档位隐藏，允许时末尾补 3 倍底池。确认才出手。",
                 "摊牌后金边标出赢家的最佳五张。每个亮牌座位旁都显示牌型及本手净额，绿色为赢，红色为亏，白色为持平。",
                 "从底牌与公共牌中任选最强五张。牌型相同再比点数，花色不分高低。完全相同则平分。",
                 "河牌只剩一名对手且能跟足时，持平所需的平均底池份额等于跟注额除以跟注后的底池。这个比例不预测胜率。"

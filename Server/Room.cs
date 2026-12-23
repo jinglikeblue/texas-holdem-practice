@@ -6,7 +6,9 @@ namespace Holdem.Server;
 // All room operations run under the hub's gate. No blocking network calls occur here.
 internal sealed class Player
 {
-    public int Id, Visit, Stack = Hand.BuyIn;
+    public int Id, Visit, Owner, Stack = Hand.BuyIn;
+    public string GuestId;
+    public BuyInStatus ExitReason = BuyInStatus.Left;
     public string Name, Secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     public Peer Link;
     public long Deadline;
@@ -24,7 +26,7 @@ internal sealed class Player
 internal sealed partial class Room
 {
     public readonly string Code;
-    readonly int capacity;
+    int capacity;
     readonly string pin;
     // A new room gets an independent bearer key, even if an old room number is reused.
     readonly byte[] invitation = RandomNumberGenerator.GetBytes(RoomProtocol.InviteBytes);
@@ -42,10 +44,14 @@ internal sealed partial class Room
     string handKey;
     long boardEpoch;
     long changed, canAct, nextStep, reactionSequence;
+    // The cooldown belongs to the sender in this room. A persistent-table
+    // owner keeps it across a rebuy, but a different player in that seat does not.
+    readonly Dictionary<int, long> reactionUntil = new();
     string notice = "";
+    string entryBlock;
     // A reserved viewer has never been dealt in. They cannot keep an otherwise
     // empty room alive or inherit its host permissions.
-    public bool Empty => !people.Any(m => !m.Public);
+    public bool Empty => !Persistent && !people.Any(m => !m.Public);
     public bool Matches(string entered) => pin == (entered ?? "");
     public bool AcceptsInvitation(string key) => RoomProtocol.ValidInviteKey(key) &&
         CryptographicOperations.FixedTimeEquals(invitation, Convert.FromHexString(key));
@@ -139,6 +145,8 @@ internal sealed partial class Room
         // the player leaves or the reconnect window expires, across table restarts.
         var p = new Player { Id = id, Visit = ++lastVisit, Name = nick,
             Reserved = former != null && hand != null, ScoreAccess = former?.ScoreAccess == true };
+        if (former != null && reactionUntil.Remove(former.Visit, out long until) && until > now)
+            reactionUntil[p.Visit] = until;
         people.Add(p);
         rosterVersion++;
         if (people.Count == capacity) FinishPending("房间已满");
@@ -147,6 +155,16 @@ internal sealed partial class Room
 
     bool Taken(string name) => Everyone.Any(m => m.Name == name) ||
         waitingForHost.Any(r => r.Nick == name);
+
+    // Closing admission also prevents a left-over application from being
+    // accepted automatically at a later friend-room hand boundary.
+    public void RestrictEntry(string reason)
+    {
+        if (entryBlock==reason) return;
+        entryBlock=reason;
+        if (reason!=null) FinishPending(reason);
+        if (people.Count>0 || observers.Count>0) Broadcast(Environment.TickCount64);
+    }
 
     void FinishPending(string error)
     {
@@ -217,11 +235,16 @@ internal sealed partial class Room
         peer.Room = this;
         p.Link = peer;
         p.Deadline = 0;
+        if (Persistent) TableStamp++;
         presenceChanged();
         ElectHost();
-        if (p.Public) peer.Send(new RoomMessage { Type = "welcome", Code = Code, Token = p.Secret });
+        if (Persistent || p.Public) peer.Send(new RoomMessage {
+            Type = "welcome", Code = Code, Token = p.Secret,
+            // This fragment is a public desk locator, never a resume or guest credential.
+            Invite = Persistent ? "/" + RoomProtocol.DeskFragment + Code : null
+        });
         else peer.Welcome(Code, p.Secret, pin, Convert.ToHexString(invitation));
-        Broadcast(now, p);
+        if (!Persistent || !StartQuick(now)) Broadcast(now, p);
     }
 
     public void Detach(Peer peer, bool leave, long now)
@@ -231,10 +254,17 @@ internal sealed partial class Room
         waitingForHost.RemoveAll(r => r.Peer == peer);
         p.Link = null;
         p.Deadline = now + RoomProtocol.ReconnectMs;
+        if (Persistent) TableStamp++;
         presenceChanged();
         peer.Room = null;
         peer.Player = null;
         ElectHost();
+        if (Persistent)
+        {
+            if (leave) ReleaseQuick(p, now, intentional:true);
+            else Broadcast(now);
+            return;
+        }
         if (leave)
         {
             Retire(p);
@@ -267,6 +297,12 @@ internal sealed partial class Room
 
     public string Execute(Player p, RoomCommand cmd, long now)
     {
+        if (Persistent)
+        {
+            if (cmd.Op == "quickSit") { QuickSit(p, cmd, now); return null; }
+            if (cmd.Op is "start" or "apply" or "join" or "approve" or "reject" or "kick" or "forceAway")
+                return "常驻牌桌无需房主操作";
+        }
         switch (cmd.Op)
         {
             case "join" when cmd.Code == Code && Applying(p):
@@ -287,6 +323,11 @@ internal sealed partial class Room
                 return null;
             case "reaction":
                 SendReaction(p, cmd, now);
+                return null;
+            case "reactionStatus":
+                // A missing acknowledgement should not trigger a second send
+                // or rotate the player's resume token.
+                ReplyReaction(p, cmd.Id, now);
                 return null;
             case "scores":
                 if (!CanScore(p)) return "请在下一手入座后查看积分";
@@ -336,8 +377,23 @@ internal sealed partial class Room
         }
     }
 
-    // A reaction is transient. It has no effect on hand history, turn clocks,
-    // scores or revisions and is never included in a reconnect snapshot.
+    int ReactionKey(Player p) => Persistent ? p.Owner : p.Visit;
+
+    int CooldownMs(Player p, long now) =>
+        (int)Math.Max(0, reactionUntil.GetValueOrDefault(ReactionKey(p)) - now);
+
+    void ReplyReaction(Player sender, string id, long now, string error = null)
+    {
+        sender.Link?.Send(new RoomMessage {
+            Type = error == null ? "reaction-status" : "reaction-error", Message = error,
+            Code = Code, Hand = number, YouVisit = sender.Visit,
+            RequestId = id is { Length: > 0 and <= 64 } ? id : null,
+            HasReactionCooldown = true, ReactionCooldownMs = CooldownMs(sender, now)
+        });
+    }
+
+    // Only the remaining time survives a reconnect. Never replay the event or
+    // advance the hand revision, turn clock or ledger for an emote.
     void SendReaction(Player sender, RoomCommand cmd, long now)
     {
         var recipient = Array.Find(order, m => m.Visit == cmd.TargetVisit);
@@ -347,17 +403,34 @@ internal sealed partial class Room
             recipient.Public || !Enum.IsDefined(cmd.Reaction) || cmd.Reaction == TableReaction.None ||
             string.IsNullOrEmpty(cmd.Id) || cmd.Id.Length > 64)
         {
-            sender.Link?.Send(new RoomMessage { Type = "reaction-error", Message = "当前无法给该玩家发表情" });
+            ReplyReaction(sender, cmd.Id, now, "当前无法给该玩家发表情");
             return;
         }
-        if (sender.Requests.Contains(cmd.Id)) return;
+        if (sender.Requests.Contains(cmd.Id)) { ReplyReaction(sender, cmd.Id, now); return; }
         RememberRequest(sender, cmd.Id);
-        var packet = new RoomMessage {
-            Type = "reaction", Code = Code, Hand = number, SenderVisit = sender.Visit,
-            TargetVisit = recipient.Visit, Reaction = cmd.Reaction, ReactionId = ++reactionSequence
+        if (CooldownMs(sender, now) > 0)
+        {
+            ReplyReaction(sender, cmd.Id, now, "表情播放中，请稍后再发");
+            return;
+        }
+
+        // Commands and hand transitions are serialized by RoomHub. Only a
+        // successful send starts a new timer, including on the last payout frame.
+        int travel = RoomProtocol.ReactionFlightMs(cmd.ReactionTravelMs);
+        int duration = RoomProtocol.ReactionDurationMs(travel, cmd.ReactionStill);
+        foreach (var entry in reactionUntil.Where(e => e.Value <= now).ToArray())
+            reactionUntil.Remove(entry.Key);
+        reactionUntil[ReactionKey(sender)] = now + duration;
+        long eventId = ++reactionSequence;
+        RoomMessage Event(string requestId) => new() {
+            Type = "reaction", Code = Code, Hand = number, SenderVisit = sender.Visit, RequestId = requestId,
+            TargetVisit = recipient.Visit, Reaction = cmd.Reaction, ReactionId = eventId,
+            HasReactionCooldown = true, ReactionTravelMs = travel, ReactionCooldownMs = duration
         };
+        var packet = Event(null);
+        sender.Link.Send(Event(cmd.Id));
         foreach (var member in Everyone)
-            if (member.Public || order.Contains(member)) member.Link?.Send(packet);
+            if (member != sender && (member.Public || order.Contains(member))) member.Link?.Send(packet);
     }
 
     void Deal(int button, long now, bool newTable = false)
@@ -376,14 +449,17 @@ internal sealed partial class Room
         handKey = Guid.NewGuid().ToString("N");
         notice = "";
         hand = new Hand(order.Select(m => m.Stack).ToArray(), button, cards,
-            order.Select(m => m.Name).ToArray(), order.Select(m => m.Id - 1).ToArray());
+            order.Select(m => m.Name).ToArray(), order.Select(m => Persistent ?
+                (m.Id - 1) * RoomProtocol.MaxSeats / capacity : m.Id - 1).ToArray(),
+            quick?.SmallBlind ?? Hand.SmallBlind, Persistent);
         foreach (var p in order)
         {
             if (p.Reserved)
             {
                 p.Reserved = false;
-                p.Link.Welcome(Code, p.Secret, pin, Convert.ToHexString(invitation));
+                if (!Persistent) p.Link.Welcome(Code, p.Secret, pin, Convert.ToHexString(invitation));
             }
+            if (Persistent) RegisterOwner(p);
             p.ScoreAccess = true;
             ledger.Begin(p, number, !newTable);
             p.Frames.Clear();
@@ -420,18 +496,23 @@ internal sealed partial class Room
         if (hand.Settled)
         {
             // Freeze the original generation, unrotated deltas and time exactly once.
-            profits.Record(handKey, publicFrame, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), boardEpoch);
-            if (profits.Error != null) notice = profits.Error;
+            if (!Persistent)
+            {
+                profits.Record(handKey, publicFrame, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), boardEpoch);
+                if (profits.Error != null) notice = profits.Error;
+            }
             paidAt = now + PayoutTiming.PaidMs(state);
             nextStep = now + PayoutTiming.TotalMs(state);
             foreach (var p in order) p.Out = p.Stack <= 0;
         }
         else nextStep = now + cue.AdvanceMs(state);
+        if (Persistent && (history.Count == 1 || hand.Settled)) PersistQuick();
         Broadcast(now);
     }
 
     public void Tick(long now)
     {
+        if (Persistent && !QuickTick(now)) return;
         while (waitingForHost.Count > 0 && waitingForHost[0].Until <= now)
             CompleteAdmission(waitingForHost[0], false, now);
         bool expired = false;
@@ -461,6 +542,7 @@ internal sealed partial class Room
 
     void Continue(long now)
     {
+        if (Persistent) { FinishQuick(now); return; }
         bool first = !betweenHands;
         if (first) FinishHand(now);
         if (Empty) return;
@@ -524,7 +606,7 @@ internal sealed partial class Room
         Broadcast(now);
     }
 
-    bool CanScore(Player p) => p.ScoreAccess || (!p.Public && (hand == null || order.Contains(p)));
+    bool CanScore(Player p) => p.ScoreAccess || (!Persistent && !p.Public && (hand == null || order.Contains(p)));
 
     void Broadcast(long now, Player catchup = null, bool hostOnly = false, bool onlyCatchup = false)
     {
@@ -534,15 +616,20 @@ internal sealed partial class Room
         {
             if (p.Link == null || (hostOnly && p != host) || (onlyCatchup && p != catchup)) continue;
             int seat = Array.IndexOf(order, p);
-            bool playing = hand != null && (p.Public || seat >= 0);
+            bool watching = p.Public || (Persistent && hand != null && seat < 0);
+            bool playing = hand != null && (watching || seat >= 0);
             bool applying = Applying(p);
             var state = new RoomMessage {
                 Type = "state", Code = Code, Capacity = capacity, Private = pin.Length > 0,
                 SupportedReactions = RoomProtocol.ReactionCount,
-                You = p.Public ? 0 : p.Id, YouVisit = p.Visit, Host = host?.Id ?? 0, Members = members,
-                Observers = viewers, Watching = p.Public, Playing = hand != null, Message = notice,
-                Applying = applying, Reserved = p.Reserved, CanScore = CanScore(p),
-                CanApply = p.Watching && !applying && people.Count < capacity,
+                HasReactionCooldown = true, ReactionCooldownMs = CooldownMs(p, now),
+                You = watching ? 0 : p.Id, YouVisit = p.Visit, Host = host?.Id ?? 0, Members = members,
+                Observers = viewers, Watching = watching, Playing = hand != null, Message = notice,
+                Table = Persistent ? QuickListing() : null, NextTable = quick?.Next,
+                MyBuyIn = Persistent ? ledger.Original(p) : 0,
+                Applying = applying, Reserved = p.Reserved || (watching && !p.Watching), CanScore = CanScore(p),
+                EntryBlock = entryBlock,
+                CanApply = entryBlock==null && p.Watching && !applying && people.Count < capacity,
                 Hand = number, Revision = revision, HasHand = playing, CanStart = MayStart(p),
                 TurnId = turnId, ActingVisit = Current?.Visit ?? 0, RosterVersion = rosterVersion,
                 GameMs = ActiveMs(now), RunForMs = RunningMs(now), AllAway = allAway, BetweenHands = betweenHands,
@@ -561,16 +648,16 @@ internal sealed partial class Room
             }
             if (playing)
             {
-                var view = p.Public ? publicFrame : p.Frames[^1];
-                state.HandKey = handKey + (p.Public ? "-public" : "-" + p.Visit);
+                var view = watching ? publicFrame : p.Frames[^1];
+                state.HandKey = handKey + (watching ? "-public" : "-" + p.Visit);
                 state.Names = view.Roster;
                 state.Slots = view.StartingSeats;
-                int offset = p.Public ? 0 : seat;
+                int offset = watching ? 0 : seat;
                 state.Visits = Enumerable.Range(0, order.Length).Select(i => order[(i + offset) % order.Length].Visit).ToArray();
                 state.Frame = view;
                 state.Pools = view.Layers;
                 // Observers never get a player's history, including on sync/resume.
-                if (p == catchup) state.Earlier = p.Public ? Array.Empty<TableView>() :
+                if (p == catchup) state.Earlier = watching ? Array.Empty<TableView>() :
                     p.Frames.Take(p.Frames.Count - 1).ToArray();
             }
             p.Link.Send(state);

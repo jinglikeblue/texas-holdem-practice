@@ -17,7 +17,8 @@ namespace Holdem
         bool? selectedPlaying;
         VisualElement directoryRoot;
         float directoryWidth, directoryHeight;
-        bool BrowsingRooms => ShowingRoomForm && !creating && modal == Window.None;
+        bool BrowsingRooms => InRoomBrowser && !creating &&
+            (modal == Window.None || (quickMode && modal == Window.QuickBuy));
 
         void ResetDirectory()
         {
@@ -26,12 +27,17 @@ namespace Holdem
             listings = Array.Empty<RoomListing>();
             directoryStatus = "正在查询房间…";
             nextList = Now + .38;
+            ResetQuickList();
             PaintDirectory();
         }
 
-        void RoomTab(bool create)
+        void RoomTab(bool create, bool quick = false)
         {
+            quickMode = quick;
+            openingDesk = null;
             creating = create;
+            vacanciesOnly = false;
+            stakeFilter = buyFilter = 0;
             joinPin = "";
             manualCode = false;
             failure = null;
@@ -53,7 +59,9 @@ namespace Holdem
                     return;
                 }
                 listDeadline = Now + 6;
-                directoryWire = new RoomSocket(url, Pack(new RoomCommand { Op = "list" }));
+                var request = quickMode ? new RoomCommand { Op = "quickList", Guest = GuestFor(url) } :
+                    new RoomCommand { Op = "list" };
+                directoryWire = new RoomSocket(url, Pack(request));
                 return;
             }
 
@@ -64,7 +72,14 @@ namespace Holdem
                 {
                     var packet = JsonUtility.FromJson<RoomMessage>(text);
                     if (TryParallelSite(packet)) { ResetDirectory(); nextList = Now; return; }
-                    if (packet == null || packet.Protocol != RoomProtocol.Version || packet.Type != "rooms")
+                    if (quickMode && packet?.Protocol == RoomProtocol.Version && packet.Type == "quickTables")
+                    {
+                        directoryWire.Close(false);
+                        directoryWire = null;
+                        nextList = Now + 1.6;
+                        ReceiveTables(packet,text);
+                    }
+                    else if (packet == null || packet.Protocol != RoomProtocol.Version || packet.Type != "rooms")
                         DirectoryResult(null, "房间服务版本不匹配");
                     else DirectoryResult(packet.Rooms, "暂无房间，可创建新房间");
                 }
@@ -79,6 +94,13 @@ namespace Holdem
             directoryWire?.Close(false);
             directoryWire = null;
             nextList = Now + 4;
+            if (quickMode)
+            {
+                directoryStatus = status;
+                openingDesk = null;
+                ResetQuickList();
+                return;
+            }
             rooms = rooms ?? Array.Empty<RoomListing>();
             // Avoid dropping scroll position or a pointer press for unchanged polling results.
             bool same = directoryStatus == status && rooms.Length == listings.Length;

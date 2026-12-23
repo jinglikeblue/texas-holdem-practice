@@ -77,6 +77,7 @@ namespace Holdem
             if (spots.HeroResult.width > 0 && HasLabel(0)) used.Add(spots.HeroResult);
             foreach (int seat in order)
             {
+                if (spots.Absent[seat]) continue;
                 var category = categories[seat];
                 int net = seats[seat].Net;
                 string delta = net.ToString("+#,0;-#,0;0");
@@ -195,6 +196,7 @@ namespace Holdem
             float cost = 0;
             foreach (Rect prior in used) if (rect.Overlaps(prior)) cost += 500;
             if (rect.Overlaps(spots.PotLabel) || rect.Overlaps(spots.HandLabel)) cost += 100;
+            if (spots.OverlapsExtraSeat(rect)) cost += 500;
             if (rect.Overlaps(spots.Holes[0].Bounds) || rect.Overlaps(spots.Holes[1].Bounds)) cost += 500;
             foreach (var card in spots.Board) if (rect.Overlaps(card.Bounds)) cost += 500;
             bool small = spots.ChipSize < 16;
@@ -203,6 +205,7 @@ namespace Holdem
                     small ? 54 : 74, small ? 100 : 115))) cost += 500;
             for (int i = 0; i < spots.Count; i++)
             {
+                if (spots.Absent[i]) continue;
                 if (rect.Overlaps(spots.Exposed[i])) cost += 500;
                 Vector2 p = spots.Centers[i];
                 var nearest = new Vector2(Mathf.Clamp(p.x, rect.xMin, rect.xMax), Mathf.Clamp(p.y, rect.yMin, rect.yMax));

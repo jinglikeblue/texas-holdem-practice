@@ -1,0 +1,4 @@
+# Install as a drop-in for the existing game unit. Do not replace its ExecStart.
+[Service]
+SupplementaryGroups=holdem-link
+Environment=HOLDEM_CONTROL_LINK=/etc/holdem-ops/control.json

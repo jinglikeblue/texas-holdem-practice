@@ -49,7 +49,8 @@ namespace Holdem
             y += actions + gap;
             LearningButtons(W / 2, y, width, helpH, gap);
             WebShareBar((W - width) / 2, y + helpH + webGap, width, webH);
-            Text(field, "v" + Application.version, 0, H - (compact ? 31 : 49), W, compact ? 22 : 30,
+            if (!string.IsNullOrEmpty(publicMessage)) LobbyNotice(field,H-(compact?34:48),compact?31:41);
+            else Text(field, "v" + Application.version, 0, H - (compact ? 31 : 49), W, compact ? 22 : 30,
                 compact ? 12 : portrait ? 13 : 15, Muted).name = "app-version";
         }
 

@@ -89,6 +89,9 @@ namespace Holdem
 
         void RefreshScores()
         {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (modal == Window.QuickReport) { ReadTableReport(); return; }
+#endif
             if (modal != Window.Scores || room == null || retrying) return;
             if (fetchingScores) { refreshAfterScores = true; return; }
             fetchingScores = true;
@@ -142,7 +145,13 @@ namespace Holdem
             bool details = selected != null;
             if (!details) scoreDetail = null;
             PlayerScore totals = selected ?? scores?.Total;
-            string title = details ? totals.DisplayName + " · 带入明细" : "房间积分 · " + room.Code;
+            bool quick = QuickRoom || modal == Window.QuickReport;
+            string code = room?.Code ?? scores?.Code;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (modal == Window.QuickReport) code = editingTable.Code;
+#endif
+            string title = details ? totals.DisplayName + " · 带入明细" :
+                (modal == Window.QuickReport ? "房间统计 · " : "房间积分 · ") + code;
             Dialog(portrait ? 552 : compact ? 866 : 1030, portrait ? 798 : compact ? 470 : 682, "", Close);
             float titleWidth = portrait ? pw - 2 * Pad - 49 : pw * .55f;
             var heading = Left(panel, title, Pad, portrait ? 1 : 0, titleWidth, portrait ? 34 : TitleH,
@@ -153,6 +162,10 @@ namespace Holdem
             scoreTime.name = "room-duration";
             shownSecond = -1;
             UpdateScoreTime();
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (modal == Window.QuickReport)
+                scoreTime.text = editingTable.Name + (editingTable.Closed ? " · 已归档" : " · 入座即玩");
+#endif
             float w = pw - 2 * Pad, fs = compact ? 14 : portrait ? 15 : 18;
             if (scores == null)
             {
@@ -186,14 +199,20 @@ namespace Holdem
             float top = bandY + bandH + 4;
             float rowY = top + headH, areaH = bottomY - noteH - rowY;
             int count = details ? totals.Entries.Count : scores.Players.Count;
-            int capacity = Mathf.Max(1, Mathf.FloorToInt(areaH / (portrait ? 52 : 37)));
+            int capacity = Mathf.Max(1, Mathf.FloorToInt(areaH / (quick && details ? (portrait ? 70 : 48) : portrait ? 52 : 37)));
             int pages = Mathf.Max(1, (count + capacity - 1) / capacity);
             int page = Mathf.Clamp(details ? detailPage : scorePage, 0, pages - 1);
-            float step = Mathf.Min(areaH / capacity, portrait ? 75 : compact ? 46 : 58);
+            float step = Mathf.Min(areaH / capacity, portrait ? 75 : compact ? (quick && details ? 53 : 46) : 58);
             string[] columns = portrait ?
                 new[] { details ? "带入明细" : "玩家 #序号", "带入", "带出", "净盈亏" } :
                 new[] { details ? "时间 · 座位" : "玩家 #序号", details ? "参与手次" : "状态",
                     details ? "类型" : "笔数", "手数", "带入", "带出", "余额", "已投", "净盈亏" };
+            if (quick && !portrait)
+            {
+                columns[0] = details ? "第几次 · 座位" : "玩家 #身份";
+                columns[1] = details ? "状态或原因" : "状态";
+                columns[2] = details ? "类型" : "次数";
+            }
             ScoreCells(panel, Pad, top, w, headH, columns, 0, fs - 1, true);
             Box(panel, Pad, rowY - 1, w, 1, Line);
             if (count == 0)
@@ -222,6 +241,16 @@ namespace Holdem
                     status = range;
                     countLabel = entry.Late ? "中途" : "开桌";
                     info = range + " · " + countLabel + " · " + entry.StatusText;
+                    if (quick)
+                    {
+                        // Preserve both timestamps and the original exit reason
+                        // even when another visit now owns the same seat.
+                        name = "第" + ordinal + "次 · " + entry.Seat + "号";
+                        status = entry.StatusText;
+                        info = "入 " + RoomScores.LocalTime(entry.StartedAt, "MM-dd HH:mm:ss") + "    " +
+                            (entry.ClosedAt == 0 ? "尚未离桌" : "出 " + RoomScores.LocalTime(entry.ClosedAt, "MM-dd HH:mm:ss"));
+                        if (portrait) info += "  " + status;
+                    }
                     amount = entry.Amount; outflow = entry.CashOut; balance = entry.Balance;
                     pendingBet = entry.Pending; profit = entry.Net; hands = entry.Hands;
                 }
@@ -245,18 +274,19 @@ namespace Holdem
                 string[] cells = portrait ? new[] { name, amount.ToString("N0"), outflow.ToString("N0"), SignedScore(profit) } :
                     new[] { name, status, countLabel, hands.ToString(), amount.ToString("N0"), outflow.ToString("N0"),
                         balance.ToString("N0"), pendingBet.ToString("N0"), SignedScore(profit) };
-                ScoreCells(row, 0, 0, w, portrait ? step * .55f : step, cells, profit, fs, false);
-                if (portrait)
+                bool timed = quick && details;
+                ScoreCells(row, 0, 0, w, portrait || timed ? step * .54f : step, cells, profit, fs, false);
+                if (portrait || timed)
                 {
-                    string sub = info + " · 余额 " + balance + " · 已投 " + pendingBet;
-                    Left(row, sub, 4, step * .5f, w - 18, step * .43f, 12, Muted);
+                    string sub = timed ? info : info + " · 余额 " + balance + " · 已投 " + pendingBet;
+                    Left(row, sub, 4, step * .49f, w - 15, step * .47f, portrait ? 12 : 13, Muted).style.whiteSpace = WhiteSpace.Normal;
                 }
                 Box(row, 0, step - 1, w, 1, Line);
             }
 
             string summary = details ? totals.Entries.Count + " 笔 · 净盈亏 " + SignedScore(totals.Net) :
-                count + " 人次 · " + totals.Entries.Count + " 笔 · 点玩家看明细";
-            string hint = OnlineTable && View.YourTurn ? "轮到你行动" : "第 " + scores.Hand + " 手";
+                count + (quick ? " 人 · " : " 人次 · ") + totals.Entries.Count + " 笔 · 点玩家看明细";
+            string hint = OnlineTable && View.YourTurn ? "轮到你行动" : quick ? "全房净额 " + SignedScore(scores.Total.Net) : "第 " + scores.Hand + " 手";
             Text(panel, summary + (portrait ? "\n" : "    ") + (scores.Hand == 0 ? "尚未发牌" : hint) + " · 只计已结算盈亏",
                 Pad, bottomY - noteH, w, portrait ? 55 : noteH, small ? 13 : 16, OnlineTable && View.YourTurn ? Gold : Muted);
 

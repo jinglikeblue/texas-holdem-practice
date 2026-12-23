@@ -1,0 +1,2 @@
+# Validate this fixed command allowlist with visudo -cf before installing.
+holdem-admin ALL=(root) NOPASSWD: /usr/bin/systemctl start holdem.service, /usr/bin/systemctl stop holdem.service

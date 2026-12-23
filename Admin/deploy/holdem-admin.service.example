@@ -1,0 +1,25 @@
+[Unit]
+Description=Holdem operator console
+After=network.target
+# Do not require the game unit. Operators must be able to start a stopped game.
+
+[Service]
+Type=simple
+User=holdem-admin
+Group=holdem-admin
+SupplementaryGroups=holdem-link
+StateDirectory=holdem-admin
+StateDirectoryMode=0700
+WorkingDirectory=/opt/holdem-admin
+EnvironmentFile=/etc/holdem-admin/site
+ExecStart=/usr/bin/dotnet /opt/holdem-admin/Holdem.Admin.dll --port 18789 --control-link /etc/holdem-ops/control.json --state-dir /var/lib/holdem-admin
+Restart=on-failure
+RestartSec=4
+UMask=0027
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=full
+TimeoutStopSec=35
+
+[Install]
+WantedBy=multi-user.target

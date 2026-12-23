@@ -78,6 +78,41 @@
       transfer.classList.toggle('stalled', value === '0');
     }
     const progress = loading.querySelector('progress');
+
+    // A new window can inherit a copy of its opener's sessionStorage. Keep the
+    // live credentials in this document and hand them off only on navigation.
+    function roomTabSession() {
+      const key = 'holdem.tab.v1';
+      const tab = { resume:'', guests:Object.create(null) };
+      try {
+        const saved = sessionStorage.getItem(key);
+        sessionStorage.removeItem(key);
+        const legacy = sessionStorage.getItem('holdem.resume.v2');
+        sessionStorage.removeItem('holdem.resume.v2');
+        if (saved) {
+          const previous = JSON.parse(saved);
+          if (typeof previous.resume === 'string') tab.resume = previous.resume;
+          for (const [url, guest] of Object.entries(previous.guests || {})) {
+            if (typeof guest === 'string' && guest.length === 96) tab.guests[url] = guest;
+          }
+        } else if (legacy && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+          // An upgrade may reload an old seat. Never import the old shared guest.
+          tab.resume = legacy;
+        }
+      } catch (_) { /* The live page also works with storage disabled. */ }
+      window.addEventListener('pagehide', () => {
+        try { sessionStorage.setItem(key, JSON.stringify(tab)); } catch (_) {}
+      });
+      window.addEventListener('pageshow', event => {
+        // A page restored from the back/forward cache still owns its memory.
+        if (event.persisted) {
+          try { sessionStorage.removeItem(key); } catch (_) {}
+        }
+      });
+      return tab;
+    }
+    const roomTab = roomTabSession();
+
     // Fetch only a local Windows user's nickname. Room credentials, fragments,
     // hands and other settings stay in this tab's original storage.
     function playerNameStore() {
@@ -151,7 +186,7 @@
     // segments before that step, then pass the invitation once in memory.
     // Opening a QR link and a normal launch must share the same local profile.
     let startupRoom = '';
-    if (location.hash.indexOf('#/room/') === 0) {
+    if (location.hash.indexOf('#/room/') === 0 || location.hash.indexOf('#/table/') === 0) {
       startupRoom = location.hash.length <= 320 ? location.hash : '#/room/';
       try {
         history.replaceState(history.state, '', location.pathname + location.search);
@@ -312,6 +347,7 @@
             ...resources,
             downloadProgress: meter.progress,
             holdemPlayerName: profile,
+            holdemTab: roomTab,
             holdemStartupRoom: startupRoom,
 #if USE_THREADS
             workerUrl: 'Build/{{{ WORKER_FILENAME }}}',

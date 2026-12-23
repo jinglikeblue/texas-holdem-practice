@@ -18,7 +18,7 @@ static class LocalChecks
         if (!pass) throw new Exception("Local management regression at line " + line);
     }
 
-    public static async Task Run(string source)
+    public static async Task Run(string source, bool quickOnly = false)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         string player = Environment.ProcessPath;
@@ -53,12 +53,12 @@ static class LocalChecks
             port.ToString(), "--data-dir", data, "--webroot", web, "--no-tray", "--test-board", board }) start.ArgumentList.Add(arg);
         using var server = Process.Start(start);
         Process active = server;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(85));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(quickOnly ? 180 : 85));
         CancellationToken cancel = timeout.Token;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
         var endpoint = new Uri($"ws://127.0.0.1:{port}/ws");
         NamedPipeClientStream lease = null;
-        async Task<LocalStatus> Send(string op, LocalStatus target = null, string id = null, string typed = null)
+        async Task<LocalStatus> Send(string op, LocalStatus target = null, string id = null, string typed = null, LocalRequest table = null)
         {
             Check(!active.HasExited);
             var pipe = new NamedPipeClientStream(".", LocalRequest.Pipe(port, active.Id), PipeDirection.InOut,
@@ -70,6 +70,14 @@ static class LocalChecks
                     Id = id ?? Id(), Revision = target?.Revision ?? 0, Confirmation = typed,
                     Epoch = target?.Epoch ?? 0, Content = target?.Content ?? 0, Members = target?.Members ?? 0,
                     Board = target?.Board, Sources = target?.Sources };
+                if (table != null)
+                {
+                    table.Claim = claim;
+                    table.Instance = target.Instance;
+                    table.Id = Id();
+                    table.Port = port;
+                    req = table;
+                }
                 var body = JsonSerializer.SerializeToUtf8Bytes(req, Json);
                 await pipe.WriteAsync(BitConverter.GetBytes(body.Length), cancel);
                 await pipe.WriteAsync(body, cancel);
@@ -121,6 +129,28 @@ static class LocalChecks
             Check(ready.Total == 2 && ready.Ranked == 0 && ready.Content == 1 && !ready.NeedsImport);
             Check(!(await Send("clear", ready, typed:port.ToString())).Ok);
             Check(!(await Send("clearShared", ready, typed:port.ToString())).Ok);
+            if (quickOnly)
+            {
+                // Use the exact authenticated pipe used by the packaged client.
+                var baseline = (ready.Board, ready.Epoch, ready.Content, ready.Total, ready.Ranked);
+                async Task Restart()
+                {
+                    var state = await Send("status");
+                    Check((await Send("stop", state, typed:LocalRequest.ForceStop)).Ok);
+                    await active.WaitForExitAsync(cancel);
+                    if (active != server) active.Dispose();
+                    active = Process.Start(start);
+                    ready = await Send("status");
+                }
+                await QuickChecks.Run(endpoint, command => Send(command.Op, ready, table:command), Restart, cancel);
+                // Quick-table stacks, departing visits and spectators must
+                // never change the machine-wide friend-room standings.
+                var unchanged = await Send("status");
+                Check(unchanged.Ok && unchanged.Pending == 0 &&
+                    (unchanged.Board, unchanged.Epoch, unchanged.Content, unchanged.Total, unchanged.Ranked) == baseline);
+                Console.WriteLine("PASS quick-table activity and spectators never changed the isolated shared leaderboard");
+                return;
+            }
             Check((await Send("hold", ready)).Ok);
             var held = await Send("status");
             Check(held.Holding && held.Holds == 1);
