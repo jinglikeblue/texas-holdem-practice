@@ -70,7 +70,7 @@ namespace Holdem
                 LobbyNotice(canvas,contentTop+3,bh);
                 contentTop+=bh+5;
             }
-            if (InRoomBrowser && quickMode) { QuickBrowser(contentTop); return; }
+            if (InRoomBrowser) { QuickBrowser(contentTop); return; }
             float width = Mathf.Min(W - 2 * Margin, portrait ? 526 : compact ? 860 : 1080);
             float height = Mathf.Min(H - contentTop - (compact ? 12 : 30), portrait ? 650 : compact ? 387 : 554);
             var content = Box(canvas, (W - width) / 2, contentTop + (H - contentTop - height) * .46f, width, height, Clear);
@@ -88,75 +88,10 @@ namespace Holdem
                     0, height * .26f + 57, width, 36, 16, Muted);
                 Tap(content, "room-cancel", "取消连接", width / 2 - 92, height * .67f, 184, 51, 17, LeaveRoom);
             }
-            else if (room == null) RoomForm(content, width, height);
             else if (QuickRoom) QuickIdle(content,width,height);
             else RoomLobby(content, width, height);
         }
 
-        void RoomForm(VisualElement parent, float w, float h)
-        {
-            float left = portrait ? 0 : w * (compact ? .44f : .43f);
-            float width = w - left;
-            var form = Box(parent, left, 0, width, h, Clear);
-            float fs = portrait || compact ? 16 : 19;
-            float tab = compact ? 45 : portrait ? 53 : 60;
-            float step = compact ? 52 : portrait ? 71 : 74;
-            float top = tab + (compact ? 7 : 22);
-            RoomTabs(form,width,tab);
-            if (modal != Window.RoomPin)
-                RoomField(form, "address", "服务器", serverAddress, RoomProtocol.MaxAddressLength, top, width, step, fs);
-            float submitH = compact ? 48 : portrait ? 58 : 66;
-            float submitY = top + 2 * step + (compact ? 49 : portrait ? 65 : 79);
-            if (creating)
-            {
-                RoomField(form, "pin", "口令", createPin, 4, top + step, width, step, fs);
-                Tap(form, "room-connect", "创建房间", 0, submitY, width, submitH, fs + 2, ConnectRoom, "primary");
-                string hint = failure ?? (CanHostHere ? "本机开房将自动启动局域网服务 · 仅限可信网络" : "口令为 4 位数字，可直接使用随机口令");
-                var tip = Left(form, hint, 1, top + step * 2, width - 2, submitY - top - 2 * step,
-                    fs - 2, failure == null ? Muted : Loss);
-                if (failure != null) tip.name = "room-error";
-                tip.style.whiteSpace = WhiteSpace.Normal;
-            }
-            else
-            {
-                float y = top + step;
-                RoomDirectory(form, y, width, h - y);
-                if (portrait) return;
-            }
-
-            float infoY = portrait ? submitY + submitH + 16 : compact ? 5 : 0;
-            float infoW = portrait ? width : left - (compact ? 22 : 52);
-            if (!portrait)
-            {
-                float art = Mathf.Min(h * (compact ? .35f : .48f), infoW * .65f);
-                Hero(parent, infoW / 2, art / 2 + 2, art);
-                infoY += art + (compact ? 2 : 15);
-                Text(parent, "同桌练习", 0, infoY, infoW, compact ? 33 : 50, compact ? 21 : 29, White, TextAnchor.MiddleCenter, true);
-                infoY += compact ? 34 : 56;
-            }
-            string help = "盲注 5 / 10 · 每人 1,000 虚拟筹码";
-            Text(parent, help, 0, infoY, infoW, compact ? 26 : 32, compact ? 14 : 16, Gold);
-            if (!compact && !portrait)
-            {
-                var detail = Text(parent, "至少两人在线入座即可发牌。局中凭邀请可直接观战，入座须房主同意。", 0, infoY + 36,
-                    infoW, 76, 17, Muted);
-                detail.style.whiteSpace = WhiteSpace.Normal;
-            }
-            float launchH = compact ? 46 : 50;
-            float launchY = portrait ? Mathf.Min(h - launchH, infoY + 38) : h - launchH - (compact ? 1 : 20);
-            if (CanHostHere && creating)
-                Tap(parent, "room-local", "使用本机地址", 0, launchY, infoW, launchH, fs, () => {
-                    serverAddress = DesktopAddress;
-                    failure = null;
-                    dirty = true;
-                }, "accent");
-            else
-            {
-                var line = Text(parent, creating ? "开桌前请先确认房间服务已启动" : "使用房主提供的地址或邀请链接",
-                    0, launchY, infoW, launchH, compact ? 14 : 15, Muted);
-                line.style.whiteSpace = WhiteSpace.Normal;
-            }
-        }
 
         // Host approvals live in the header. No shield, pause or changes to the action bar.
         void AdmissionBanner()

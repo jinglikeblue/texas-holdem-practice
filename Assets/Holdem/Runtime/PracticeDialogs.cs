@@ -66,7 +66,9 @@ namespace Holdem
                 case Window.Announcement: AnnouncementPanel(); break;
                 case Window.QuickBuy: BuyPanel(); break;
                 case Window.QuickFilter: QuickFilter(); break;
-                case Window.RoomPin: JoinPinPanel(); break;
+                case Window.FriendCreate: FriendCreatePanel(); break;
+                case Window.RoomPin: FriendJoinPanel(); break;
+                case Window.FriendList: FriendListPanel(); break;
                 case Window.RoomLeave:
                     if (QuickRoom && !retrying) { QuickLeavePanel(); break; }
                     bool folding = OnlineTable && !Watching && !View.Settled && !View.Seats[0].Folded;

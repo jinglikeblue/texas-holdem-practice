@@ -131,7 +131,7 @@ namespace Holdem
             Right(panel, "", pad + w * .54f, y, w * .46f, 36, 15, Mint).name = "nick-counter";
             var form = Box(panel, pad, y + 38, w, editH, Clear);
             form.name = "nickname-fields";
-            RoomField(form, "nick", "你的游戏昵称", nameDraft, -1, 0, w, editH + 6, 20, true);
+            RoomField(form, "nick", "你的游戏昵称", nameDraft, -1, 0, w, editH + 6, 20);
             var hint = Left(panel, "", pad, y + 40 + editH, w, compact ? 41 : 49, 14, Muted);
             hint.style.whiteSpace = WhiteSpace.Normal;
             hint.name = "nick-tip";

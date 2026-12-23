@@ -371,9 +371,15 @@ mergeInto(LibraryManager.library, {
   // Persistent native fields are anchored to the actual Unity control rectangles.
   // Reusing each element on resize keeps mobile focus and Chinese IME composition.
   HoldemKeepFields: function (mode) {
+    // The address belongs to the lobby. Modal fields are mounted exclusively,
+    // including a field-free page for browsing same-server friend rooms.
     Module.holdemAllowed = [
-      [], ['address','pin'], ['address'], ['pin'], ['code','pin'], ['nick'], ['buy']
+      [], ['pin'], ['address'], [], ['code','pin'], ['nick'], ['buy']
     ][mode];
+    if (typeof window !== 'undefined' && window.holdemFriendBack)
+      window.holdemFriendBack(mode === 1 || mode === 3 || mode === 4);
+    Module.holdemFormHost = typeof window !== 'undefined' && window.holdemFriendViewport ?
+      window.holdemFriendViewport(mode === 1 || mode === 4) : null;
     var fields = Module.holdemFields || {};
     Object.keys(fields).forEach(function (key) {
       if (Module.holdemAllowed.indexOf(key) < 0) {
@@ -387,7 +393,15 @@ mergeInto(LibraryManager.library, {
     var input = Module.holdemFields && Module.holdemFields.buy;
     if (input) input.value = UTF8ToString(valuePtr);
   },
-  HoldemRoomField: function (keyPtr, labelPtr, valuePtr, max, x, y, w, h, font) {
+  HoldemRoomValue: function (keyPtr, valuePtr) {
+    var field = Module.holdemFields && Module.holdemFields[UTF8ToString(keyPtr)];
+    if (field) field.value = UTF8ToString(valuePtr);
+  },
+  HoldemPinMask: function (masked) {
+    var field = Module.holdemFields && Module.holdemFields.pin;
+    if (field) field.type = masked ? 'password' : 'text';
+  },
+  HoldemRoomField: function (keyPtr, labelPtr, valuePtr, max, x, y, w, h, font, masked) {
     var key = UTF8ToString(keyPtr), label = UTF8ToString(labelPtr), value = UTF8ToString(valuePtr);
     if (!Module.holdemAllowed || Module.holdemAllowed.indexOf(key) < 0) return;
     var fields = Module.holdemFields || (Module.holdemFields = {});
@@ -398,12 +412,13 @@ mergeInto(LibraryManager.library, {
       fields[key] = field;
       field.id = 'field-' + key;
       field.setAttribute('aria-label', label);
-      // PINs stay plain text so leading zeroes survive editing and copying.
-      field.type = 'text';
+      // Never convert a room number or PIN to a number: leading zeroes matter.
+      field.type = masked ? 'password' : 'text';
       // A nickname's budget counts Chinese characters twice. Preserve the
       // entire edit, including overflow, so Unity can explain the exact cost.
       if (max > 0) field.maxLength = max;
-      field.autocomplete = 'off'; field.autocapitalize = 'none'; field.spellcheck = false;
+      field.autocomplete = key === 'pin' ? 'new-password' : 'off';
+      field.autocapitalize = 'none'; field.spellcheck = false;
       // Preserve invalid decimal text so 40.0 cannot silently become 400.
       field.inputMode = digits || key === 'buy' ? 'numeric' : key === 'address' ? 'url' : 'text';
       field.addEventListener('focus', function () { field.select(); });
@@ -411,33 +426,53 @@ mergeInto(LibraryManager.library, {
       field.addEventListener('compositionend', function () { field.composing = false; changed(); });
       function changed() {
         if (fields[key] !== field || field.composing) return;
-        if (digits) field.value = field.value.replace(/[^0-9]/g, '').slice(0, max);
-        if (key === 'code' && field.previousCode && field.previousCode !== field.value && fields.pin)
+        if (key === 'code' && field.previousCode !== field.value && fields.pin)
           fields.pin.value = '';
-        if (key === 'code') field.previousCode = field.value.length === 6 ? field.value : '';
+        if (key === 'code') field.previousCode = field.value;
         SendMessage('Practice', 'RoomFieldChanged', key + '|' + field.value);
       }
       field.addEventListener('input', changed);
       field.addEventListener('keydown', function (e) {
         e.stopPropagation();
-        if (e.isComposing || field.composing || e.keyCode === 229) return;
+        if (fields[key] !== field || e.isComposing || field.composing || e.keyCode === 229) return;
         var naming = key === 'nick' && Module.holdemAllowed.length === 1;
         if (e.key === 'Enter') {
+          e.preventDefault();
+          if (e.repeat) return;
+          if (key === 'code' && /^[0-9]{6}$/.test(field.value) && fields.pin) {
+            fields.pin.focus();
+            return;
+          }
           field.blur();
           if (naming) SendMessage('Practice', 'RoomFieldChanged', 'confirm|');
-        } else if (e.key === 'Escape' && naming) SendMessage('Practice', 'RoomFieldChanged', 'cancel|');
+          else if (key === 'pin') SendMessage('Practice', 'RoomFieldChanged', 'submit|');
+        } else if (e.key === 'Escape' && (naming || digits)) {
+          e.preventDefault();
+          if (!e.repeat) SendMessage('Practice', 'RoomFieldChanged', naming ? 'cancel|' : 'back|');
+        }
       });
       field.addEventListener('keyup', function (e) { e.stopPropagation(); });
-      document.body.appendChild(field);
+      (Module.holdemFormHost || document.body).appendChild(field);
     }
     if (field.value !== value && !field.composing) field.value = value;
-    if (key === 'code') field.previousCode = value.length === 6 ? value : '';
-    if (key === 'pin') field.placeholder = '请输入 4 位口令';
-    var rect = Module.canvas.getBoundingClientRect();
-    field.style.cssText = 'position:fixed;z-index:10;box-sizing:border-box;background:#194239;color:#fffdf5;' +
+    if (key === 'code') {
+      field.previousCode = value;
+      field.placeholder = '请输入 6 位房号';
+    }
+    if (key === 'pin') {
+      field.type = masked ? 'password' : 'text';
+      field.placeholder = '请输入 4 位数字口令';
+    }
+    // The scrollable friend form shares the canvas origin, including after
+    // keyboard pan. All other overlays use the viewport origin as before.
+    var rect = Module.canvas.getBoundingClientRect(), host = Module.holdemFormHost;
+    var left = host ? 0 : rect.left, top = host ? 0 : rect.top;
+    field.style.cssText = (host ? 'position:absolute;' : 'position:fixed;') +
+        'z-index:10;box-sizing:border-box;background:#194239;color:#fffdf5;' +
         'border:1px solid #487165;outline-color:#8cdbc2;border-radius:9px;padding:0 11px;line-height:1.25;font-family:system-ui,sans-serif;' +
-        'left:' + (rect.left+x*rect.width) + 'px;top:' + (rect.top+y*rect.height) + 'px;' +
-        'width:' + (w*rect.width) + 'px;height:' + (h*rect.height) + 'px;font-size:' + Math.max(16, font*rect.height) + 'px';
+        'left:' + (left+x*rect.width) + 'px;top:' + (top+y*rect.height) + 'px;' +
+        'width:' + (w*rect.width) + 'px;height:' + (h*rect.height) + 'px;font-size:' + Math.max(16, font*rect.height) + 'px;' +
+        (digits ? 'letter-spacing:.08em;font-weight:600;' : '');
   },
   HoldemNewPin: function () {
     var v = new Uint16Array(1);

@@ -11,7 +11,7 @@ namespace Holdem
     public sealed partial class PracticeGame : MonoBehaviour
     {
         enum Window { None, Pause, Leave, Actions, Ranks, History, Erase, ReviewDetails, Audio, AllIn, Keypad, Credits,
-            Invite, RoomLeave, RoomPin, HandRanks, Tutorial, WebShare, Scores, ReleaseNotes,
+            Invite, RoomLeave, FriendCreate, RoomPin, FriendList, HandRanks, Tutorial, WebShare, Scores, ReleaseNotes,
             Members, Applications, KickMember, ForceAway, Settings, Nickname, Leaders, Trips, LocalServices, LocalConfirm,
             QuickFilter, QuickBuy, QuickManage, QuickEdit, QuickClose, QuickReport, Announcement }
 
@@ -350,6 +350,7 @@ namespace Holdem
         void Draw()
         {
             dirty = false;
+            RememberQuickScroll();
             directoryRoot = hall = null;
             if (View == null) { pocketRecord = null; peekFolded = false; }
             ResetEffectBindings();
@@ -455,7 +456,8 @@ namespace Holdem
             if (DealLocked && !OnlineTable) return;
             if (OnlinePage && modal != Window.History && modal != Window.Erase)
             {
-                if (modal == Window.RoomPin) CancelPin();
+                if (modal == Window.FriendList) BackToFriendJoin();
+                else if (FriendFormOpen) CancelFriend();
                 else if (modal == Window.Scores && scoreDetail != null) ShowScoreSummary();
                 else if (modal == Window.KickMember || modal == Window.ForceAway) CancelManagement();
                 else if (modal != Window.None) Close();
@@ -608,7 +610,7 @@ namespace Holdem
 
         void OpenHistory()
         {
-            if (OnlinePage) ResetDirectory();
+            if (OnlinePage) StopDirectory();
             historyPage = 0;
             markedFilter = false;
             Open(Window.History);

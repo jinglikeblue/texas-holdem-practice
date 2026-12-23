@@ -70,7 +70,7 @@ namespace Holdem
             Left(panel,intro,Pad,y,w,compact?32:45,Mathf.Min(fs,w/(intro.Length*.82f)),Muted);
             y += compact ? 32 : 46;
             var edit = Box(panel,Pad,y,w,compact?44:52,Clear);
-            RoomField(edit,"buy","带入数量",buyText,10,0,w*.67f,compact?50:58,Font,true);
+            RoomField(edit,"buy","带入数量",buyText,10,0,w*.67f,compact?50:58,Font);
             Right(edit,"",w*.67f+2,0,w*.33f-3,compact?44:52,Font,Gold,true).name = "quick-bb";
             y += compact?44:54;
             Left(panel,"",Pad,y,w,compact?25:36,compact?13:14,Muted).name = "quick-amount-note";

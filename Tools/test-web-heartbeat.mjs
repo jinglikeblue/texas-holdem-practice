@@ -12,16 +12,117 @@ const plugin = readFileSync(new URL("../Assets/Holdem/Plugins/WebGL/Room.jslib",
 function verifyRoomFields() {
   const api = {}, Module = {holdemFields:{}};
   runInNewContext(plugin, {Module, LibraryManager:{library:api}, mergeInto:Object.assign});
-  const allowed = [[], ["address","pin"], ["address"], ["pin"], ["code","pin"], ["nick"]];
+  const allowed = [[], ["pin"], ["address"], [], ["code","pin"], ["nick"], ["buy"]];
   for (const [mode, expected] of allowed.entries()) {
-    for (const key of ["address","nick","code","pin"]) Module.holdemFields[key] = {remove(){}};
+    for (const key of ["address","nick","code","pin","buy"]) Module.holdemFields[key] = {remove(){}};
     api.HoldemKeepFields(mode);
     assert.deepEqual([...Module.holdemAllowed], expected);
     assert.deepEqual(Object.keys(Module.holdemFields).sort(), [...expected].sort());
   }
-  console.log("PASS nickname editor isolated from create, directory and PIN forms");
+  console.log("PASS exclusive lobby, create, directory, join, nickname and buy-in inputs");
 }
 verifyRoomFields();
+
+// Mount the real native-input bridge on a tiny in-memory document. Event handlers
+// stay on detached fields so a late keyboard or IME event can be exercised too.
+function verifyNativeFields() {
+  const api={}, mounted=new Set(), messages=[], history=[];
+  let rect={left:10,top:20,width:400,height:800};
+  const Module={canvas:{getBoundingClientRect:()=>rect}};
+  const document={activeElement:null, body:{appendChild:field=>mounted.add(field)}, createElement(tag){
+    assert.equal(tag,"input");
+    const listeners={};
+    return {
+      style:{}, value:"",
+      setAttribute(name,value){this[name]=value;},
+      addEventListener(type,fn){(listeners[type]??=[]).push(fn);},
+      dispatch(type,params={}){
+        const event={...params,stopPropagation(){this.stopped=true;},preventDefault(){this.prevented=true;}};
+        for(const fn of listeners[type]??[])fn(event);
+        return event;
+      },
+      edit(value){this.value=value;this.dispatch("input");},
+      select(){this.selectionStart=0;this.selectionEnd=this.value.length;},
+      focus(){document.activeElement=this;this.dispatch("focus");},
+      blur(){if(document.activeElement===this)document.activeElement=null;},
+      remove(){this.blur();mounted.delete(this);}
+    };
+  }};
+  const window={holdemFriendBack:open=>history.push(open)};
+  runInNewContext(plugin,{Module,document,window,LibraryManager:{library:api},mergeInto:Object.assign,
+    UTF8ToString:s=>s,SendMessage(obj,method,data){
+      assert.equal(obj,"Practice");assert.equal(method,"RoomFieldChanged");messages.push(data);
+    }});
+  function draw(key,value,max,masked=false){
+    api.HoldemRoomField(key,key,value,max,.1,.125,.5,.06,.025,+masked);
+    return Module.holdemFields?.[key];
+  }
+  function mode(id,back){
+    api.HoldemKeepFields(id);
+    assert.equal(history.at(-1),back);
+    assert.deepEqual([...mounted],Object.values(Module.holdemFields??{}));
+  }
+  function key(field,key,params={}){
+    const down=field.dispatch("keydown",{key,...params});
+    assert.ok(down.stopped && field.dispatch("keyup",{key}).stopped);
+    return down.prevented;
+  }
+  const expect=(...items)=>assert.deepEqual(messages.splice(0),items);
+  mode(2,false);
+  const address=draw("address","",320);
+  assert.equal(address.inputMode,"url");
+  address.focus();address.edit("https://example.invalid");assert.ok(key(address,"Enter"));
+  expect("address|https://example.invalid");assert.equal(document.activeElement,null);
+
+  mode(1,true);
+  assert.equal(draw("address","stale",320),undefined);
+  const create=draw("pin","0004",4);
+  assert.equal(create.type,"text");assert.equal(create.maxLength,4);assert.equal(create.inputMode,"numeric");
+  create.focus();assert.equal(create.selectionEnd,4);
+  api.HoldemRoomValue("pin","0027");assert.equal(create.value,"0027");expect();
+  create.edit("0030");assert.ok(key(create,"Enter"));assert.ok(key(create,"Enter",{repeat:true}));
+  expect("pin|0030","submit|");assert.equal(document.activeElement,null);
+  mode(2,false);assert.equal(mounted.size,0);
+
+  mode(4,true);
+  const code=draw("code","001234",6), pin=draw("pin","",4,true);
+  assert.notEqual(create,pin);assert.equal(pin.type,"password");assert.equal(pin.value,"");
+  assert.equal(code.inputMode,"numeric");assert.equal(code.maxLength,6);
+  create.edit("9876");key(create,"Enter");address.edit("old");expect();
+  pin.edit("0026");api.HoldemPinMask(0);assert.equal(pin.type,"text");
+  api.HoldemPinMask(1);assert.equal(pin.type,"password");assert.equal(pin.value,"0026");
+  code.edit("001234");assert.equal(pin.value,"0026");
+  code.edit("00123");assert.equal(pin.value,"");code.focus();key(code,"Enter");
+  assert.equal(document.activeElement,null);
+  code.edit("001235");code.focus();assert.ok(key(code,"Enter"));assert.equal(document.activeElement,pin);
+  expect("pin|0026","code|001234","code|00123","code|001235");
+
+  // Rotation must move the native control without replacing it or its IME edit.
+  pin.dispatch("compositionstart");pin.edit("00");
+  rect={left:40,top:8,width:800,height:400};
+  mode(4,true);assert.equal(draw("pin","",4,true),pin);
+  assert.equal(pin.value,"00");assert.equal(document.activeElement,pin);
+  assert.match(pin.style.cssText,/left:120px;top:58px;width:400px;height:24px;font-size:16px/);
+  key(pin,"Enter");key(pin,"Escape");expect();
+  pin.value="0008";pin.dispatch("compositionend");
+  key(pin,"Enter",{isComposing:true});key(pin,"Enter",{keyCode:229});expect("pin|0008");
+  assert.ok(key(pin,"Escape"));assert.ok(key(pin,"Escape",{repeat:true}));expect("back|");
+  mode(3,true);assert.equal(mounted.size,0);assert.equal(document.activeElement,null);
+  key(code,"Escape");pin.dispatch("compositionend");expect();
+  api.HoldemRoomValue("pin","");api.HoldemPinMask(0);
+  mode(4,true);draw("code","001235",6);
+  const fresh=draw("pin","",4,true);
+  assert.equal(fresh.value,"");fresh.edit("0123");key(fresh,"Enter");expect("pin|0123","submit|");
+  mode(5,false);
+  const nick=draw("nick","",0);
+  nick.edit("小白");key(nick,"Enter");key(nick,"Escape");expect("nick|小白","confirm|","cancel|");
+  mode(6,false);
+  const buy=draw("buy","400",9);
+  buy.edit("40.0");expect("buy|40.0");api.HoldemRoomValue("buy","");assert.equal(buy.value,"");
+  mode(0,false);assert.equal(mounted.size,0);expect();
+  console.log("PASS WebGL native fields, masking, resets, focus, IME, Enter/Escape and friend history");
+}
+verifyNativeFields();
 
 // Exercise the actual WebGL download callback without touching a user's browser or disk.
 async function verifyDownload() {

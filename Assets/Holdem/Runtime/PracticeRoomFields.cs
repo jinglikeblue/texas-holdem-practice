@@ -15,7 +15,9 @@ namespace Holdem
         readonly System.Random nameRandom = new System.Random(Guid.NewGuid().GetHashCode());
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern void HoldemRoomField(string key, string label, string value, int limit,
-            float x, float y, float width, float height, float fontSize);
+            float x, float y, float width, float height, float fontSize, int masked);
+        [DllImport("__Internal")] static extern void HoldemRoomValue(string key, string value);
+        [DllImport("__Internal")] static extern void HoldemPinMask(int masked);
         [DllImport("__Internal")] static extern void HoldemKeepFields(int mode);
         [DllImport("__Internal")] static extern void HoldemCopy(string text);
         [DllImport("__Internal")] static extern int HoldemNewPin();
@@ -29,7 +31,7 @@ namespace Holdem
 
         void RandomRoomDefaults()
         {
-            // Only the creation PIN is generated when entering the room browser.
+            // Generate a new PIN only when opening the creation form or rerolling.
 #if UNITY_WEBGL && !UNITY_EDITOR
             int pin = HoldemNewPin();
 #else
@@ -44,52 +46,129 @@ namespace Holdem
             joinPin = "";
         }
 
+        // Match the array of allowed input sets in Room.jslib. In particular
+        // the lobby address can never survive over the top of a modal.
+        int FormMode
+        {
+            get
+            {
+                if (ConfirmingName) return 5;
+                if (modal == Window.QuickFilter || modal == Window.QuickBuy && !buyTable.FixedBuy) return 6;
+                if (!InRoomBrowser) return 0;
+                switch (modal)
+                {
+                    case Window.FriendCreate: return 1;
+                    case Window.None: return 2;
+                    case Window.FriendList: return 3;
+                    case Window.RoomPin: return 4;
+                    default: return 0;
+                }
+            }
+        }
+
+        bool FieldActive(string key)
+        {
+            switch (key)
+            {
+                case "address": return FormMode == 2;
+                case "code": return FormMode == 4;
+                case "pin": return FormMode == 1 || FormMode == 4;
+                case "nick": return FormMode == 5;
+                case "buy": return FormMode == 6;
+                default: return false;
+            }
+        }
+
         void SyncBrowserFields()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            bool buying = modal == Window.QuickFilter || modal == Window.QuickBuy && !buyTable.FixedBuy;
-            UnityEngine.WebGLInput.captureAllKeyboardInput = !ShowingRoomForm && !ConfirmingName && !buying;
-            HoldemKeepFields(buying ? 6 : ConfirmingName ? 5 : !ShowingRoomForm ? 0 : creating ? 1 : modal == Window.RoomPin ? (manualCode ? 4 : 3) : 2);
+            int mode = FormMode;
+            UnityEngine.WebGLInput.captureAllKeyboardInput = mode == 0 || mode == 3;
+            HoldemKeepFields(mode);
 #endif
         }
 
-        void RoomField(VisualElement form, string key, string title, string value, int limit,
-            float y, float width, float step, float font, bool standalone = false)
+        void SetFormValue(string key, string value)
         {
-            float lw = compact ? 78 : portrait ? 78 : 116;
-            float copy = compact || portrait ? 56 : 76;
-            if (standalone) lw = copy = 0;
-            float fieldW = width - lw - copy, height = step - 6;
-            if (!standalone) Left(form, title, 0, y, lw, height, font, Muted);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            HoldemRoomValue(key, value);
+#else
+            root.Q<TextField>("field-" + key)?.SetValueWithoutNotify(value);
+            Placeholder(key, value);
+#endif
+        }
+
+        void SetJoinPinVisibility()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            HoldemPinMask(joinPinVisible ? 0 : 1);
+#else
+            var pin = root.Q<TextField>("field-pin");
+            if (pin != null) pin.isPasswordField = !joinPinVisible;
+#endif
+        }
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+        void Placeholder(string key, string value)
+        {
+            var hint = root.Q<Label>("empty-" + key);
+            if (hint != null) hint.style.display = value.Length == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+#endif
+
+        void RoomField(VisualElement form, string key, string title, string value, int limit,
+            float y, float width, float step, float font)
+        {
+            float height = step - 6;
             float size = key == "address" ? font - 2 : font + 1;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            var field = Box(form, lw, y, fieldW, height, Panel, 9);
+            var field = Box(form, 0, y, width, height, Panel, 9);
             field.name = "field-" + key;
             field.RegisterCallback<GeometryChangedEvent>(_ => {
-                if ((key == "buy" ? modal != Window.QuickBuy && modal != Window.QuickFilter : standalone ? !ConfirmingName : !ShowingRoomForm) || field.panel == null ||
-                    (modal == Window.RoomPin && form.name != "pin-fields")) return;
+                if (!FieldActive(key) || field.panel == null) return;
                 var r = field.worldBound;
                 float dx = density / Screen.width, dy = density / Screen.height;
-                HoldemRoomField(key, title, value, limit, r.x * dx, r.y * dy, r.width * dx, r.height * dy, size * dy);
+                HoldemRoomField(key, title, RoomValue(key), limit, r.x * dx, r.y * dy, r.width * dx, r.height * dy,
+                    size * dy, key == "pin" && modal == Window.RoomPin && !joinPinVisible ? 1 : 0);
             });
 #else
-            var field = new TextField { maxLength = limit, isPasswordField = false, value = value };
-            field.RegisterValueChangedCallback(e => ChangeRoomField(key, e.newValue));
-            field.RegisterCallback<KeyDownEvent>(e => {
-                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-                {
-                    if (!string.IsNullOrEmpty(Input.compositionString)) return;
-                    field.Blur();
-                    if (standalone) { e.StopPropagation(); if (key == "nick") ConfirmName(); }
-                }
-            });
+            bool mask = key == "pin" && modal == Window.RoomPin && !joinPinVisible;
+            var field = new TextField { maxLength = limit, isPasswordField = mask, value = value };
             field.name = "field-" + key;
-            At(form, field, lw, y, fieldW, height);
+            At(form, field, 0, y, width, height);
             field.AddToClassList("room-input");
             field.style.fontSize = size;
+            if (key == "pin" || key == "code")
+            {
+                var hint = Left(form, key == "code" ? "请输入 6 位房号" : "请输入 4 位数字口令",
+                    13, y, width - 19, height, compact || portrait ? 14 : 16, Muted);
+                hint.name = "empty-" + key;
+                hint.style.display = value.Length == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                // Focus after layout, once the field is attached. Do not open
+                // a soft keyboard while displaying a phone dialog.
+                if (!TouchScreenKeyboard.isSupported && (key == "code" ? !RoomProtocol.Digits(roomCode,6,6) :
+                    creating || RoomProtocol.Digits(roomCode,6,6)))
+                    field.schedule.Execute(() => {
+                        if (field.panel == null || !FieldActive(key)) return;
+                        field.Focus();
+                        field.SelectAll();
+                    });
+            }
+            field.RegisterValueChangedCallback(e => {
+                if (field.panel == null || !FieldActive(key)) return;
+                if (key == "pin" || key == "code") Placeholder(key, e.newValue);
+                ChangeRoomField(key, e.newValue);
+            });
+            field.RegisterCallback<KeyDownEvent>(e => {
+                if (e.keyCode != KeyCode.Return && e.keyCode != KeyCode.KeypadEnter) return;
+                if (!string.IsNullOrEmpty(Input.compositionString)) return;
+                e.StopPropagation();
+                field.Blur();
+                if (key == "nick") ConfirmName();
+                else if (key == "code" && RoomProtocol.Digits(roomCode,6,6)) root.Q<TextField>("field-pin")?.Focus();
+                else if (key == "pin") ConnectRoom();
+            });
 #endif
-            if (!standalone) Tap(form, "copy-" + key, "复制", width - copy + 6, y, copy - 6, height,
-                font - 2, () => CopyRoomValue(RoomValue(key)));
         }
 
         string RoomValue(string key)
@@ -99,17 +178,19 @@ namespace Holdem
                 case "address": return serverAddress;
                 case "pin": return FormPin;
                 case "code": return roomCode;
+                case "nick": return nameDraft;
+                case "buy": return modal == Window.QuickFilter ? filterAmount : buyText;
                 default: return "";
             }
         }
 
-        // Never draw on every keystroke. Rebuilding the panel would steal focus during IME composition.
+        // Never rebuild the panel on a keystroke. The browser also sends
+        // keyboard actions for focused native inputs, including composition.
         void ChangeRoomField(string key, string value)
         {
-            if (key == "buy")
+            if (key == "back")
             {
-                if (modal == Window.QuickFilter) filterAmount = value;
-                else ChangeBuy(value,false);
+                if (InRoomBrowser && (FriendFormOpen || modal == Window.FriendList)) BackAction();
                 return;
             }
             if (ConfirmingName)
@@ -123,42 +204,44 @@ namespace Holdem
                 UpdateNameHint();
                 return;
             }
-            if (!ShowingRoomForm) return;
-            switch (key)
+            if (key == "submit" && FriendFormOpen) { ConnectRoom(); return; }
+            if (!FieldActive(key)) return;
+            if (key == "buy")
             {
-                case "address":
-                    openingDesk = null;
-                    if (PastedDeskLink(value)) return;
-                    serverAddress = value;
-                    if (RoomProtocol.ParseAddress(value, out _, out var invite, out var inviteKey) && invite.Length > 0)
-                    {
-                        serverAddress = value.Trim().Split('#')[0].TrimEnd('/');
-                        JoinInvitation(invite, inviteKey);
-                        return;
-                    }
-                    else if (BrowsingRooms) ResetDirectory();
-                    break;
-                case "pin":
-                    if (creating) createPin = value;
-                    else joinPin = value;
-                    break;
-                case "code":
-                    // A PIN entered against a previous room must never be resubmitted to a different one.
-                    if (roomCode.Length == 6 && roomCode != value)
-                    {
-                        joinPin = "";
-                        root.Q<TextField>("field-pin")?.SetValueWithoutNotify("");
-                    }
-                    roomCode = value;
-                    break;
+                if (modal == Window.QuickFilter) filterAmount = value;
+                else ChangeBuy(value,false);
+                return;
             }
-            if (modal == Window.RoomPin) UpdateJoinButtons();
-            if (failure != null)
+
+            failure = null;
+            if (key == "address")
             {
-                failure = null;
-                var hint = root.Q<Label>("room-error");
-                if (hint != null) hint.text = "";
+                openingDesk = null;
+                if (PastedDeskLink(value)) return;
+                serverAddress = value;
+                if (RoomProtocol.ParseAddress(value, out _, out var invite, out var inviteKey) && invite.Length > 0)
+                {
+                    serverAddress = value.Trim().Split('#')[0].TrimEnd('/');
+                    JoinInvitation(invite, inviteKey);
+                }
+                else ResetDirectory(true);
+                return;
             }
+            if (key == "pin")
+            {
+                if (creating) createPin = value;
+                else joinPin = value;
+            }
+            if (key == "code" && roomCode != value)
+            {
+                // A PIN belongs to a single room, even during a partial edit.
+                roomCode = value;
+                joinPin = "";
+                joinPinVisible = false;
+                SetFormValue("pin", "");
+                SetJoinPinVisibility();
+            }
+            RefreshFriendForm();
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR

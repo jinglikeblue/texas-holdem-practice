@@ -12,6 +12,12 @@
     html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#0c2724; color:#fffdf5; font:16px system-ui,sans-serif }
     main { position:fixed; inset:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0) }
     canvas { width:100%; height:100%; display:block; outline:none; touch-action:none }
+    /* Let the keyboard shorten just the visible part of a friend dialog.
+       Inputs and rendered buttons scroll together in the same coordinate space. */
+    main.friend-form { top:max(env(safe-area-inset-top,0px),var(--view-top,0px)); bottom:max(env(safe-area-inset-bottom,0px),var(--view-bottom,0px)); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none }
+    main.friend-form canvas { min-height:375px; touch-action:pan-y }
+    main.friend-form input::placeholder { color:#b7cdc5; font-size:15px; letter-spacing:0; font-weight:400; opacity:1 }
+    @media(max-width:520px) { main.friend-form canvas { min-height:510px } }
     section { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; text-align:center; background:#0c2724; padding:12px }
     [hidden] { display:none !important }
     .app-icon { width:clamp(60px,13vmin,112px); height:auto }
@@ -192,6 +198,81 @@
         history.replaceState(history.state, '', location.pathname + location.search);
       } catch (_) { /* The room bridge can also read the original fragment. */ }
     }
+
+    // Safari can cover a fixed canvas without resizing the layout viewport.
+    // Chrome may instead resize it. Intersect the two before revealing a field.
+    const formHost = document.querySelector('main');
+    function fitFriendViewport() {
+      if (!formHost.classList.contains('friend-form')) return;
+      const view = window.visualViewport;
+      const top = view ? Math.max(0, view.offsetTop) : 0;
+      const bottom = view ? Math.max(0, window.innerHeight - top - view.height) : 0;
+      formHost.style.setProperty('--view-top', top + 'px');
+      formHost.style.setProperty('--view-bottom', bottom + 'px');
+      const field = document.activeElement;
+      if (field?.tagName === 'INPUT' && formHost.contains(field)) {
+        const bounds = field.getBoundingClientRect(), area = formHost.getBoundingClientRect();
+        if (bounds.top < area.top + 8 || bounds.bottom > area.bottom - 8)
+          formHost.scrollTop += (bounds.top + bounds.bottom - area.top - area.bottom) / 2;
+      }
+    }
+    window.holdemFriendViewport = active => {
+      if (active !== formHost.classList.contains('friend-form')) {
+        formHost.classList.toggle('friend-form', active);
+        formHost.scrollTop = 0;
+      }
+      if (active) fitFriendViewport();
+      return active ? formHost : null;
+    };
+    window.visualViewport?.addEventListener('resize', fitFriendViewport);
+    window.visualViewport?.addEventListener('scroll', fitFriendViewport);
+    formHost.addEventListener('focusin', fitFriendViewport);
+
+    // A phone's Back gesture should dismiss the active friend dialog. Keep
+    // only a same-URL marker in history, never a PIN, room number or invite.
+    function friendDialogBack(back) {
+      let open = false, armed = false, releasing = false;
+      function sync(visible) {
+        open = !!visible;
+        if (releasing || open === armed) return;
+        try {
+          if (open) {
+            if (location.hash) return;
+            history.pushState({holdemFriendDialog:true}, '');
+            armed = true;
+          } else {
+            // Only pop an entry this live page pushed. Reload and Forward
+            // can restore a stale marker without restoring any Unity dialog.
+            armed = false;
+            if (!location.hash && history.state?.holdemFriendDialog) {
+              releasing = true;
+              history.back();
+            }
+          }
+        } catch (_) {
+          // The on-screen close button also works with restricted history.
+          releasing = armed = false;
+        }
+      }
+      window.addEventListener('popstate', () => {
+        // Fragment navigation can fire popstate before the invitation bridge
+        // receives hashchange. Let that bridge consume the link exactly once.
+        if (location.hash) { releasing = armed = false; return; }
+        if (releasing) {
+          releasing = false;
+          sync(open); // A new dialog may have opened during the async Back.
+        } else if (armed) {
+          armed = open = false;
+          back(); // Returning from the list re-arms on Unity's next redraw.
+        }
+      });
+      return sync;
+    }
+    let holdemInstance;
+    window.holdemFriendBack = friendDialogBack(() => {
+      holdemInstance?.SendMessage('Practice', 'RoomFieldChanged', 'back|');
+    });
+
     // Unity updates these three cumulative byte counters while reading the original
     // responses. Keep the transfer window independent of its weighted progress bar.
     function downloadMeter(resources, render) {
@@ -343,7 +424,7 @@
         };
         meter = downloadMeter(resources, showRate);
         try {
-          await createUnityInstance(canvas, {
+          holdemInstance = await createUnityInstance(canvas, {
             ...resources,
             downloadProgress: meter.progress,
             holdemPlayerName: profile,

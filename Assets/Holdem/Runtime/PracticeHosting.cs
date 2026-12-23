@@ -137,7 +137,7 @@ namespace Holdem
             webDeadline = Now + 15;
             if (useLocal && InRoomBrowser)
             {
-                if (BrowsingRooms) ResetDirectory();
+                ResetDirectory(true);
                 dirty = true;
             }
             return true;

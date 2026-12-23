@@ -40,9 +40,9 @@ namespace Holdem
         // connection. An invitation always lands on the public channel first.
         void StartDeskLink(string code)
         {
-            directoryWire?.Close(false);
-            directoryWire = null;
             CloseLeaders();
+            ClearFriendDraft();
+            ResetDirectory(true);
             inviteAttempt = DeskInvite;
             roomCode = code;
             creating = false;
@@ -80,7 +80,6 @@ namespace Holdem
         long RoomPlayMs => room == null ? 0 : room.GameMs +
             (room.RunForMs < 0 ? ElapsedSinceRoom : Math.Min(ElapsedSinceRoom, room.RunForMs));
         bool InRoomBrowser => OnlinePage && room == null && !connecting && !retrying && !awaitingApproval;
-        bool ShowingRoomForm => InRoomBrowser && (modal == Window.None || modal == Window.RoomPin);
         // Older servers expose only the head of the queue. Keep the original
         // inline workflow until a complete host-only list is available.
         bool MultipleApplications => AmHost && room.Applications != null && room.Applications.Length > 1;
@@ -97,7 +96,6 @@ namespace Holdem
 
         void InitOnline()
         {
-            RandomRoomDefaults();
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page))
             {
@@ -150,7 +148,7 @@ namespace Holdem
             }
             if (!RoomProtocol.ParseInvitation(fragment, out var code, out var key))
             {
-                if (!Options.HasNickname && !ConfirmingName) AskName();
+                OpenOnline();
                 Notify("邀请链接不完整，请重新获取");
                 return;
             }
@@ -164,15 +162,11 @@ namespace Holdem
         void JoinInvitation(string code, string key)
         {
             CloseLeaders();
-            directoryWire?.Close(false);
-            directoryWire = null;
-            quickMode = false;
+            ClearFriendDraft();
+            ResetDirectory(true);
             openingDesk = null;
             roomCode = code;
             inviteAttempt = key ?? "";
-            joinPin = "";
-            creating = false;
-            failure = null;
             // No seat or application is requested until a first-time player confirms.
             if (!Options.HasNickname)
             {
@@ -190,8 +184,9 @@ namespace Holdem
             if (key == DeskInvite)
             {
                 inviteAttempt = null;
-                RoomTab(false, true);
+                nextList = 0;
                 openingDesk = pickedTable = roomCode;
+                dirty = true;
                 return;
             }
             if (string.IsNullOrEmpty(key))
@@ -228,19 +223,28 @@ namespace Holdem
 
         void OpenOnline()
         {
+            CloseLeaders();
             SyncDeviceName();
-            RandomRoomDefaults();
-            quickMode = false;
-            ResetDirectory();
             menuPage = MenuPage.Online;
-            creating = roomCode.Length == 0;
-            failure = null;
+            openingDesk = inviteAttempt = null;
+            modal = Window.None;
+            ClearFriendDraft();
+            ResetDirectory(true);
+            nextList = 0;
             // A first-time visitor can cancel an invitation without picking a name.
             if (!Options.HasNickname) AskName();
             dirty = true;
         }
 
-        void ConnectRoom() => StartRoomRequest("");
+        void ConnectRoom()
+        {
+            if (!InRoomBrowser || !FriendFormOpen || !RoomProtocol.ValidPin(FormPin)) return;
+            var selected = SelectedFriend;
+            if (!creating && (!RoomProtocol.Digits(roomCode, 6, 6) ||
+                (selected != null && selected.Count >= selected.Capacity))) return;
+            friendAttempt = modal;
+            StartRoomRequest("");
+        }
 
         // The key lives only for this connect attempt. A subsequent manual join
         // cannot accidentally reuse it, even if the user changes the room number.
@@ -248,13 +252,15 @@ namespace Holdem
         {
             if (connecting || wire != null) return;
             SyncDeviceName();
-            serverAddress = serverAddress.Trim();
-            if (PastedDeskLink(serverAddress)) return;
-            if (!RoomProtocol.ParseAddress(serverAddress, out endpoint, out var invited, out var pastedKey))
+            StopDirectory();
+            // A one-off Windows local host must not replace the shared lobby server.
+            string address = FriendAddress.Trim();
+            if (PastedDeskLink(address)) return;
+            if (!RoomProtocol.ParseAddress(address, out endpoint, out var invited, out var pastedKey))
                 { FailEntry("请输入服务器地址，例如 192.168.1.20:" + RoomProtocol.DefaultPort); return; }
             if (invited.Length != 0)
             {
-                serverAddress = serverAddress.Split('#')[0].TrimEnd('/');
+                serverAddress = address.Split('#')[0].TrimEnd('/');
                 JoinInvitation(invited, pastedKey);
                 return;
             }
@@ -327,7 +333,8 @@ namespace Holdem
         {
             bool conflict = message.Contains("昵称");
             bool fromInvite = NameForInvite;
-            bool retryPin = !creating && !fromInvite && (modal == Window.RoomPin || message.Contains("口令"));
+            // Only explicit friend requests may reopen a form on failure.
+            var retryForm = friendAttempt;
             DisconnectRoom(false);
 #if UNITY_WEBGL && !UNITY_EDITOR
             HoldemForgetRoom();
@@ -342,8 +349,20 @@ namespace Holdem
                 fromInvite && (message.Contains("不存在") || message.Contains("已关闭")) ?
                 "邀请链接已失效，请获取新链接" : message;
             menuPage = MenuPage.Online;
-            if (retryPin) modal = Window.RoomPin;
-            if (quickMode && !string.IsNullOrEmpty(failure)) Notify(failure);
+            StopDirectory();
+            friendAttempt = Window.None;
+            joinPinVisible = false;
+            if (retryForm != Window.None)
+            {
+                modal = retryForm;
+                if (retryForm == Window.RoomPin) listings = Array.Empty<RoomListing>();
+            }
+            else
+            {
+                string reason = failure;
+                ClearFriendDraft();
+                Notify(reason);
+            }
             dirty = true;
         }
 
@@ -425,6 +444,14 @@ namespace Holdem
                     }
                     else if (packet.Type == "welcome")
                     {
+                        // Approval and the first state can arrive in separate frames.
+                        // Keep pumping this socket until ReceiveState owns the room.
+                        if (awaitingApproval)
+                        {
+                            connecting = true;
+                            deadline = Now + 10;
+                            dirty = true;
+                        }
                         awaitingApproval = false;
                         memberPin = packet.Pin;
                         // The WebGL bridge already saved the latest welcome for reloads.
@@ -566,8 +593,6 @@ namespace Holdem
             TrackTableSummary(room, message);
             if (message.IsQuick)
             {
-                quickMode = true;
-                creating = false;
                 if (quickSeatSync) quickSeatSync = applyingSeat = false;
                 if (modal == Window.QuickBuy)
                 {
@@ -589,6 +614,9 @@ namespace Holdem
             // A room or resumed visit owns its original identity. Its packets
             // must never replace a name confirmed on the home screen.
             inviteAttempt = null;
+            friendAttempt = Window.None;
+            creating = friendLocal = joinPinVisible = false;
+            createPin = "";
             if (room.Watching || self.Away) { showRaise = false; EndPeek(); }
             connecting = retrying = awaitingApproval = false;
             SyncAwayRequest(self);
@@ -761,19 +789,16 @@ namespace Holdem
 
         void FinishLeaving(bool send)
         {
-            bool toHall = QuickRoom;
-            openingDesk = null;
-            inviteAttempt = null;
+            // Back from the hall goes home. Leaving a room or cancelling an
+            // application returns to the same table browser.
+            bool toHall = !InRoomBrowser;
+            openingDesk = inviteAttempt = null;
+            StopDirectory();
             DisconnectRoom(send);
-            ResetDirectory();
+            ClearFriendDraft();
             menuPage = toHall ? MenuPage.Online : MenuPage.Home;
-            if (toHall)
-            {
-                quickMode = true;
-                creating = false;
-                nextList = 0;
-            }
-            roomCode = createPin = "";
+            if (toHall) ResetDirectory();
+            nextList = 0;
             dirty = true;
 #if UNITY_WEBGL && !UNITY_EDITOR
             HoldemForgetRoom();
@@ -785,12 +810,6 @@ namespace Holdem
             if (QuickRoom && !retrying && (!OnlineTable || Watching || View.Settled || View.Seats[0].Folded))
                 LeaveRoom();
             else if (room != null) Open(Window.RoomLeave);
-            else if (awaitingApproval)
-            {
-                DisconnectRoom(true);
-                failure = null;
-                dirty = true;
-            }
             else LeaveRoom();
         }
 
