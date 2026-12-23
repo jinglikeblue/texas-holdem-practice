@@ -59,6 +59,8 @@ namespace Holdem
             return message.Json;
         }
 
+        // The native socket keeps receiving while the render thread is paused.
+        public int LastMessageAgeMs => (int)Math.Min(int.MaxValue, Math.Max(0, Milliseconds - readAt));
         public double PingMs { get { lock (latency) return latency.Read(Milliseconds); } }
         public void InvalidatePing() { lock (latency) latency.Invalidate(); }
         public void ReceivePong(string id) { lock (latency) latency.Reply(id, readAt); }

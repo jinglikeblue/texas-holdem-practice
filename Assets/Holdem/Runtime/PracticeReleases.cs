@@ -8,6 +8,9 @@ namespace Holdem
     {
         // Keep player-facing highlights in the build so the history works offline too.
         static readonly string[][] Releases = {
+            new[] { "0.9.27",
+                "入座即玩暂离后，中央提示从 05:00 开始倒计时。最后 60 秒数字变橙，点击提示即可回来。",
+                "开启行动限时后，头像上方的剩余秒数左侧增加指针时钟，最后 10 秒底色变橙。"},
             new[] { "0.9.26",
                 "派彩后的 5 秒内，可点一下秀左牌、秀右牌或秀两张。秀出后全桌可见，无法撤回。",
                 "入座即玩盈利榜只累计新榜启用后常驻桌的结算。好友房积分仍可查看和导出。",

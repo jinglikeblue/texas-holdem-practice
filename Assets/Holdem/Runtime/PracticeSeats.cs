@@ -49,8 +49,8 @@ namespace Holdem
             return !retrying && CurrentTurnReady && actor != null && actor.Connected && !actor.Away;
         }
 
-        // The arrow and whole-second value form one stationary badge. Its parent
-        // ignores input, and only the separate ring's opacity changes during a turn.
+        // Recenter the complete badge over its seat. Both marks ignore input,
+        // and only the independent turn halo pulses.
         void DrawActionBadge(VisualElement table, TableView view)
         {
             int i = view.Actor;
@@ -64,22 +64,32 @@ namespace Holdem
             turnBadge = Box(table, x, y, w, h, Hex(0xFFDA8C), h / 2);
             turnBadge.name = "turn-clock";
             Border(turnBadge, Hex(0x173C31), 1.4f);
-            float arrow = h * .43f;
-            var mark = Box(turnBadge, h * .22f, (h - arrow) / 2 - 1.4f, arrow, arrow, Clear);
-            mark.generateVisualContent += ctx => {
-                var p = ctx.painter2D;
-                p.fillColor = Ink;
-                p.BeginPath();
-                p.MoveTo(new Vector2(1, 0));
-                p.LineTo(new Vector2(arrow - 1, arrow / 2));
-                p.LineTo(new Vector2(1, arrow));
-                p.ClosePath();
-                p.Fill();
-            };
-            bool countdown = ActionLimitMs > 0;
-            if (countdown) mark.style.display = DisplayStyle.None;
-            elapsedLabel = Text(turnBadge, "", countdown ? 0 : arrow + h * .18f, -1.4f, w - h * .85f, h, h * .53f,
-                Hex(0x36290E), TextAnchor.MiddleCenter, true);
+            float font = layout.ClockFont, labelX;
+            var ink = Hex(0x36290E);
+            if (ActionLimitMs > 0)
+            {
+                float diameter = layout.ClockIcon, inset = layout.ClockPadding - 1.4f;
+                Icon(turnBadge, "countdown", inset, (h - diameter) / 2 - 1.4f, diameter, ink);
+                labelX = inset + diameter + TableLayout.ClockGap;
+            }
+            else
+            {
+                float arrow = h * .43f;
+                var mark = Box(turnBadge, h * .22f, (h - arrow) / 2 - 1.4f, arrow, arrow, Clear);
+                mark.generateVisualContent += ctx => {
+                    var p = ctx.painter2D;
+                    p.fillColor = Ink;
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(1, 0));
+                    p.LineTo(new Vector2(arrow - 1, arrow / 2));
+                    p.LineTo(new Vector2(1, arrow));
+                    p.ClosePath();
+                    p.Fill();
+                };
+                labelX = arrow + h * .18f;
+            }
+            elapsedLabel = Text(turnBadge, "", labelX, -1.4f, w - h * .85f, h, font,
+                ink, TextAnchor.MiddleCenter, true);
             elapsedLabel.name = "action-seconds";
             RefreshActionBadge();
         }
@@ -89,7 +99,7 @@ namespace Holdem
             if (elapsedLabel == null || turnBadge == null) return;
             int ms = OnlineTable ? CurrentTurnMs : clock.Milliseconds;
             int limit = ActionLimitMs;
-            int seconds = limit > 0 ? Math.Max(1, (limit - ms + 999) / 1000) : DecisionClock.DisplaySecond(ms);
+            int seconds = limit > 0 ? DecisionClock.RemainingSeconds(limit - ms) : DecisionClock.DisplaySecond(ms);
             if (limit > 0 && ms >= limit)
             {
                 turnBadge.style.display = DisplayStyle.None;
@@ -99,13 +109,15 @@ namespace Holdem
             lastClockValue = seconds;
             // Keep the badge centred as the digit count changes.
             float h = actionBounds.height;
-            float w = h * ((limit > 0 ? 3.04f : 2.60f) + .32f * Mathf.Max(0, seconds.ToString().Length - 2));
+            float w = limit > 0 ? layout.CountdownWidth(seconds) :
+                h * (2.60f + .32f * Mathf.Max(0, seconds.ToString().Length - 2));
             float x = faceRegions[View.Actor].center.x - w * .5f;
             actionBounds.x = x;
             actionBounds.width = w;
             turnBadge.style.left = x;
             turnBadge.style.width = w;
-            elapsedLabel.style.width = limit > 0 ? w - 2 : w - h * .85f;
+            elapsedLabel.style.width = limit > 0 ?
+                w - 2 * layout.ClockPadding - layout.ClockIcon - TableLayout.ClockGap : w - h * .85f;
             elapsedLabel.text = (limit > 0 ? "剩 " : "") + seconds + " 秒";
             if (limit > 0) turnBadge.style.backgroundColor = Hex(seconds <= 10 ? 0xFFAB6D : 0xFFDA8C);
         }

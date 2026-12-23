@@ -740,6 +740,13 @@ static class CoreChecks
         // Display changes at whole second boundaries, with no offset to stored data.
         foreach (int ms in new[] {-1,0,1,999,1000,1999,2000,8999,9000,99000,99400,Int32.MaxValue})
             Require(DecisionClock.DisplaySecond(ms) == 1 + Math.Max(0,ms) / 1000, "action badge second");
+        // A displayed countdown must not preempt the server's exact cutoff.
+        foreach (int ms in new[] {0,1,999,1000,1001,9999,10000,10001,59000,59999,60000,60001,277000,299999,300000,3600000})
+            Require(DecisionClock.RemainingSeconds(ms) == Math.Max(1, (int)Math.Ceiling(ms / 1000d)), "remaining second");
+        Require(DecisionClock.MinutesAndSeconds(300) == "05:00" &&
+            DecisionClock.MinutesAndSeconds(277) == "04:37" && DecisionClock.MinutesAndSeconds(61) == "01:01" &&
+            DecisionClock.MinutesAndSeconds(60) == "01:00" && DecisionClock.MinutesAndSeconds(59) == "00:59" &&
+            DecisionClock.MinutesAndSeconds(1) == "00:01", "away clock and leading zeros");
         Require(!RoomProtocol.ForceAllowed(60000) && RoomProtocol.ForceAllowed(60001), "force threshold unchanged");
         var timer = new DecisionClock();
         timer.Reset(3);

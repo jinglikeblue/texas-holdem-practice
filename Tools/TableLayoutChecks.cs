@@ -35,6 +35,10 @@ static class TableLayoutChecks
         Check(Math.Abs((t.Points[1].x + t.Points[8].x) - (head.xMin + pocket.xMax)) < .01, "centering");
         Check(!stake.Overlaps(head) && !stake.Overlaps(pocket) && Fits(ranks, w, h), "hero stack or ranks");
         Check(!pocket.Overlaps(head) && Fits(head, w, h) && Fits(pocket, w, h), "own cards");
+        // The maximum countdown is wider than the old elapsed-time arrow.
+        Check(t.CountdownWidth(9) < t.CountdownWidth(10) && t.CountdownWidth(10) == t.CountdownWidth(99)
+            && t.CountdownWidth(99) < t.CountdownWidth(100) && t.CountdownWidth(100) < t.CountdownWidth(3600),
+            "countdown grows by digit count");
         var pool = t.PoolBounds;
         Check(!pool.Overlaps(board) && !pool.Overlaps(stake) && !pool.Overlaps(pocket) && Fits(pool, w, h), "pot touches cards");
         foreach (var amount in new[] { "15", "155", "1,250", "12,345", "123,456" })
@@ -48,7 +52,7 @@ static class TableLayoutChecks
             {
                 var pos = t.Points[k];
                 var back = Box(pos + new Vector2(.5f * t.Diameter, .24f * t.Diameter), .406f * t.Diameter, .318f * t.Diameter);
-                var timer = Box(pos - new Vector2(0, .45f * t.Diameter + t.ClockHeight / 2), t.ClockHeight * 2.92f, t.ClockHeight);
+                var timer = Box(pos - new Vector2(0, .45f * t.Diameter + t.ClockHeight / 2), t.CountdownWidth(QuickTable.MaxAwaySeconds), t.ClockHeight);
                 Check(!rect.Overlaps(Box(pos,t.Diameter,t.Diameter)) && !rect.Overlaps(back) && !rect.Overlaps(timer),
                     "pot/seat " + k + " " + amount);
             }
@@ -63,7 +67,7 @@ static class TableLayoutChecks
         for (int i = 0; i < 9; i++)
         {
             var c = t.Points[i]; float d = i == 0 ? t.Hero : t.Diameter;
-            var clock = Box(c - new Vector2(0, .45f * d + t.ClockHeight / 2), t.ClockHeight * 2.92f, t.ClockHeight);
+            var clock = Box(c - new Vector2(0, .45f * d + t.ClockHeight / 2), t.CountdownWidth(QuickTable.MaxAwaySeconds), t.ClockHeight);
             var seat = Box(c, d, d);
             var shown = i == 0 ? seat : Box(c - new Vector2(0, d * .1f), 1.24f * d, .82f * d);
             var backs = Box(c + new Vector2(.5f * d, .24f * d), .406f * d, .318f * d);

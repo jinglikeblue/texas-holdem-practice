@@ -434,6 +434,9 @@ namespace Holdem
                         wire.ReceivePong(packet.RequestId);
                         continue;
                     }
+                    // WebGL already subtracts the time spent in its own queue.
+                    if (packet.Type == "state" && packet.AwayRemainingMs > 0)
+                        packet.AwayRemainingMs = Math.Max(0, packet.AwayRemainingMs - wire.LastMessageAgeMs);
 #endif
                     if (packet.Type == "pending")
                     {

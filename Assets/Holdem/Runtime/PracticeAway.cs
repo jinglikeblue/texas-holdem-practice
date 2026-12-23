@@ -78,14 +78,12 @@ namespace Holdem
 
         void RefreshAwayDetail()
         {
-            bool timed = QuickRoom && room.Table.SupportsAwayTimer && room.AwaySequence > 0;
-            int remaining = timed ? Mathf.Max(0, room.AwayRemainingMs - ElapsedSinceRoom) : int.MaxValue;
-            int second = remaining <= 60000 ? Mathf.Max(1, (remaining + 999) / 1000) : 0;
+            // The per-visit clock also applies to manual away with no turn limit.
+            int second = DecisionClock.RemainingSeconds(room.AwayRemainingMs - ElapsedSinceRoom);
             if (second == awayLabelSecond) return;
             awayLabelSecond = second;
-            awayDetail.style.color = second > 0 ? Hex(0xFFBE7C) : Hex(0xE0F0E9);
-            awayDetail.text = second > 0 ? second + " 秒后自动离座转观战" :
-                timed ? "本次暂离超过 5 分钟将转为观战" : "轮到你时自动弃牌，盲注照扣";
+            awayDetail.style.color = second <= 60 ? Hex(0xFFAC6C) : Hex(0xFFDC91);
+            awayDetail.text = DecisionClock.MinutesAndSeconds(second);
         }
 
         void DrawAwayPrompt()
@@ -116,10 +114,21 @@ namespace Holdem
             Icon(ring,"pause",icon*.12f-2,icon*.12f-2,icon*.76f,Gold);
             Text(area,"暂离中",title*.62f,height*.29f-title*.8f,width-title*.29f,title*1.55f,title,
                 White,TextAnchor.MiddleCenter,true);
-            awayDetail = Text(area,"",4,height*.51f-size,width-11,2*size,size,White);
-            awayDetail.name = "away-countdown";
-            awayLabelSecond = -1;
-            RefreshAwayDetail();
+            if (QuickRoom && room.Table.SupportsAwayTimer && room.AwaySequence > 0)
+            {
+                // Fixed-width tabular digits keep the caption stationary at minute boundaries.
+                const string suffix = "后自动离座转观战";
+                float font = size * 1.55f, digits = font * 2.78f, gap = size * .45f;
+                float line = size * (suffix.Length + .25f), left = (width - 2 - digits - gap - line) / 2;
+                float top = height * .51f - font;
+                awayDetail = Text(area, "", left, top, digits, 2 * font, font, Gold, TextAnchor.MiddleCenter, true);
+                awayDetail.name = "away-countdown";
+                Left(area, suffix, left + digits + gap, top, line, 2 * font, size, Hex(0xE0F0E9)).name = "away-caption";
+                awayLabelSecond = -1;
+                RefreshAwayDetail();
+            }
+            else
+                Text(area, "轮到你时自动弃牌，盲注照扣", 4, height*.51f-size, width-11, 2*size, size, Hex(0xE0F0E9));
             Text(area,button,3,height*.74f-size,width-9,2*size,size*1.22f,Gold,TextAnchor.MiddleCenter,true)
                 .name="away-return-text";
         }

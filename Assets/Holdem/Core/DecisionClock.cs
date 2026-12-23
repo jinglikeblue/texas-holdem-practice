@@ -28,6 +28,14 @@ namespace Holdem
         // The active badge shows the ordinal second. Records and deadlines use elapsed time.
         public static int DisplaySecond(int milliseconds) => Math.Max(0, milliseconds) / 1000 + 1;
 
+        // Count a partial second as a full one. The server, not the last
+        // displayed digit, decides when a turn or reserved seat actually ends.
+        public static int RemainingSeconds(int milliseconds) =>
+            milliseconds <= 0 ? 1 : 1 + (milliseconds - 1) / 1000;
+
+        public static string MinutesAndSeconds(int seconds) =>
+            (seconds / 60).ToString("D2") + ":" + (seconds % 60).ToString("D2");
+
         public static string Format(int milliseconds)
         {
             // Keep accurate samples in old and new records. Only whole seconds reach the UI.

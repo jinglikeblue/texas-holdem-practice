@@ -24,6 +24,19 @@ namespace Holdem
             return Mathf.Max(.1f, Mathf.Min(width / baseWidth, height / baseHeight));
         }
 
+        // Reserve a clock, a fixed gap, two CJK characters and one to four digits.
+        public const float ClockGap = 4;
+        public float ClockFont => ClockHeight * .53f;
+        public float ClockIcon => ClockFont * 1.1f;
+        public float ClockPadding => ClockHeight * .235f;
+        public float CountdownWidth(int seconds)
+        {
+            int digits = seconds >= 1000 ? 4 : seconds >= 100 ? 3 : seconds >= 10 ? 2 : 1;
+            // Allow for the font's bold metrics and UI Toolkit's pixel rounding.
+            float caption = ClockFont * (2.69f + .61f * digits) + 4;
+            return ClockPadding * 2 + ClockIcon + ClockGap + caption;
+        }
+
         public static float Header(bool portrait, bool compact) => portrait ? 66 : compact ? 51 : 76;
 
         public static Rect Field(float width, float height, bool portrait, bool compact, out float lane)
@@ -100,7 +113,9 @@ namespace Holdem
                 return;
             }
             columns = (layers + rows - 1) / rows;
-            float limit = portrait ? w * .708f - d * 1.25f - 7 : w * .516f;
+            // Leave the lower side seats enough space for a four-digit clock.
+            float limit = portrait ? w * .708f - Mathf.Max(d * 1.25f + 7,
+                CountdownWidth(QuickTable.MaxAwaySeconds) + 3) : w * .516f;
             poolWidth = Mathf.Min(small ? 138 : 188, (limit - (columns - 1) * poolGap) / columns);
             poolHeight = Mathf.Min(small ? 42 : 54, (space - (rows - 1) * poolGap) / rows);
             float totalW = columns * (poolWidth + poolGap) - poolGap;

@@ -278,6 +278,15 @@ namespace Holdem
                         path(new float[]{8,2,8,6}); path(new float[]{16,2,16,6});
                         path(new float[]{8,10,16,10}); path(new float[]{8,14,16,14}); path(new float[]{8,18,13,18});
                         break;
+                    case "countdown":
+                        // Static hands stay legible at seat scale and do not compete with the digits.
+                        p.lineWidth = 2.25f * scale;
+                        p.BeginPath();
+                        p.Arc(new Vector2(12,12) * scale, 9.85f * scale, new Angle(0), new Angle(360));
+                        p.Stroke();
+                        p.lineWidth = 2.4f * scale;
+                        path(new float[]{12,5.65f,12,12,16.25f,14.65f});
+                        break;
                     case "sit-out":
                         p.BeginPath(); p.Arc(new Vector2(12,12) * scale, 9.4f * scale, new Angle(0), new Angle(360)); p.Stroke();
                         p.lineWidth = 2.4f * scale;
