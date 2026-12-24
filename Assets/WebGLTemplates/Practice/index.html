@@ -22,24 +22,26 @@
     [hidden] { display:none !important }
     .app-icon { width:clamp(60px,13vmin,112px); height:auto }
     h1 { font-size:clamp(24px,4vw,36px); margin:14px auto 24px }
-    progress { width:min(290px,80vw); height:8px; accent-color:#f2d292; border:0; border-radius:8px; overflow:hidden }
+    progress,.load-line { width:min(360px,100%) }
+    progress { height:8px; accent-color:#f2d292; border:0; border-radius:8px; overflow:hidden }
     progress::-webkit-progress-bar { background:#315950 }
     progress::-webkit-progress-value { background:#f2d292 }
     p { color:#c6dbd2; line-height:1.65; max-width:40em }
     /* Keep the percentage anchored while only the passive speed text changes. */
-    .load-line { width:min(290px,80vw); display:flex; flex-wrap:wrap; gap:3px 6px; align-items:center; justify-content:space-between; margin:14px 0 16px; font-variant-numeric:tabular-nums }
+    .load-line { display:flex; flex-wrap:wrap; gap:3px 6px; align-items:center; justify-content:space-between; margin:14px 0 16px; font-variant-numeric:tabular-nums }
     #progress-label,.transfer { white-space:nowrap }
     .transfer { display:flex; align-items:center; gap:4px; margin-left:auto; color:#87e4bf; font-weight:650 }
     .transfer svg { width:16px; height:16px }
     .transfer small { font-weight:500; font-size:14px }
+    .transfer-total { border-left:1px solid #497167; margin-left:6px; padding-left:10px; color:#c6dbd2; line-height:1.1 }
     .transfer.waiting { color:#b6cdc4 }
     .transfer.stalled { color:#ffda88 }
     .load-line.alone { justify-content:center }
     .load-line.error { width:min(90vw,40em); text-wrap:balance }
     .error #progress-label { white-space:normal }
     .announce { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%) }
-    @media(max-width:360px) { .load-line { font-size:14px } .transfer small { font-size:13px } .transfer svg { width:14px } }
-    @media(max-width:268px) { .load-line { flex-direction:column } .transfer { margin:0 } }
+    @media(max-width:374px) { .load-line { font-size:14px } .transfer small { font-size:13px } .transfer svg { width:14px } .transfer-total { margin-left:3px; padding-left:7px } }
+    @media(max-width:319px) { .load-line { flex-direction:column } .transfer { margin:0 } }
     button { font:inherit; min-height:46px; color:#102e29; background:#f2d292; border:0; padding:0 34px; border-radius:9px; cursor:pointer }
   </style>
 </head>
@@ -55,6 +57,7 @@
         <span id="transfer" class="transfer waiting" aria-live="off">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 2v13m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
           <span id="transfer-rate">—</span><small>kb/s</small>
+          <small class="transfer-total" title="游戏资源总大小">共 <span id="download-size">—</span> MB</small>
         </span>
       </p>
       <span class="announce" role="status" aria-live="polite">正在加载牌桌…</span>

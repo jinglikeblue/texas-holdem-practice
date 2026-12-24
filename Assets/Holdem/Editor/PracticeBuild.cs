@@ -1,6 +1,8 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -69,6 +71,29 @@ namespace Holdem.Editor
                 throw new InvalidOperationException("The Practice template requires a readable default application icon.");
 
             File.WriteAllBytes(Path.Combine(output, "Build", "holdem-icon.png"), icons[0].EncodeToPNG());
+            WriteDownloadSize(output);
+        }
+
+        // Match the three URLs watched by downloadMeter. Unity's runtime
+        // byte totals can be estimates when the server uses compression.
+        static void WriteDownloadSize(string output)
+        {
+            string index = Path.Combine(output, "index.html");
+            string html = File.ReadAllText(index);
+            // Allow incremental builds to refresh an already populated label.
+            var label = new Regex(@"(?<=<span id=""download-size"">)[^<]*(?=</span>)");
+            if (!label.IsMatch(html)) throw new BuildFailedException("加载页缺少下载总大小标记");
+            long bytes = 0;
+            foreach (string key in new[] { "dataUrl", "frameworkUrl", "codeUrl" })
+            {
+                var match = Regex.Match(html, $@"\b{key}\s*:\s*['""]Build/([^/'""]+)['""]");
+                if (!match.Success) throw new BuildFailedException("加载页缺少资源地址 " + key);
+                var file = new FileInfo(Path.Combine(output, "Build", match.Groups[1].Value));
+                if (!file.Exists || file.Length == 0) throw new BuildFailedException("加载资源不完整 " + file.Name);
+                bytes += file.Length;
+            }
+            string megabytes = (bytes / 1_000_000d).ToString("F2", CultureInfo.InvariantCulture);
+            File.WriteAllText(index, label.Replace(html, megabytes));
         }
 
         const string PcMenu = "Holdem/发布/PC端";

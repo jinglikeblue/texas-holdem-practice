@@ -1,7 +1,8 @@
 // Exercise the real WebGL template with a monotonic clock and the loader's
 // cumulative counters. No server, duplicate transfer, or browser profile involved.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../Assets/WebGLTemplates/Practice/index.html', import.meta.url), 'utf8');
@@ -70,3 +71,18 @@ assert(cached.done);assert.equal(cached.value,null);
 const fast=fixture();fast.set('dataUrl',5350000);fast.tick(500,'85,600');fast.stop();
 const slow=fixture();slow.set('codeUrl',9);slow.tick(500,'<1');slow.stop();
 console.log('PASS cold and mixed cache, 304, missing timing or stream, sub-kilobit and long values');
+
+// Optionally check the shipped HTML, including builds served from a subfolder.
+// Only count the three payloads loaded during progress, never the boot script or icon.
+const root = process.argv[2];
+if (root) {
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const files = [...html.matchAll(/['"](Build\/[^'"]+\.unityweb)['"]/g)].map(match => match[1]);
+  assert.equal(files.length, 3);
+  const bytes = files.reduce((sum, file) => sum + statSync(join(root, file)).size, 0);
+  const label = html.match(/id="download-size">([\d.]+)<\/span> MB/);
+  assert.equal(label?.[1], (bytes / 1e6).toFixed(2), 'total size of the built WebGL resources');
+  const speed = html.indexOf('id="transfer-rate"');
+  assert(speed >= 0 && speed < label.index);
+  console.log('PASS', bytes, 'bytes shown as', label[1], 'MB after the rate');
+}
