@@ -287,20 +287,8 @@ namespace Holdem
             var position = selected == null ? summaryPosition : detailPosition;
             float offset = Mathf.Clamp(position.Restore(snapshot, selected) * step, 0, limit);
 
-            // A gesture can finish on the original button after dragging back to it.
-            // Let ScrollView handle movement and suppress that button's click.
-            Vector2 down = default;
-            bool moved = false;
-            scroll.RegisterCallback<PointerDownEvent>(e => {
-                down = e.position;
-                moved = false;
-            }, TrickleDown.TrickleDown);
-            scroll.RegisterCallback<PointerMoveEvent>(e => {
-                if (e.pressedButtons != 0 && ((Vector2)e.position - down).sqrMagnitude > 64) moved = true;
-            }, TrickleDown.TrickleDown);
             void Select(int visit)
             {
-                if (moved) return;
                 scoreDetail = visit;
                 detailPosition = default;
                 dirty = true;

@@ -8,6 +8,9 @@ namespace Holdem
     {
         // Keep player-facing highlights in the build so the history works offline too.
         static readonly string[][] Releases = {
+            new[] { "0.9.29",
+                "按住玩家名、数字或列表空白处即可上下拖动。轻点玩家仍可查看明细。",
+                "快速滑动后列表会逐渐停下，轻点即可停住。关闭动态提示后，松手即停。"},
             new[] { "0.9.28",
                 "房间积分的玩家名单和带入明细都能上下滑动。返回汇总时保留原来的位置。",
                 "在入座即玩牌桌打开盈利榜后，本桌每手结算时都会自动刷新，观战时也一样。"},

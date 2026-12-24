@@ -22,7 +22,7 @@ const Code = '516577', Owners = {}, Rows = [];
 // Two live players precede 15 former visitors. The final two share a nickname.
 for (let Owner = 1; Owner <= 15; Owner++) {
   Owners['guest-' + Owner] = Owner;
-  for (let n = 0; n < (Owner === 15 ? 6 : 1); n++) {
+  for (let n = 0; n < (Owner === 15 ? 12 : 1); n++) {
     const Visit = Rows.length + 1;
     Rows.push({ Owner, Visit, Nick: Owner >= 14 ? 'Ryan' : 'Player' + Owner,
       FirstHand: Visit, LastHand: Visit, Hands: 1, Amount: 1000, CashOut: 1000, Seat: 1,
@@ -55,6 +55,17 @@ async function until(check, label) {
 async function tap(x, y) {
   await page.touchscreen.tap(x, y);
   await wait(420);
+}
+// Pausing before release isolates drag distance from inertial scrolling.
+async function drag(x, start, end, back = false, steps = 14) {
+  await page.mouse.move(x, start);
+  await page.mouse.down();
+  await wait(65);
+  await page.mouse.move(x, end, { steps });
+  if (back) await page.mouse.move(x, start, { steps: 14 });
+  await wait(160);
+  await page.mouse.up();
+  await wait(400);
 }
 async function csv(players, entries, owner, x = 177, y = 780) {
   const download = page.waitForEvent('download', { timeout: 4500 });
@@ -128,27 +139,41 @@ try {
 
   // Start on a player, then swipe beyond the old page boundary to the last row.
   const input = await context.newCDPSession(page);
-  for (let swipe = 0; swipe < 2; swipe++) {
-    for (let n = 0; n <= 15; n++) {
+  async function swipe(x, start, end, steps) {
+    for (let n = 0; n <= steps; n++) {
       await input.send('Input.dispatchTouchEvent', { type: n ? 'touchMove' : 'touchStart',
-        touchPoints: [{ x: 92, y: 633 - n * 23 }] });
-      await wait(28);
+        touchPoints: [{ x, y: start + (end - start) * n / steps }] });
+      await wait(steps === 1 ? 160 : 28);
     }
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await wait(550);
   }
+  await swipe(92, 633, 288, 15);
+  await swipe(92, 633, 288, 15);
   await page.screenshot({ path: join(out, 'bottom.png') });
-  await csv(17, 22);
+  await csv(17, 28);
   await png(17);
   await tap(92, 640);
-  await csv(1, 6, 15);
-  await png(6);
+  await csv(1, 12, 15);
+  const detailArea = { clip: { x: 32, y: 230, width: 300, height: 415 } };
+  const firstDetail = await page.screenshot(detailArea);
+  // The first move can go straight past the header on a fast swipe.
+  await drag(170, 217, 123, false, 1);
+  const shifted = await page.screenshot(detailArea);
+  assert(!firstDetail.equals(shifted), 'a drag starting on plain text survives leaving the list');
+  await swipe(170, 217, 123, 1);
+  const afterTouch = await page.screenshot(detailArea);
+  assert(!shifted.equals(afterTouch), 'touch also follows the first move outside the detail rows');
+  await drag(170, 620, 265);
+  assert(!afterTouch.equals(await page.screenshot(detailArea)), 'mouse scrolls non-button detail rows');
+  await page.screenshot({ path: join(out, 'detail-drag.png') });
+  await png(12);
   await tap(65, 780);
   const previous = reports;
   await tap(65, 780);
   await until(() => reports > previous, 'refresh after returning');
   await tap(92, 640);
-  await csv(1, 6, 15);
+  await csv(1, 12, 15);
 
   // Rotate while scrolled to the bottom, then drag the scrollbar to the top.
   // The first two people are seated, so the third row is former visitor #1.
@@ -161,7 +186,22 @@ try {
   await page.mouse.move(1124, 270, { steps: 20 });
   await page.mouse.up();
   await wait(460);
-  await tap(204, 334);
+  // A drag that ends on its original button must not open the player.
+  await drag(204, 334, 285, true);
+  await csv(17, 28, null, 889, 654);
+  // Drag twice from inside amount cells. Open the last row to verify the
+  // end position and that an ordinary click still picks the right player.
+  await drag(807, 541, 267);
+  await drag(807, 541, 267);
+  await page.screenshot({ path: join(out, 'mouse-bottom.png') });
+  await page.mouse.click(204, 564);
+  await wait(450);
+  await csv(1, 12, 15, 889, 654);
+  await tap(230, 654);
+  await drag(204, 260, 553);
+  await drag(204, 260, 553);
+  // Two pixels of normal hand movement should still count as a click.
+  await drag(204, 334, 336);
   await csv(1, 1, 1, 889, 654);
   await page.setViewportSize({ width: 390, height: 844 });
   await wait(850);
@@ -187,7 +227,7 @@ try {
   assert.equal(rankings.length, 2, 'one new query for the settled hand');
   await page.screenshot({ path: join(out, 'ranking.png') });
   assert.ok(!problem, problem);
-  console.log('PASS touch, same-name player, position, CSV and PNG, settlement refresh', out);
+  console.log('PASS touch, scrollbar, mouse drag in both directions, click guard, same-name player, position, CSV and PNG, settlement refresh', out);
 } catch (error) {
   if (page) await page.screenshot({ path: join(out, 'error.png') }).catch(() => {});
   console.error(out);

@@ -127,6 +127,7 @@ namespace Holdem
             rail.slider.style.backgroundImage = StyleKeyword.None;
             scroll.contentContainer.style.width = width - 18;
             list = scroll.contentContainer;
+            new ListDrag(scroll, !MotionOff);
             return scroll;
         }
 

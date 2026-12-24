@@ -1,6 +1,6 @@
 # 德州扑克练习室
 
-Unity 2D 德州扑克练习室 0.9.28。单机可选 3～9 人，默认四人。联机支持 2～9 人。单机与好友房每人 1,000 虚拟筹码，盲注 5 / 10。常驻桌可设盲注、带入额和行动时限。所有模式都无需账号。
+Unity 2D 德州扑克练习室 0.9.29。单机可选 3～9 人，默认四人。联机支持 2～9 人。单机与好友房每人 1,000 虚拟筹码，盲注 5 / 10。常驻桌可设盲注、带入额和行动时限。所有模式都无需账号。
 
 牌面统一使用黑色黑桃、红色红桃、绿色梅花、蓝色方块。点数与图形同色。结算时高亮获胜组合，其余已亮牌面按原规则置灰。
 
@@ -12,6 +12,14 @@ Unity 2D 德州扑克练习室 0.9.28。单机可选 3～9 人，默认四人。
 - **浏览器**　从房间服务根地址打开网页，或直接扫房间二维码。单机也可从 HTTP 静态站点加载。请勿双击 index.html。
 - **Unity**　使用 2022.3.62f2 打开项目，双击 [Practice.unity](Assets/Holdem/Scenes/Practice.unity)，按 Play。
 - **已发布的 PC 版**　在项目根目录双击 `Builds/HoldemPractice.exe`，或点击 Unity 顶栏 Step 右侧的德州扑克图标。两者都启动最近一次正式发布的 Windows 游戏，不切换 Unity 的播放状态。首次发布前按钮置灰。
+
+## 0.9.29 列表拖动
+
+按住列表里的昵称、数字或空白处，用鼠标左键或手指上下拖动。快速滑动后列表会减速，轻点即可停住。关闭「动态提示」或系统要求减少动态效果时，松手即停。滚轮和右侧滚动条仍可使用。
+
+在房间积分中，轻点玩家查看明细，拖动时不会打开明细。表头、合计和底部操作按钮保持固定。排行榜、成员、历史牌局和房间列表也支持拖动。
+
+[0.9.29 发布与自测记录](Documents/0.9.29自测记录.md)
 
 ## 0.9.28 房间积分滑动列表与盈利榜逐手刷新
 
@@ -142,7 +150,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 
 ## 联机对战
 
-**PC 与 WebGL 可以互相建房、入座和审批。** 两端都用 0.9.28，连接同一台房间服务。Windows 默认连接本机 18788 端口。仅当默认地址的服务明确返回旧协议（第 2、3、4、5 版）时，PC 或 IIS 默认 HTTP 子目录下的网页才依次尝试下一端口，最远到 18790。按首页当前显示的完整网址分享，或直接发送房间邀请。IIS 默认 HTTP 子目录使用同主机的房间服务，切换版本时也请核对端口。
+**PC 与 WebGL 可以互相建房、入座和审批。** 两端都用 0.9.29，连接同一台房间服务。Windows 默认连接本机 18788 端口。仅当默认地址的服务明确返回旧协议（第 2、3、4、5 版）时，PC 或 IIS 默认 HTTP 子目录下的网页才依次尝试下一端口，最远到 18790。按首页当前显示的完整网址分享，或直接发送房间邀请。IIS 默认 HTTP 子目录使用同主机的房间服务，切换版本时也请核对端口。
 
 1. 房主在 Windows 版进入 **联机对战 → 好友房 → 创建房间**。大厅默认地址为 `127.0.0.1:18788`。若大厅已连接其他服务，可在建房弹窗点 **使用本机地址**，仅对本次建房生效。只在可信局域网内开房。关闭自动共享后，只有用默认本机地址开房才会按需启动服务。
 2. 房间最多 9 人入座。首次启动没有可用昵称时会提供随机名，直接点 **确定** 就会保存。已有有效昵称的设备会自动沿用。需要改名时，点首页排行榜左侧的 **修改昵称**。创建房间、从列表加入和按房号加入均沿用已保存的昵称。昵称共 12 格，汉字占 2 格，英文字母、数字 0–9 和下划线 `_` 各占 1 格，可混排，英文区分大小写。口令为随机生成的 4 位数字，可修改、换一组和复制。使用本机地址点 **确认创建** 后，游戏自动复用现有服务或在后台启动内嵌服务。点 **复制邀请链接** 可邀请好友。
@@ -159,7 +167,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
    - 已弃牌但仍在桌的参赛者也可以秀牌。暂离者需先回来。已公开的牌不能重复秀，不操作就保持原有可见范围。没有参与本手的玩家只能观看。
    - 悬停、按住私看区、点击本人头像查看弃牌或逐张预览未发公牌，都不会公开手牌。秀牌不改变牌型、积分、盈利榜或历史牌谱，也不延长倒计时。
 
-**0.9.28 继续使用房间协议第 6 版。** 秀牌、行动倒计时和入座即玩盈利榜需配套新版服务及客户端。连接未支持秀牌的服务时不会出现按钮，查询旧榜会提示升级。 新服务会在心跳回复中回传请求编号。连接旧服务时，只计入能唯一配对的回复。 建议 PC、WebGL 和房间服务一起更新。连接未声明新能力的旧服务时，保留原有四枚表情和队首审批。 服务端负责洗牌、发牌、校验、结算和审批。断线保座 30 秒。好友房保座到期后，轮到该座位时能过则过，否则弃牌。入座即玩到期释放座位。已经全下的人仍可争池。房主断线时优先移交给在线在座成员，重连不抢回权限。已被跳过的玩家回来后从下一手入座。网页版在后台独立维护心跳，设备休眠、断网或标签页被回收仍可能导致断线。
+**0.9.29 继续使用房间协议第 6 版。** 秀牌、行动倒计时和入座即玩盈利榜需配套新版服务及客户端。连接未支持秀牌的服务时不会出现按钮，查询旧榜会提示升级。 新服务会在心跳回复中回传请求编号。连接旧服务时，只计入能唯一配对的回复。 建议 PC、WebGL 和房间服务一起更新。连接未声明新能力的旧服务时，保留原有四枚表情和队首审批。 服务端负责洗牌、发牌、校验、结算和审批。断线保座 30 秒。好友房保座到期后，轮到该座位时能过则过，否则弃牌。入座即玩到期释放座位。已经全下的人仍可争池。房主断线时优先移交给在线在座成员，重连不抢回权限。已被跳过的玩家回来后从下一手入座。网页版在后台独立维护心跳，设备休眠、断网或标签页被回收仍可能导致断线。
 
 ### 暂离、管理和观战
 
@@ -180,7 +188,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 
 ```powershell
 # 在项目根目录启动本机预览，端口已被试玩服务占用时直接访问网页即可
-./Builds/0.9.28/Windows/HoldemPractice_Data/RoomServer/Holdem.RoomServer.exe --port 18763 --webroot "$PWD/Builds/WebGL"
+./Builds/0.9.29/Windows/HoldemPractice_Data/RoomServer/Holdem.RoomServer.exe --port 18763 --webroot "$PWD/Builds/WebGL"
 ```
 
 ## 房间积分与导出
@@ -268,11 +276,11 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 - **局域网地址检测**　运行 `dotnet run --project Server/Tests/LanAddresses.csproj`，检查网卡筛选、候选顺序、服务和网页版本校验、超时及仅本机回退。测试用模拟响应，不会向局域网其他设备发起请求。
 
 - 在 Unity 安装对应的构建模块后，点击 **Holdem → 发布 → PC端** 或 **Holdem → 发布 → WebGL端**。编辑器会自动切换目标平台，等待脚本重载后继续构建。默认输出目录分别为 `Builds/Windows` 和 `Builds/WebGL`。也可用 **Holdem → Build current target** 构建当前平台。网页版使用 [Practice 模板](Assets/WebGLTemplates/Practice/index.html)，包含加载、重试及移动端安全区处理。
-- Windows 产物直接发布到项目 `Builds` 下时，打包脚本会更新不带版本号的 `Builds/HoldemPractice.exe` 入口。入口记录游戏的相对路径，保留后面的数据目录即可整体移动。若先在 `Library` 里测试，再将验证通过的构建复制到版本目录，复制后运行 `./Tools/Publish-PCEntry.ps1 -PlayerPath Builds/0.9.28/Windows/HoldemPractice.exe` 更新入口。单独分发使用 Windows 完整压缩包。
+- Windows 产物直接发布到项目 `Builds` 下时，打包脚本会更新不带版本号的 `Builds/HoldemPractice.exe` 入口。入口记录游戏的相对路径，保留后面的数据目录即可整体移动。若先在 `Library` 里测试，再将验证通过的构建复制到版本目录，复制后运行 `./Tools/Publish-PCEntry.ps1 -PlayerPath Builds/0.9.29/Windows/HoldemPractice.exe` 更新入口。单独分发使用 Windows 完整压缩包。
 - **表情图集**　安装 Node.js、Playwright Chromium 与 sharp 后运行 `node Tools/render-reactions.cjs`，离线采样交互方案中的矢量图和关键帧。可通过 `CHROME_BIN` 指定 Chromium。16 × 8 图集与八枚静帧已包含在资源中，常规构建直接使用。
 - **应用图标与启动画面**　Windows 图标和网页图标共用 [HoldemIcon.png](Assets/Holdem/HoldemIcon.png)。Unity 已关闭启动屏和 Unity 标志。WebGL 构建会生成 `Build/holdem-icon.png`，供浏览器标签页、手机主屏幕和加载页使用。替换原图时保留透明通道和可读设置。
 - **Windows 加密联机**　打包时 [Publish-WindowsTransport.ps1](Tools/Publish-WindowsTransport.ps1) 按 [版本和校验值](Tools/WindowsTransport.ps1) 获取 [curl 官方 Windows x64 包](https://curl.se/windows/)，将 HTTPS 和 WSS 需要的库及许可说明放入玩家目录。默认缓存在 `Library/HoldemCurl`。离线构建时可将 `HOLDEM_CURL_CACHE` 指向包含已校验原始 ZIP 的目录。用 .NET 10 运行 `./Tools/Test-WindowsTransport.ps1`，验证证书拒绝、分片消息和重连。
-- **下载包**　先将 `HOLDEM_OUTPUT` 设为 `Library` 下的暂存目录，构建 WebGL，再把 `HOLDEM_WEB_ROOT` 指向暂存的 WebGL，构建 Windows x64。完整分发目录压缩后在新目录解压试运行。正式发布 WebGL 前将验证过的包放在 `Builds/HoldemPractice-0.9.28-Windows-x64.zip`，恢复默认输出目录。构建回调通过 [Publish-PCDownload.ps1](Tools/Publish-PCDownload.ps1) 核对归档、玩家、房间服务与内置网页版本，缺包或版本不符时停止发布。也可指定 `-WebRoot`、`-Package` 和 `-Version` 单独验证或暂存到 `downloads/`。不要把 ZIP 打进自身。
+- **下载包**　先将 `HOLDEM_OUTPUT` 设为 `Library` 下的暂存目录，构建 WebGL，再把 `HOLDEM_WEB_ROOT` 指向暂存的 WebGL，构建 Windows x64。完整分发目录压缩后在新目录解压试运行。正式发布 WebGL 前将验证过的包放在 `Builds/HoldemPractice-0.9.29-Windows-x64.zip`，恢复默认输出目录。构建回调通过 [Publish-PCDownload.ps1](Tools/Publish-PCDownload.ps1) 核对归档、玩家、房间服务与内置网页版本，缺包或版本不符时停止发布。也可指定 `-WebRoot`、`-Package` 和 `-Version` 单独验证或暂存到 `downloads/`。不要把 ZIP 打进自身。
 - **局域网下载源**　当前项目版本目录内的服务复用 `Builds/WebGL/downloads`。其他部署可把同版 ZIP 放在网站的 `downloads/`，也可用服务参数 `--download-dir` 配置整包目录，或用 `--download-base https://example.com/Holdem/` / 环境变量 `HOLDEM_DOWNLOAD_BASE` 指定正式站点根目录。本机调试支持 HTTP 回环地址。远端源须直接返回 ZIP、文件长度与 `application/zip`，不允许重定向。缺源时网页下载失败，游戏和联机不会中断。
 - **IIS 部署**　Windows 编辑器正式发布 WebGL 时，先验证网页版本和构建文件，再更新 `Builds/WebGL` 并将全部内容同步到 `E:\www\Holdem`。通过 `HOLDEM_OUTPUT` 输出到其他目录的测试构建不会同步。若首页能打开但资源请求返回 `404.3`，请检查 [web.config](Assets/WebGLTemplates/Practice/web.config) 是否与首页同级。
 - [规则和电脑策略](Assets/Holdem/Core) 是无 Unity 依赖的 C# 程序集。[界面](Assets/Holdem/Runtime) 使用 UI Toolkit。Windows 使用 ClientWebSocket，WebGL 在 [JavaScript 桥接层](Assets/Holdem/Plugins/WebGL/Room.jslib)调用浏览器原生 WebSocket。服务端直接编译同一套规则，通过 [QRCoder](Server/QRCoder-LICENSE.txt) 本地生成二维码。
