@@ -1,6 +1,6 @@
 # 德州扑克练习室
 
-Unity 2D 德州扑克练习室 0.9.29。单机可选 3～9 人，默认四人。联机支持 2～9 人。单机与好友房每人 1,000 虚拟筹码，盲注 5 / 10。常驻桌可设盲注、带入额和行动时限。所有模式都无需账号。
+Unity 2D 德州扑克练习室 0.9.30。单机可选 3～9 人，默认四人。联机支持 2～9 人。单机与好友房每人 1,000 虚拟筹码，盲注 5 / 10。常驻桌可设盲注、带入额和行动时限。所有模式都无需账号。
 
 牌面统一使用黑色黑桃、红色红桃、绿色梅花、蓝色方块。点数与图形同色。结算时高亮获胜组合，其余已亮牌面按原规则置灰。
 
@@ -12,6 +12,14 @@ Unity 2D 德州扑克练习室 0.9.29。单机可选 3～9 人，默认四人。
 - **浏览器**　从房间服务根地址打开网页，或直接扫房间二维码。单机也可从 HTTP 静态站点加载。请勿双击 index.html。
 - **Unity**　使用 2022.3.62f2 打开项目，双击 [Practice.unity](Assets/Holdem/Scenes/Practice.unity)，按 Play。
 - **已发布的 PC 版**　在项目根目录双击 `Builds/HoldemPractice.exe`，或点击 Unity 顶栏 Step 右侧的德州扑克图标。两者都启动最近一次正式发布的 Windows 游戏，不切换 Unity 的播放状态。首次发布前按钮置灰。
+
+## 0.9.30 iPhone 与 iPad 网页声音
+
+在支持媒体播放模式的浏览器中，游戏声音开启时，语音和音效跟随媒体音量。即使手机开启静音模式，调高媒体音量后也能听到后续声音。音量为零时保持无声。切回页面或轻触屏幕时，游戏会尝试恢复被中断的音频。
+
+媒体播放模式可能暂停其他应用正在播放的音乐。关闭游戏声音或将两个分项都调到零会释放此模式。旧版浏览器若不支持切换，仍可能受设备静音开关影响。
+
+[0.9.30 发布与自测记录](Documents/0.9.30自测记录.md)
 
 ## 0.9.29 列表拖动
 
@@ -150,7 +158,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 
 ## 联机对战
 
-**PC 与 WebGL 可以互相建房、入座和审批。** 两端都用 0.9.29，连接同一台房间服务。Windows 默认连接本机 18788 端口。仅当默认地址的服务明确返回旧协议（第 2、3、4、5 版）时，PC 或 IIS 默认 HTTP 子目录下的网页才依次尝试下一端口，最远到 18790。按首页当前显示的完整网址分享，或直接发送房间邀请。IIS 默认 HTTP 子目录使用同主机的房间服务，切换版本时也请核对端口。
+**PC 与 WebGL 可以互相建房、入座和审批。** 两端都用 0.9.30，连接同一台房间服务。Windows 默认连接本机 18788 端口。仅当默认地址的服务明确返回旧协议（第 2、3、4、5 版）时，PC 或 IIS 默认 HTTP 子目录下的网页才依次尝试下一端口，最远到 18790。按首页当前显示的完整网址分享，或直接发送房间邀请。IIS 默认 HTTP 子目录使用同主机的房间服务，切换版本时也请核对端口。
 
 1. 房主在 Windows 版进入 **联机对战 → 好友房 → 创建房间**。大厅默认地址为 `127.0.0.1:18788`。若大厅已连接其他服务，可在建房弹窗点 **使用本机地址**，仅对本次建房生效。只在可信局域网内开房。关闭自动共享后，只有用默认本机地址开房才会按需启动服务。
 2. 房间最多 9 人入座。首次启动没有可用昵称时会提供随机名，直接点 **确定** 就会保存。已有有效昵称的设备会自动沿用。需要改名时，点首页排行榜左侧的 **修改昵称**。创建房间、从列表加入和按房号加入均沿用已保存的昵称。昵称共 12 格，汉字占 2 格，英文字母、数字 0–9 和下划线 `_` 各占 1 格，可混排，英文区分大小写。口令为随机生成的 4 位数字，可修改、换一组和复制。使用本机地址点 **确认创建** 后，游戏自动复用现有服务或在后台启动内嵌服务。点 **复制邀请链接** 可邀请好友。
@@ -167,7 +175,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
    - 已弃牌但仍在桌的参赛者也可以秀牌。暂离者需先回来。已公开的牌不能重复秀，不操作就保持原有可见范围。没有参与本手的玩家只能观看。
    - 悬停、按住私看区、点击本人头像查看弃牌或逐张预览未发公牌，都不会公开手牌。秀牌不改变牌型、积分、盈利榜或历史牌谱，也不延长倒计时。
 
-**0.9.29 继续使用房间协议第 6 版。** 秀牌、行动倒计时和入座即玩盈利榜需配套新版服务及客户端。连接未支持秀牌的服务时不会出现按钮，查询旧榜会提示升级。 新服务会在心跳回复中回传请求编号。连接旧服务时，只计入能唯一配对的回复。 建议 PC、WebGL 和房间服务一起更新。连接未声明新能力的旧服务时，保留原有四枚表情和队首审批。 服务端负责洗牌、发牌、校验、结算和审批。断线保座 30 秒。好友房保座到期后，轮到该座位时能过则过，否则弃牌。入座即玩到期释放座位。已经全下的人仍可争池。房主断线时优先移交给在线在座成员，重连不抢回权限。已被跳过的玩家回来后从下一手入座。网页版在后台独立维护心跳，设备休眠、断网或标签页被回收仍可能导致断线。
+**0.9.30 继续使用房间协议第 6 版。** 秀牌、行动倒计时和入座即玩盈利榜需配套新版服务及客户端。连接未支持秀牌的服务时不会出现按钮，查询旧榜会提示升级。 新服务会在心跳回复中回传请求编号。连接旧服务时，只计入能唯一配对的回复。 建议 PC、WebGL 和房间服务一起更新。连接未声明新能力的旧服务时，保留原有四枚表情和队首审批。 服务端负责洗牌、发牌、校验、结算和审批。断线保座 30 秒。好友房保座到期后，轮到该座位时能过则过，否则弃牌。入座即玩到期释放座位。已经全下的人仍可争池。房主断线时优先移交给在线在座成员，重连不抢回权限。已被跳过的玩家回来后从下一手入座。网页版在后台独立维护心跳，设备休眠、断网或标签页被回收仍可能导致断线。
 
 ### 暂离、管理和观战
 
@@ -188,7 +196,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 
 ```powershell
 # 在项目根目录启动本机预览，端口已被试玩服务占用时直接访问网页即可
-./Builds/0.9.29/Windows/HoldemPractice_Data/RoomServer/Holdem.RoomServer.exe --port 18763 --webroot "$PWD/Builds/WebGL"
+./Builds/0.9.30/Windows/HoldemPractice_Data/RoomServer/Holdem.RoomServer.exe --port 18763 --webroot "$PWD/Builds/WebGL"
 ```
 
 ## 房间积分与导出
@@ -276,11 +284,11 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 - **局域网地址检测**　运行 `dotnet run --project Server/Tests/LanAddresses.csproj`，检查网卡筛选、候选顺序、服务和网页版本校验、超时及仅本机回退。测试用模拟响应，不会向局域网其他设备发起请求。
 
 - 在 Unity 安装对应的构建模块后，点击 **Holdem → 发布 → PC端** 或 **Holdem → 发布 → WebGL端**。编辑器会自动切换目标平台，等待脚本重载后继续构建。默认输出目录分别为 `Builds/Windows` 和 `Builds/WebGL`。也可用 **Holdem → Build current target** 构建当前平台。网页版使用 [Practice 模板](Assets/WebGLTemplates/Practice/index.html)，包含加载、重试及移动端安全区处理。
-- Windows 产物直接发布到项目 `Builds` 下时，打包脚本会更新不带版本号的 `Builds/HoldemPractice.exe` 入口。入口记录游戏的相对路径，保留后面的数据目录即可整体移动。若先在 `Library` 里测试，再将验证通过的构建复制到版本目录，复制后运行 `./Tools/Publish-PCEntry.ps1 -PlayerPath Builds/0.9.29/Windows/HoldemPractice.exe` 更新入口。单独分发使用 Windows 完整压缩包。
+- Windows 产物直接发布到项目 `Builds` 下时，打包脚本会更新不带版本号的 `Builds/HoldemPractice.exe` 入口。入口记录游戏的相对路径，保留后面的数据目录即可整体移动。若先在 `Library` 里测试，再将验证通过的构建复制到版本目录，复制后运行 `./Tools/Publish-PCEntry.ps1 -PlayerPath Builds/0.9.30/Windows/HoldemPractice.exe` 更新入口。单独分发使用 Windows 完整压缩包。
 - **表情图集**　安装 Node.js、Playwright Chromium 与 sharp 后运行 `node Tools/render-reactions.cjs`，离线采样交互方案中的矢量图和关键帧。可通过 `CHROME_BIN` 指定 Chromium。16 × 8 图集与八枚静帧已包含在资源中，常规构建直接使用。
 - **应用图标与启动画面**　Windows 图标和网页图标共用 [HoldemIcon.png](Assets/Holdem/HoldemIcon.png)。Unity 已关闭启动屏和 Unity 标志。WebGL 构建会生成 `Build/holdem-icon.png`，供浏览器标签页、手机主屏幕和加载页使用。替换原图时保留透明通道和可读设置。
 - **Windows 加密联机**　打包时 [Publish-WindowsTransport.ps1](Tools/Publish-WindowsTransport.ps1) 按 [版本和校验值](Tools/WindowsTransport.ps1) 获取 [curl 官方 Windows x64 包](https://curl.se/windows/)，将 HTTPS 和 WSS 需要的库及许可说明放入玩家目录。默认缓存在 `Library/HoldemCurl`。离线构建时可将 `HOLDEM_CURL_CACHE` 指向包含已校验原始 ZIP 的目录。用 .NET 10 运行 `./Tools/Test-WindowsTransport.ps1`，验证证书拒绝、分片消息和重连。
-- **下载包**　先将 `HOLDEM_OUTPUT` 设为 `Library` 下的暂存目录，构建 WebGL，再把 `HOLDEM_WEB_ROOT` 指向暂存的 WebGL，构建 Windows x64。完整分发目录压缩后在新目录解压试运行。正式发布 WebGL 前将验证过的包放在 `Builds/HoldemPractice-0.9.29-Windows-x64.zip`，恢复默认输出目录。构建回调通过 [Publish-PCDownload.ps1](Tools/Publish-PCDownload.ps1) 核对归档、玩家、房间服务与内置网页版本，缺包或版本不符时停止发布。也可指定 `-WebRoot`、`-Package` 和 `-Version` 单独验证或暂存到 `downloads/`。不要把 ZIP 打进自身。
+- **下载包**　先将 `HOLDEM_OUTPUT` 设为 `Library` 下的暂存目录，构建 WebGL，再把 `HOLDEM_WEB_ROOT` 指向暂存的 WebGL，构建 Windows x64。完整分发目录压缩后在新目录解压试运行。正式发布 WebGL 前将验证过的包放在 `Builds/HoldemPractice-0.9.30-Windows-x64.zip`，恢复默认输出目录。构建回调通过 [Publish-PCDownload.ps1](Tools/Publish-PCDownload.ps1) 核对归档、玩家、房间服务与内置网页版本，缺包或版本不符时停止发布。也可指定 `-WebRoot`、`-Package` 和 `-Version` 单独验证或暂存到 `downloads/`。不要把 ZIP 打进自身。
 - **局域网下载源**　当前项目版本目录内的服务复用 `Builds/WebGL/downloads`。其他部署可把同版 ZIP 放在网站的 `downloads/`，也可用服务参数 `--download-dir` 配置整包目录，或用 `--download-base https://example.com/Holdem/` / 环境变量 `HOLDEM_DOWNLOAD_BASE` 指定正式站点根目录。本机调试支持 HTTP 回环地址。远端源须直接返回 ZIP、文件长度与 `application/zip`，不允许重定向。缺源时网页下载失败，游戏和联机不会中断。
 - **IIS 部署**　Windows 编辑器正式发布 WebGL 时，先验证网页版本和构建文件，再更新 `Builds/WebGL` 并将全部内容同步到 `E:\www\Holdem`。通过 `HOLDEM_OUTPUT` 输出到其他目录的测试构建不会同步。若首页能打开但资源请求返回 `404.3`，请检查 [web.config](Assets/WebGLTemplates/Practice/web.config) 是否与首页同级。
 - [规则和电脑策略](Assets/Holdem/Core) 是无 Unity 依赖的 C# 程序集。[界面](Assets/Holdem/Runtime) 使用 UI Toolkit。Windows 使用 ClientWebSocket，WebGL 在 [JavaScript 桥接层](Assets/Holdem/Plugins/WebGL/Room.jslib)调用浏览器原生 WebSocket。服务端直接编译同一套规则，通过 [QRCoder](Server/QRCoder-LICENSE.txt) 本地生成二维码。
@@ -288,6 +296,7 @@ Windows 内嵌房间服务会在启动、刷新网页版链接和生成本机房
 - **独立服务包**　在项目根目录执行 `./Tools/Publish-RoomServer.ps1 -ServerOnly`，将带网页的独立服务写入 `Builds/Server`，供装有 ASP.NET Core 10 运行时的主机部署。也可直接运行 `dotnet run --project Server/Holdem.RoomServer.csproj -- --port 18765 --data-dir Library/TestInstance/18765 --test-board Library/TestBoard --webroot "$PWD/Builds/WebGL"` 启动本机开发服务。
 - **内嵌服务回归**　在发布的 Windows 目录中执行 `./HoldemPractice_Data/RoomServer/Holdem.RoomServer.exe --embedded --port 18766 --no-tray --data-dir "$env:TEMP/HoldemQA/18766" --test-board "$env:TEMP/HoldemQA/board"`，15 秒内从项目根目录运行 `node Tools/test-rooms.mjs 18766 --embedded`，检查握手、房主移交、重连保护与空房自动停服。测试仅使用本机回环地址。
 - **标签页回归**　运行 `node Tools/test-web-tabs.mjs`，检查新开和复制标签页、刷新重连、离桌重进、不同服务器的访客隔离，以及浏览器限制存储时的行为。
+- **网页声音回归**　运行 `node Tools/test-web-audio.mjs` 检查媒体播放模式和中断恢复。有 Playwright 和 Chromium 时，运行 `node Tools/test-web-audio-player.mjs Builds/WebGL`，在实际游戏中验证音量变化、两种试听和分项开关。浏览器测试用模拟接口代替 iOS 静音开关，不改系统音量。
 - **积分与结算刷新回归**　准备好 Playwright Chromium 和带同版网页的房间服务，运行 `node Tools/test-web-scores.mjs <房间服务 DLL 路径>`。脚本用隔离测试桌检查滑动、同名玩家明细、返回和刷新保位、完整 CSV 与图片，以及本手结算后的榜单。可通过 `CHROME_BIN` 指定 Chromium。
 - **网络读数回归**　运行 `node Tools/test-web-download-speed.mjs` 校验加载速度换算、缓存、可见性与清理，运行 `node Tools/test-web-heartbeat.mjs` 校验往返延迟、旧服、迟到回复和后台唤醒。升级 Unity 后需复查 WebGL 加载器仍向配置中的 `downloadProgress` 写入各资源的累计字节数。
 - **联机回归**　使用上面的本机开发服务，在另一个终端用 Node 22.4+ 运行 `node Tools/test-rooms.mjs 18765 --ping --queue --reactions`，其余分组为 `--links`、`--lobby`、`--names --scores`、`--seating --return`、`--management`、`--long --all-in --expiry`。在独立测试实例上分别运行，避免集中建房触发频率限制，验证暂离回归与重连、表情收发与观战权限、列表、中文昵称、口令、房主审批、九人桌、轮次校验、六人连续十手、主动离桌及 30 秒断线重连。另用 `node Tools/test-rooms.mjs 18765 --guest-timeout` 核对真实 120 秒待批超时。执行 `node Tools/test-web-heartbeat.mjs 18765` 检查浏览器后台停帧、积压、恢复与超时。使用带同版 WebGL 的独立测试服务，带上参数 `--embedded --port 18796` 并在 15 秒内运行 `node Tools/test-web-share.mjs 18796`，检查多个共享客户端和自动退出。请只在临时测试服务上运行这些脚本。

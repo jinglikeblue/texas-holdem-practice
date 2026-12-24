@@ -1,5 +1,67 @@
 // Save each completed hand to IndexedDB while the page is still open.
 mergeInto(LibraryManager.library, {
+    // iOS treats ordinary Web Audio as ringer-sensitive ambient sound.
+    // Use the media route, leaving the actual media volume entirely to iOS.
+    HoldemGameAudio__deps: ['$WEBAudio'],
+    HoldemGameAudio: function (enabled) {
+        var active = Module.holdemGameAudio;
+        if (!enabled) {
+            if (active) active.dispose();
+            return;
+        }
+        if (active) return;
+        if (!/iPhone|iPad|iPod/i.test(navigator.userAgent || '') &&
+            !(/Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1)) return;
+
+        var previous = null;
+        function route(play) {
+            // Older Safari and some embedded views lack AudioSession or
+            // reject changes. Keep Unity's normal playback available there.
+            try {
+                var session = navigator.audioSession;
+                if (!session) return;
+                if (play && session.type !== 'playback') {
+                    var old = session.type;
+                    session.type = 'playback';
+                    previous = old;
+                } else if (!play && previous !== null) {
+                    if (session.type === 'playback') session.type = previous;
+                    previous = null;
+                }
+            } catch (_) {}
+        }
+        function wake() {
+            if (document.hidden) { route(false); return; }
+            route(true);
+            // Reuse the context holding Unity's clips. Safari can defer
+            // activation until touchend or interrupt it while switching tabs.
+            var ctx = WEBAudio.audioContext;
+            if (!ctx || ctx.state === 'closed') return;
+            if (ctx.state === 'running') {
+                // Unity queues all cues until its state callback has run.
+                if (WEBAudio.contextIsRunning === false && typeof ctx.onstatechange === 'function')
+                    ctx.onstatechange();
+            } else if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+                try { ctx.resume().catch(function () {}); } catch (_) {}
+            }
+        }
+        var events = ['touchend', 'click', 'pageshow', 'focus'];
+        var options = { capture: true, passive: true };
+        events.forEach(function (name) { window.addEventListener(name, wake, options); });
+        document.addEventListener('visibilitychange', wake);
+        Module.holdemGameAudio = {
+            dispose: function () {
+                events.forEach(function (name) { window.removeEventListener(name, wake, options); });
+                document.removeEventListener('visibilitychange', wake);
+                route(false);
+                Module.holdemGameAudio = null;
+            }
+        };
+        // Let Unity finish its initial state transition before attempting
+        // recovery on a later gesture or return to the foreground.
+        route(!document.hidden);
+    },
+
     // The boot page resolves the device preference before Unity decides
     // whether an invitation needs the initial nickname dialog.
     HoldemDeviceName: function () {

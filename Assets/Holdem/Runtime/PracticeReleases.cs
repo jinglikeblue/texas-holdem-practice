@@ -8,6 +8,9 @@ namespace Holdem
     {
         // Keep player-facing highlights in the build so the history works offline too.
         static readonly string[][] Releases = {
+            new[] { "0.9.30",
+                "支持媒体播放模式的 iPhone 和 iPad 上，游戏声音跟随媒体音量。静音模式下也可听到语音和音效，音量为零时保持无声。",
+                "切回游戏或轻触屏幕时，会尝试恢复被浏览器中断的声音。"},
             new[] { "0.9.29",
                 "按住玩家名、数字或列表空白处即可上下拖动。轻点玩家仍可查看明细。",
                 "快速滑动后列表会逐渐停下，轻点即可停住。关闭动态提示后，松手即停。"},

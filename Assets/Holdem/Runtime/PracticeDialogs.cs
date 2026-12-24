@@ -205,7 +205,7 @@ namespace Holdem
                             if (speech) Options.VoiceLevel = next;
                             else Options.EffectLevel = next;
                         });
-                        audioCues.Stop();
+                        audioCues.ApplySettings();
                     }).SetEnabled(level != next && Options.Sound);
             }
         }

@@ -689,7 +689,7 @@ namespace Holdem
         void ToggleSound()
         {
             SetOptions(() => Options.Sound = !Options.Sound);
-            audioCues.Stop();
+            audioCues.ApplySettings();
         }
 
         static string Delta(int value) => value > 0 ? "+" + value.ToString("N0") : value.ToString("N0");

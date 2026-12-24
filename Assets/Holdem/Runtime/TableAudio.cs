@@ -11,6 +11,11 @@ namespace Holdem
         readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
         float lastReceipt = -1;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        static extern void HoldemGameAudio(int enabled);
+#endif
+
         public TableAudio(AudioSource output, PracticeOptions settings)
         {
             options = settings;
@@ -21,6 +26,17 @@ namespace Holdem
             foreach (string group in new[] { "Jade", "Pine", "Table" })
                 foreach (var clip in Resources.LoadAll<AudioClip>("Audio/" + group))
                     clips[group + "/" + clip.name] = clip;
+            ApplySettings();
+        }
+
+        // A user mute releases the media session. Ordinary stops between
+        // hands must leave it alone so the next short cue uses the same route.
+        public void ApplySettings()
+        {
+            Stop();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            HoldemGameAudio(options.Sound && (options.EffectLevel > 0 || options.VoiceLevel > 0) ? 1 : 0);
+#endif
         }
 
         public void Stop()
@@ -33,6 +49,9 @@ namespace Holdem
         public void Release()
         {
             Stop();
+#if UNITY_WEBGL && !UNITY_EDITOR
+            HoldemGameAudio(0);
+#endif
             Object.Destroy(voice);
         }
 
