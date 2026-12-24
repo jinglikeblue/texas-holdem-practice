@@ -142,4 +142,6 @@
     width: 8px;
 }
 .holdem .practice-scroll .unity-base-slider__dragger-border { display: none; }
+/* Leave a usable thumb even when a persistent table has many past visits. */
+.holdem #score-scroll .unity-base-slider__dragger { min-height: 20px; }
 .holdem .unity-scroll-view__content-viewport { overflow: hidden; }

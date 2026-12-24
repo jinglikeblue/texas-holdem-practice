@@ -17,7 +17,7 @@ namespace Holdem
         long leaderEpoch, leaderVersion;
         double leaderDeadline, nextLeaders;
         float rankScroll;
-        bool fetchingLeaders, leadersOnRoom, sentLeaders;
+        bool fetchingLeaders, leadersOnRoom, sentLeaders, refreshAfterLeaders;
         Texture2D trophyTexture;
 
         // Use only the actual socket authority. Never echo invitation fragments,
@@ -56,7 +56,7 @@ namespace Holdem
             leaderWire = null;
             leaderRows = null;
             leaderError = leaderScope = leaderQuery = null;
-            fetchingLeaders = leadersOnRoom = sentLeaders = false;
+            fetchingLeaders = leadersOnRoom = sentLeaders = refreshAfterLeaders = false;
             managerRankPort = 0;
             rankScroll = 0;
             leaderVersion = leaderEpoch = 0;
@@ -84,12 +84,23 @@ namespace Holdem
             if (leaderError != null) { leaderError = null; dirty = true; }
         }
 
+        void RefreshSettledRanks()
+        {
+            if (modal != Window.Leaders || !leadersOnRoom) return;
+            // Only a query already sent can predate settlement. Coalesce any
+            // hands received while it is in flight into one fresh snapshot.
+            if (fetchingLeaders && sentLeaders) { refreshAfterLeaders = true; return; }
+            nextLeaders = 0;
+            PumpLeaders();
+        }
+
         void EndQuery()
         {
             leaderWire?.Close(false);
             leaderWire = null;
             fetchingLeaders = false;
-            nextLeaders = Now + 5;
+            nextLeaders = refreshAfterLeaders ? 0 : Now + 5;
+            refreshAfterLeaders = false;
         }
 
         void PumpLeaders()
@@ -101,6 +112,8 @@ namespace Holdem
                 nextLeaders = 0;
                 return;
             }
+            // A superseded request timing out must not clear the visible list.
+            if (refreshAfterLeaders && Now >= leaderDeadline) EndQuery();
             if (!fetchingLeaders)
             {
                 if (Now < nextLeaders) return;
@@ -149,6 +162,8 @@ namespace Holdem
         void ReceiveLeaders(RoomMessage response)
         {
             if (!string.IsNullOrEmpty(response.RequestId) && response.RequestId != leaderQuery) return;
+            // Discard pre-settlement results and errors before updating the UI.
+            if (refreshAfterLeaders) { EndQuery(); PumpLeaders(); return; }
             // Legacy protocol-6 servers return a friend-room ranking on this
             // command. An old list must never be presented as quick play.
             if (!response.QuickRanks)
@@ -208,7 +223,7 @@ namespace Holdem
             if (pw > 535) Right(panel, "TOP 100", pw - 272, 0, 96, TitleH, 15, Gold, true);
             float refreshW = pw < 420 ? 63 : 80;
             var refresh = Tap(panel, "refresh-leaders", "刷新", pw - 65 - refreshW, (TitleH - 40) / 2, refreshW, 40, Font - 2, RefreshRanks);
-            refresh.tooltip = "自动刷新间隔 5 秒";
+            refresh.tooltip = leadersOnRoom ? "本桌每手结算时刷新，每 5 秒自动刷新" : "自动刷新间隔 5 秒";
             Left(panel, "仅统计入座即玩的已结算牌局", Pad, TitleH + 2, w, extra / 2, Font - 2, Mint, true);
             var origin = Left(panel, LeaderTitle, Pad, TitleH + extra / 2 - 2, w, extra / 2, Font - 2, Muted);
             origin.name = "leaders-source";

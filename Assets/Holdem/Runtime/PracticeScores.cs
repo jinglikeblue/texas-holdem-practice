@@ -11,15 +11,14 @@ using System.Runtime.InteropServices;
 
 namespace Holdem
 {
-    // Request the room's virtual chip ledger only while viewing it. Paging and
-    // export share one completed server snapshot.
+    // The scrollable report and both exports share one completed server snapshot.
     public sealed partial class PracticeGame
     {
         RoomScores scores;
         readonly List<RoomBuyIn> scoreParts = new List<RoomBuyIn>();
         // Selection follows a visit, not a row index. Joining or leaving can reorder the list.
         int? scoreDetail;
-        int scorePage, detailPage;
+        ScorePosition summaryPosition, detailPosition;
         bool fetchingScores, refreshAfterScores;
         bool pendingTableSummary, automaticTableSummary;
         double scoresDeadline;
@@ -27,6 +26,30 @@ namespace Holdem
         Label scoreTime;
         long shownSecond;
         bool buildingImage;
+
+        // Keep a row and its fractional offset across redraws and screen rotation.
+        // Summary rows can reorder. Personal entries are numbered oldest first
+        // in the ledger but displayed newest first.
+        struct ScorePosition
+        {
+            int anchor;
+            float row;
+
+            public void Remember(RoomScores snapshot, PlayerScore person, float offset)
+            {
+                row = offset;
+                int first = Mathf.FloorToInt(row);
+                anchor = person == null ? snapshot.Players[first].Visit : person.Entries.Count - first;
+            }
+
+            public float Restore(RoomScores snapshot, PlayerScore person)
+            {
+                if (row <= 0) return 0;
+                int key = anchor;
+                int first = person == null ? snapshot.Players.FindIndex(p => p.Visit == key) : person.Entries.Count - key;
+                return first < 0 ? row : first + (row - Mathf.Floor(row));
+            }
+        }
 
         // The room clock belongs only to the live panel, never the exported rows.
         void UpdateScoreTime()
@@ -43,7 +66,7 @@ namespace Holdem
             pendingTableSummary = automaticTableSummary = false;
             scoreRequestId = null;
             scoreDetail = null;
-            scorePage = detailPage = 0;
+            summaryPosition = detailPosition = default;
             scores = null;
             scoreParts.Clear();
             fetchingScores = refreshAfterScores = false;
@@ -195,94 +218,34 @@ namespace Holdem
 
             float btnH = compact ? 43 : portrait ? 49 : 53;
             float bottomY = ph - btnH - (compact ? 10 : 18);
-            float noteH = compact ? 40 : portrait ? 107 : 48;
+            float noteH = compact ? 40 : portrait ? 59 : 48;
             float top = bandY + bandH + 4;
             float rowY = top + headH, areaH = bottomY - noteH - rowY;
             int count = details ? totals.Entries.Count : scores.Players.Count;
-            int capacity = Mathf.Max(1, Mathf.FloorToInt(areaH / (quick && details ? (portrait ? 70 : 48) : portrait ? 52 : 37)));
-            int pages = Mathf.Max(1, (count + capacity - 1) / capacity);
-            int page = Mathf.Clamp(details ? detailPage : scorePage, 0, pages - 1);
-            float step = Mathf.Min(areaH / capacity, portrait ? 75 : compact ? (quick && details ? 53 : 46) : 58);
+            // Fit whole rows at the top and bottom, including two-line entries on small screens.
+            float minRow = quick && details ? (portrait ? 70 : 48) : portrait ? 52 : 37;
+            int capacity = Mathf.Max(1, Mathf.FloorToInt(areaH / minRow));
+            float rowWidth = count > capacity ? w - 18 : w;
             string[] columns = portrait ?
                 new[] { details ? "带入明细" : "玩家 #序号", "带入", "带出", "净盈亏" } :
                 new[] { details ? "时间 · 座位" : "玩家 #序号", details ? "参与手次" : "状态",
                     details ? "类型" : "笔数", "手数", "带入", "带出", "余额", "已投", "净盈亏" };
+            if (quick && portrait && !details) columns[0] = "玩家 #身份";
             if (quick && !portrait)
             {
                 columns[0] = details ? "第几次 · 座位" : "玩家 #身份";
                 columns[1] = details ? "状态或原因" : "状态";
                 columns[2] = details ? "类型" : "次数";
             }
-            ScoreCells(panel, Pad, top, w, headH, columns, 0, fs - 1, true);
+            ScoreCells(panel, Pad, top, rowWidth, headH, columns, 0, fs - 1, true);
             Box(panel, Pad, rowY - 1, w, 1, Line);
             if (count == 0)
             {
+                summaryPosition = default;
                 Text(panel, "还没有玩家带入筹码", Pad, rowY + areaH * .32f, w, 32, fs + 2, White, TextAnchor.MiddleCenter, true);
                 Text(panel, "首次发牌时记入带入金额", Pad, rowY + areaH * .32f + 32, w, 27, fs, Muted);
             }
-            for (int i = 0; i < capacity; i++)
-            {
-                int index = page * capacity + i;
-                if (index >= count) break;
-                float y = rowY + i * step;
-                VisualElement row;
-                string name, status, info, countLabel;
-                long amount, outflow, balance, pendingBet, profit;
-                int hands;
-                if (details)
-                {
-                    int ordinal = count - index;
-                    var entry = totals.Entries[ordinal - 1];
-                    row = Box(panel, Pad, y, w, step, Clear);
-                    string time = RoomScores.LocalTime(entry.StartedAt, "HH:mm");
-                    string range = entry.FirstHand == entry.LastHand ? "第 " + entry.FirstHand + " 手" :
-                        entry.FirstHand + "–" + entry.LastHand + " 手";
-                    name = time + " · " + entry.Seat + "号";
-                    status = range;
-                    countLabel = entry.Late ? "中途" : "开桌";
-                    info = range + " · " + countLabel + " · " + entry.StatusText;
-                    if (quick)
-                    {
-                        // Preserve both timestamps and the original exit reason
-                        // even when another visit now owns the same seat.
-                        name = "第" + ordinal + "次 · " + entry.Seat + "号";
-                        status = entry.StatusText;
-                        info = "入 " + RoomScores.LocalTime(entry.StartedAt, "MM-dd HH:mm:ss") + "    " +
-                            (entry.ClosedAt == 0 ? "尚未离桌" : "出 " + RoomScores.LocalTime(entry.ClosedAt, "MM-dd HH:mm:ss"));
-                        if (portrait) info += "  " + status;
-                    }
-                    amount = entry.Amount; outflow = entry.CashOut; balance = entry.Balance;
-                    pendingBet = entry.Pending; profit = entry.Net; hands = entry.Hands;
-                }
-                else
-                {
-                    var person = scores.Players[index];
-                    row = Tap(panel, "score-player-" + index, "", Pad, y, w, step, 1, () => {
-                        scoreDetail = person.Visit;
-                        detailPage = 0;
-                        dirty = true;
-                    }, "bare");
-                    name = person.DisplayName;
-                    status = person.Status;
-                    countLabel = person.Entries.Count.ToString();
-                    hands = person.Hands;
-                    info = status + " · " + countLabel + " 笔 · " + hands + " 手";
-                    amount = person.BuyIn; outflow = person.CashOut; balance = person.Balance;
-                    pendingBet = person.Pending; profit = person.Net;
-                    Icon(row, "forward", w - (small ? 16 : 20), (step - 16) / 2, 16, Muted);
-                }
-                string[] cells = portrait ? new[] { name, amount.ToString("N0"), outflow.ToString("N0"), SignedScore(profit) } :
-                    new[] { name, status, countLabel, hands.ToString(), amount.ToString("N0"), outflow.ToString("N0"),
-                        balance.ToString("N0"), pendingBet.ToString("N0"), SignedScore(profit) };
-                bool timed = quick && details;
-                ScoreCells(row, 0, 0, w, portrait || timed ? step * .54f : step, cells, profit, fs, false);
-                if (portrait || timed)
-                {
-                    string sub = timed ? info : info + " · 余额 " + balance + " · 已投 " + pendingBet;
-                    Left(row, sub, 4, step * .49f, w - 15, step * .47f, portrait ? 12 : 13, Muted).style.whiteSpace = WhiteSpace.Normal;
-                }
-                Box(row, 0, step - 1, w, 1, Line);
-            }
+            else ScoreList(scores, selected, quick, rowY, areaH, w, rowWidth, capacity, fs);
 
             string summary = details ? totals.Entries.Count + " 笔 · 净盈亏 " + SignedScore(totals.Net) :
                 count + (quick ? " 人 · " : " 人次 · ") + totals.Entries.Count + " 笔 · 点玩家看明细";
@@ -301,20 +264,138 @@ namespace Holdem
             });
             leftAction.SetEnabled(details || !locatingScore);
             if (!details && lastScoreFile != null) leftAction.tooltip = lastScoreFile;
-            float middle = portrait ? pw / 2 : Pad + backW + (w - backW - csvW - pngW - 8) / 2;
-            float arrow = portrait ? 42 : btnH, pageY = portrait ? bottomY - 48 : bottomY;
-            Symbol(panel, "score-prev", "back", middle - arrow - 43, pageY, arrow,
-                () => { if (details) detailPage--; else scorePage--; dirty = true; }).SetEnabled(page > 0);
-            Text(panel, (page + 1) + "/" + pages, middle - 43, pageY, 86, arrow, small ? 14 : 17, White);
-            Symbol(panel, "score-next", "forward", middle + 43, pageY, arrow,
-                () => { if (details) detailPage++; else scorePage++; dirty = true; }).SetEnabled(page + 1 < pages);
             bool canExport = scores.Players.Count > 0 && !fetchingScores && !buildingImage && !locatingScore;
             Tap(panel, "score-export", "导出 CSV", pw - Pad - csvW - pngW - (portrait ? 6 : 8),
                 bottomY, csvW, btnH, fs, ExportScores).SetEnabled(canExport);
             var image = Tap(panel, "score-png", buildingImage ? "生成中…" : "导出图片", pw - Pad - pngW,
                 bottomY, pngW, btnH, fs, ExportImage, "primary");
-            image.tooltip = details ? "合并该玩家全部带入明细" : "合并所有分页，导出房间汇总长图";
+            image.tooltip = details ? "导出该玩家全部带入明细" : "导出全房间所有玩家的汇总长图";
             image.SetEnabled(canExport && !buildingImage);
+        }
+
+        void ScoreList(RoomScores snapshot, PlayerScore selected, bool quick, float top, float height,
+                       float width, float rowWidth, int capacity, float fs)
+        {
+            int count = selected?.Entries.Count ?? snapshot.Players.Count;
+            float step = height / capacity;
+            var scroll = Scroll(top, height, width, out var list);
+            scroll.name = "score-scroll";
+            list.style.width = rowWidth;
+            list.style.height = count * step;
+            float limit = Mathf.Max(0, count - capacity) * step;
+            if (count <= capacity) scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            var position = selected == null ? summaryPosition : detailPosition;
+            float offset = Mathf.Clamp(position.Restore(snapshot, selected) * step, 0, limit);
+
+            // A gesture can finish on the original button after dragging back to it.
+            // Let ScrollView handle movement and suppress that button's click.
+            Vector2 down = default;
+            bool moved = false;
+            scroll.RegisterCallback<PointerDownEvent>(e => {
+                down = e.position;
+                moved = false;
+            }, TrickleDown.TrickleDown);
+            scroll.RegisterCallback<PointerMoveEvent>(e => {
+                if (e.pressedButtons != 0 && ((Vector2)e.position - down).sqrMagnitude > 64) moved = true;
+            }, TrickleDown.TrickleDown);
+            void Select(int visit)
+            {
+                if (moved) return;
+                scoreDetail = visit;
+                detailPosition = default;
+                dirty = true;
+            }
+
+            // Persistent rooms have no fixed history length. Keep only the visible
+            // rows and one viewport of extra rows on either side in the visual tree.
+            int from = 0, to = 0;
+            void ShowRows(float y)
+            {
+                y = Mathf.Clamp(y, 0, limit);
+                if (selected == null) summaryPosition.Remember(snapshot, null, y / step);
+                else detailPosition.Remember(snapshot, selected, y / step);
+                int first = Mathf.FloorToInt(y / step);
+                int end = Mathf.Min(count, Mathf.CeilToInt((y + height) / step));
+                if (first >= from && end <= to) return;
+                from = Mathf.Max(0, first - capacity);
+                to = Mathf.Min(count, end + capacity);
+                list.Clear();
+                for (int i = from; i < to; i++)
+                    ScoreRow(list, snapshot, selected, quick, i, rowWidth, step, fs, Select);
+            }
+
+            // Apply the saved position once the scroller knows its bounds, before
+            // the first repaint. A live score update must not flash the first row.
+            void Restore(GeometryChangedEvent change)
+            {
+                if (change.newRect.height <= 0) return;
+                list.UnregisterCallback<GeometryChangedEvent>(Restore);
+                scroll.scrollOffset = new Vector2(0, offset);
+            }
+            ShowRows(offset);
+            if (offset > 0) list.RegisterCallback<GeometryChangedEvent>(Restore);
+            scroll.verticalScroller.valueChanged += ShowRows;
+        }
+
+        void ScoreRow(VisualElement list, RoomScores snapshot, PlayerScore totals, bool quick, int index,
+                      float w, float step, float fs, Action<int> select)
+        {
+            bool details = totals != null;
+            float y = index * step;
+            VisualElement row;
+            string name, status, info, countLabel;
+            long amount, outflow, balance, pendingBet, profit;
+            int hands;
+            if (details)
+            {
+                int ordinal = totals.Entries.Count - index;
+                var entry = totals.Entries[ordinal - 1];
+                row = Box(list, 0, y, w, step, Clear);
+                row.name = "score-entry-" + index;
+                string time = RoomScores.LocalTime(entry.StartedAt, "HH:mm");
+                string range = entry.FirstHand == entry.LastHand ? "第 " + entry.FirstHand + " 手" :
+                    entry.FirstHand + "–" + entry.LastHand + " 手";
+                name = time + " · " + entry.Seat + "号";
+                status = range;
+                countLabel = entry.Late ? "中途" : "开桌";
+                info = range + " · " + countLabel + " · " + entry.StatusText;
+                if (quick)
+                {
+                    // Preserve both timestamps and the original exit reason
+                    // even when another visit now owns the same seat.
+                    name = "第" + ordinal + (portrait ? "次·" : "次 · ") + entry.Seat + "号";
+                    status = entry.StatusText;
+                    info = "入 " + RoomScores.LocalTime(entry.StartedAt, "MM-dd HH:mm:ss") + "    " +
+                        (entry.ClosedAt == 0 ? "尚未离桌" : "出 " + RoomScores.LocalTime(entry.ClosedAt, "MM-dd HH:mm:ss"));
+                    if (portrait) info += "  " + status;
+                }
+                amount = entry.Amount; outflow = entry.CashOut; balance = entry.Balance;
+                pendingBet = entry.Pending; profit = entry.Net; hands = entry.Hands;
+            }
+            else
+            {
+                var person = snapshot.Players[index];
+                row = Tap(list, "score-player-" + index, "", 0, y, w, step, 1, () => select(person.Visit), "bare");
+                name = person.DisplayName;
+                status = person.Status;
+                countLabel = person.Entries.Count.ToString();
+                hands = person.Hands;
+                info = status + " · " + countLabel + " 笔 · " + hands + " 手";
+                amount = person.BuyIn; outflow = person.CashOut; balance = person.Balance;
+                pendingBet = person.Pending; profit = person.Net;
+                Icon(row, "forward", w - (portrait || compact ? 16 : 20), (step - 16) / 2, 16, Muted);
+            }
+            string[] cells = portrait ? new[] { name, amount.ToString("N0"), outflow.ToString("N0"), SignedScore(profit) } :
+                new[] { name, status, countLabel, hands.ToString(), amount.ToString("N0"), outflow.ToString("N0"),
+                    balance.ToString("N0"), pendingBet.ToString("N0"), SignedScore(profit) };
+            bool timed = quick && details;
+            ScoreCells(row, 0, 0, w, portrait || timed ? step * .54f : step, cells, profit, fs, false);
+            if (portrait || timed)
+            {
+                string sub = timed ? info : info + " · 余额 " + balance + " · 已投 " + pendingBet;
+                Left(row, sub, 4, step * .49f, w - 15, step * .47f, portrait ? 12 : 13, Muted).style.whiteSpace = WhiteSpace.Normal;
+            }
+            Box(row, 0, step - 1, w, 1, Line);
         }
 
         void ScoreCells(VisualElement parent, float x, float y, float width, float h, string[] cells, long net, float fs, bool heading)
@@ -333,9 +414,27 @@ namespace Holdem
                 float maxSize = (col - 6) / Mathf.Max(1, units);
                 var cell = Text(parent, cells[i], x + 3, y, col - 6, h, Mathf.Min(fs, maxSize), color,
                     i == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight, !heading && (last || i == 0));
-                if (!heading && i == 0) FitNickname(cell, cells[i], col - 6, fs, true);
+                if (!heading && i == 0)
+                {
+                    // A detail label contains an ordinal or a timestamp. Scale the
+                    // actual bold text instead of abbreviating or losing digits.
+                    if (scoreDetail.HasValue) FitScoreIdentifier(cell);
+                    else FitNickname(cell, cells[i], col - 6, fs, true);
+                }
                 x += col;
             }
+        }
+
+        static void FitScoreIdentifier(Label label)
+        {
+            label.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                float available = label.contentRect.width - 3;
+                if (label.panel == null || available <= 0) return;
+                float measured = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined,
+                    0, VisualElement.MeasureMode.Undefined).x;
+                if (measured > available) label.style.fontSize = label.resolvedStyle.fontSize * available / measured;
+            });
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR

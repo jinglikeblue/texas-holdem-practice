@@ -686,6 +686,8 @@ namespace Holdem
 
             if (view.Settled)
             {
+                // A sync or role change can replay this hand's settled frame.
+                if (message.IsQuick && previous?.Settled != true) RefreshSettledRanks();
                 if (!view.Spectating) storage.Remember(remoteHand);
                 payout = new PayoutFlight(view, 1, false, online:true);
                 if (sync) payout.ResumeAt(message.AgeMs);
